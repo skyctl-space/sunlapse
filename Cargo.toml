@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# the window needs WebKit; everything else builds without it
+default-members = ["crates/align", "crates/core", "crates/tools", "crates/cli", "crates/review"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +17,7 @@ serde_json = "1"
 limb-align = { path = "crates/align" }
 sunlapse-core = { path = "crates/core" }
 sunlapse-tools = { path = "crates/tools" }
+sunlapse-review = { path = "crates/review" }
 # FITS reading, stack grading and the limb fit come from SkyCtl (ADR 0004)
 skyctl-core = { git = "https://github.com/skyctl-space/skyctl.git", tag = "v0.30.0" }
 skyctl-stack = { git = "https://github.com/skyctl-space/skyctl.git", tag = "v0.30.0" }

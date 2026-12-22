@@ -14,7 +14,7 @@ It takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) record
 4. gives them their final look with your PixInsight process icon, or a built-in orange,
 5. and makes the video.
 
-Nothing asks for approval on the way. You look at the draft, discard what you do not like, and run it again: only what depends on the change is redone. Your stacks are only read.
+Nothing asks for approval on the way. You look at the draft, in the review window or in any player, discard what you do not like, and run it again: only what depends on the change is redone. Your stacks are only read.
 
 - **[Guide](docs/guide.md):** installing, settings, reviewing a session, freeing disk space
 - **[Decisions](docs/adr/README.md):** why it works this way
@@ -31,6 +31,8 @@ Early. It is made for macOS and has been used with one telescope and one camera.
 | [`sunlapse-core`](crates/core) | The session: verdicts, orientation, crop, what is out of date |
 | [`sunlapse-tools`](crates/tools) | Runs ImPPG, PixInsight and ffmpeg |
 | [`sunlapse`](crates/cli) | The command line |
+| [`sunlapse-review`](crates/review) | What the review window shows and does, and its interface |
+| [`sunlapse-app`](crates/app) | The window (Tauri) |
 
 ## Licence
 

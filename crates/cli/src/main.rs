@@ -138,6 +138,14 @@ enum Command {
 }
 
 fn main() {
+    // `sunlapse status | head` closes the pipe early: that is no failure
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |i| {
+        if i.payload().downcast_ref::<String>().is_some_and(|m| m.contains("Broken pipe")) {
+            std::process::exit(0);
+        }
+        usual(i)
+    }));
     if let Err(e) = real_main() {
         eprintln!("error: {e:#}");
         std::process::exit(1);

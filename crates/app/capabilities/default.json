@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The window only calls sunlapse's own commands; it has no access to files or programs",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

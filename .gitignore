@@ -5,3 +5,4 @@ node_modules
 dist
 *.fits
 *.fit
+/crates/app/gen

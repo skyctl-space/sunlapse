@@ -8,7 +8,9 @@
 - [ffmpeg](https://ffmpeg.org).
 - PixInsight, if you want your own final look. Without it a built-in orange is used.
 
-Build it with `cargo build --release -p sunlapse`; the program is then `target/release/sunlapse`.
+Build the command line with `cargo build --release -p sunlapse`; the program is then `target/release/sunlapse`.
+
+Build the review window with `cargo install tauri-cli --version ^2`, then `cargo tauri build` in `crates/app`; the app is then in `target/release/bundle/macos`. The first time it runs, macOS asks whether it may read the external drives. It has to.
 
 ## Settings
 
@@ -55,7 +57,23 @@ If it is interrupted, the same command goes on with the first stage that is not 
 
 `sunlapse status 2026-12-22` lists what was left out or marked, and why.
 
-## Reviewing
+## Reviewing in the window
+
+The app opens the latest session. It plays the draft from the finished pictures, so the frame you see is the frame you act on.
+
+| Key | What it does |
+|---|---|
+| Space | play or pause |
+| Left, Right | the frame before or after, including those left out |
+| Shift + Left, Right, or a drag on the time line | select several |
+| X | while playing: stop. Otherwise: leave the frame or the selection out, or take it back |
+| Cmd + Z | undo |
+| 1 to 4 | stack, aligned, sharpened, finished |
+| C | local contrast: faint tiles and smudges become obvious |
+
+The right side lists what was left out or marked, with the reason; click one to see it. *Update video* redoes what your changes need. *Another day…* in the list of days makes a new session.
+
+## Reviewing on the command line
 
 Look at the video, then change what you do not like and run the same command again. Only the stages that depend on the change are redone.
 

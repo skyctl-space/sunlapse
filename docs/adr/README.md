@@ -13,3 +13,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0007](0007-own-limb-alignment.md) | Align on the limb with one radius for the whole session | Accepted |
 | [0008](0008-imppg-as-a-separate-program.md) | ImPPG is run as a separate program; our own crates stay MIT | Accepted |
 | [0009](0009-find-the-meridian-flip.md) | Find the meridian flip in the pictures | Accepted |
+| [0010](0010-review-window.md) | The review is a crate of its own, with a Tauri window around it | Accepted |

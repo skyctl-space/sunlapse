@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>sunlapse</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <label class="day"><span class="sr">Day</span><select id="days"></select></label>
+  <div class="views" role="radiogroup" aria-label="Picture shown">
+    <button role="radio" data-view="stack" title="As recorded (1)">Stack</button>
+    <button role="radio" data-view="aligned" title="On the limb, cropped (2)">Aligned</button>
+    <button role="radio" data-view="calibrated" title="After ImPPG (3)">Sharpened</button>
+    <button role="radio" data-view="processed" title="As in the video (4)">Finished</button>
+  </div>
+  <button id="contrast" aria-pressed="false" title="Show faint tiles and smudges in any picture before the finished one (C)">Local contrast</button>
+  <div class="state" id="state" role="status"></div>
+  <progress id="progress" max="1" hidden></progress>
+  <button id="open">Open video</button>
+  <button id="run" class="primary">Update video</button>
+</header>
+
+<main>
+  <section id="viewer" aria-label="Frame">
+    <div id="error" role="alert" hidden><span></span><button>Close</button></div>
+    <canvas id="picture"></canvas>
+    <div id="start" hidden>
+      <h1>Make a timelapse of a day</h1>
+      <p>Choose a day that SkyCtl recorded. The drive with its stacks has to be connected.</p>
+      <form><input type="date" required aria-label="Day"><button class="primary">Make video</button></form>
+      <p id="notes"></p>
+    </div>
+  </section>
+  <aside>
+    <section><h2>Left out <span id="n-out"></span></h2><div id="out"></div></section>
+    <section><h2>Marked, but kept <span id="n-marked"></span></h2><div id="marked"></div></section>
+    <section><h2>Picture size</h2><p id="size"></p><button id="realign" hidden></button></section>
+    <section><h2>Looks</h2><dl id="looks"></dl><button id="choose" hidden>Use other settings…</button></section>
+    <section><h2>Disk space</h2><table id="disk"></table>
+      <div class="row"><button id="free"></button><button id="free-no" hidden>Keep them</button></div>
+      <p id="free-note" hidden>They can be made again from the stacks. The finished pictures and the videos stay.</p></section>
+  </aside>
+</main>
+
+<footer>
+  <div class="transport">
+    <button id="play" title="Play or pause (Space)" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M4 2.5v11l9-5.5z"/><path class="q" d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg></button>
+    <output id="clock"></output>
+    <output id="what"></output>
+    <button id="undo" title="Undo (Cmd+Z)" disabled>Undo</button>
+    <button id="toss" title="X">Leave out</button>
+  </div>
+  <canvas id="time" tabindex="0" role="slider" aria-label="Frame" aria-valuemin="1"></canvas>
+  <div class="key"><span class="k good"></span>kept, by sharpness<span class="k marked"></span>marked<span class="k out"></span>left out<span class="hint">Space plays · ← → step · Shift+← → or drag selects · X leaves out or takes back</span></div>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
