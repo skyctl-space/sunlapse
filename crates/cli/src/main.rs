@@ -1,0 +1,380 @@
+//! `sunlapse`: from a day of solar stacks to a timelapse. See docs/guide.md.
+
+use anyhow::{Context, Result};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::io::{IsTerminal, Write};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Instant;
+use sunlapse_core::scan::Orient;
+use sunlapse_core::session::{Session, Stage};
+use sunlapse_core::space;
+use sunlapse_tools::{Config, Event, Pipeline};
+
+#[derive(Parser)]
+#[command(version, about = "From a day of solar stacks to a timelapse, with one command")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Args)]
+struct Day {
+    /// The day, YYYY-MM-DD (default: today)
+    date: Option<String>,
+    /// The session's folder (default: YYMMDD in the sessions folder of the settings)
+    #[arg(long)]
+    session: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum OrientArg {
+    /// As before the meridian flip; later frames are turned
+    Before,
+    /// As after the flip; earlier frames are turned
+    After,
+    /// Turn nothing
+    Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum StageArg {
+    Blink,
+    Align,
+    Calibrate,
+    Finish,
+    Render,
+}
+
+impl From<StageArg> for Stage {
+    fn from(s: StageArg) -> Stage {
+        match s {
+            StageArg::Blink => Stage::Blink,
+            StageArg::Align => Stage::Align,
+            StageArg::Calibrate => Stage::Calibrate,
+            StageArg::Finish => Stage::Finish,
+            StageArg::Render => Stage::Render,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Do everything that is not up to date, up to the video
+    Run {
+        #[command(flatten)]
+        day: Day,
+        /// SkyCtl's data folder (default: the connected drive that has that day)
+        #[arg(long)]
+        source: Option<PathBuf>,
+        /// A part of the target folder's name, when the day has several
+        #[arg(long)]
+        target: Option<String>,
+        /// Which way up the day goes
+        #[arg(long)]
+        orient: Option<OrientArg>,
+        /// Turn every frame from this local time on (HHMMSS) instead of looking for the flip
+        #[arg(long)]
+        rotate_after: Option<String>,
+        /// Do this stage and the later ones again, even if nothing changed
+        #[arg(long)]
+        from: Option<StageArg>,
+        /// Frames per second of the video (default: 24)
+        #[arg(long)]
+        fps: Option<f64>,
+    },
+    /// What was decided and what is out of date
+    Status {
+        #[command(flatten)]
+        day: Day,
+        /// Every frame, not only the discarded and marked ones
+        #[arg(long)]
+        all: bool,
+    },
+    /// Leave frames out: a time (134159), a range (134159-135100) or a number (b193)
+    Discard {
+        #[command(flatten)]
+        day: Day,
+        /// The frames to leave out
+        #[arg(short, long = "frame", required = true, num_args = 1..)]
+        frames: Vec<String>,
+        /// Why, for the record
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    /// Take discarded frames back
+    Restore {
+        #[command(flatten)]
+        day: Day,
+        /// The frames to take back
+        #[arg(short, long = "frame", required = true, num_args = 1..)]
+        frames: Vec<String>,
+    },
+    /// Use new ImPPG settings (.xml) or PixInsight icons (.xpsm), or show which frames to tune on
+    Look {
+        #[command(flatten)]
+        day: Day,
+        /// Settings saved by ImPPG (.xml)
+        #[arg(long)]
+        imppg: Option<PathBuf>,
+        /// Process icons saved by PixInsight (.xpsm)
+        #[arg(long)]
+        pixinsight: Option<PathBuf>,
+        /// The icon to use when the file has several
+        #[arg(long)]
+        icon: Option<String>,
+    },
+    /// Move files of finished stages to the Trash (default: all but the pictures of the video)
+    Drop {
+        #[command(flatten)]
+        day: Day,
+        /// Whose files to move
+        #[arg(long, num_args = 1..)]
+        stage: Vec<StageArg>,
+        /// Only tell how much it would free
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+fn main() {
+    if let Err(e) = real_main() {
+        eprintln!("error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn session_dir(c: &Config, d: &Day) -> Result<(String, PathBuf)> {
+    let date = d.date.clone().unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+    chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+        .ok()
+        .filter(|_| date.len() == 10)
+        .with_context(|| format!("\"{date}\" is not a day like 2026-12-22"))?;
+    let dir = d.session.clone().map_or_else(|| c.session_dir(&date), Ok)?;
+    Ok((date, dir))
+}
+
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
+/// Prints events: one line that is rewritten on a terminal, a line per stage in a log.
+struct Printer {
+    live: bool,
+    state: Mutex<(Option<(Stage, Instant)>, i32)>,
+}
+
+impl Printer {
+    fn new() -> Printer {
+        Printer { live: std::io::stdout().is_terminal(), state: Mutex::new((None, -1)) }
+    }
+
+    fn end(&self, st: &mut (Option<(Stage, Instant)>, i32)) {
+        if let (Some((s, t)), _) = std::mem::replace(st, (None, -1)) {
+            println!("{}{s:<10} done in {:.0} s", if self.live { "\r\x1b[K" } else { "" }, t.elapsed().as_secs_f64());
+        }
+    }
+
+    fn event(&self, e: Event) {
+        let mut st = self.state.lock().unwrap();
+        match e {
+            Event::Start(s) if st.0.is_some_and(|x| x.0 == s) => {}
+            Event::Start(s) => {
+                self.end(&mut st);
+                *st = (Some((s, Instant::now())), -1);
+            }
+            Event::Progress(s, f) => {
+                let p = (f * 100.0) as i32;
+                if self.live && p > st.1 {
+                    st.1 = p;
+                    print!("\r\x1b[K{s:<10} {p:3} %");
+                    let _ = std::io::stdout().flush();
+                }
+            }
+            Event::Note(n) => println!("{}  {n}", if self.live { "\r\x1b[K" } else { "" }),
+        }
+    }
+}
+
+fn real_main() -> Result<()> {
+    let config = Config::load()?;
+    let printer = Printer::new();
+    let events = |e: Event| printer.event(e);
+    let p = Pipeline { config: &config, events: &events };
+    match Cli::parse().command {
+        Command::Run { day, source, target, orient, rotate_after, from, fps } => {
+            let (date, dir) = session_dir(&config, &day)?;
+            let mut with = config.clone();
+            let orient = orient.map(|o| match o {
+                OrientArg::Before => Orient::Before,
+                OrientArg::After => Orient::After,
+                OrientArg::Off => Orient::Off,
+            });
+            let change = |r: &mut sunlapse_core::scan::Rules| {
+                let old = r.clone();
+                if let Some(o) = orient {
+                    (r.orient, r.rotate_after) = (o, None);
+                }
+                if rotate_after.is_some() {
+                    r.rotate_after = rotate_after.clone();
+                }
+                *r != old
+            };
+            change(&mut with.rules);
+            let fresh = !Session::exists(&dir);
+            let mut s = Pipeline { config: &with, events: &events }.open(&date, &dir, source.as_deref(), target.as_deref())?;
+            if !fresh && change(&mut s.rules) {
+                p.rescan(&mut s)?;
+            }
+            if let Some(f) = fps {
+                s.video.fps = f;
+            }
+            if let Some(f) = from {
+                let f = Stage::from(f);
+                Stage::ALL.into_iter().filter(|x| *x >= f).for_each(|x| s.forget(x));
+            }
+            s.save()?;
+            let r = p.run(&mut s);
+            printer.end(&mut printer.state.lock().unwrap());
+            r?;
+            report(&s, false);
+        }
+        Command::Status { day, all } => report(&Session::load(&session_dir(&config, &day)?.1)?, all),
+        Command::Discard { day, frames, reason } => {
+            let mut s = Session::load(&session_dir(&config, &day)?.1)?;
+            decide(&mut s, &frames, false, &reason)?;
+        }
+        Command::Restore { day, frames } => {
+            let mut s = Session::load(&session_dir(&config, &day)?.1)?;
+            decide(&mut s, &frames, true, "")?;
+        }
+        Command::Look { day, imppg, pixinsight, icon } => {
+            let mut s = Session::load(&session_dir(&config, &day)?.1)?;
+            if imppg.is_none() && pixinsight.is_none() && icon.is_none() {
+                return tune(&s);
+            }
+            if let Some(f) = imppg {
+                p.set_imppg_look(&mut s, &f)?;
+            }
+            if let Some(f) = pixinsight {
+                p.set_pixinsight_look(&mut s, &f, icon.clone())?;
+            } else if icon.is_some() {
+                s.looks.pixinsight_icon = icon;
+            }
+            s.save()?;
+            next(&s);
+        }
+        Command::Drop { day, stage, dry_run } => {
+            let mut s = Session::load(&session_dir(&config, &day)?.1)?;
+            let stages: Vec<Stage> =
+                if stage.is_empty() { vec![Stage::Blink, Stage::Align, Stage::Calibrate] } else { stage.into_iter().map(Stage::from).collect() };
+            if dry_run {
+                let files: Vec<_> = stages.iter().flat_map(|x| s.files(*x)).collect();
+                println!("{} files, {}", files.len(), gb(files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum()));
+                return Ok(());
+            }
+            let (n, bytes) = s.drop_files(&stages)?;
+            s.save()?;
+            println!("{n} files, {}, moved to the Trash. The space is free once you empty it.", gb(bytes));
+        }
+    }
+    Ok(())
+}
+
+fn decide(s: &mut Session, what: &[String], keep: bool, reason: &str) -> Result<()> {
+    let mut i = vec![];
+    for w in what {
+        i.extend(s.find(w)?);
+    }
+    let n = s.decide(&i, keep, reason);
+    s.save()?;
+    println!("{n} frame(s) {}; {} of {} are kept", if keep { "restored" } else { "discarded" }, s.kept().count(), s.frames.len());
+    let g = s.realign_gain();
+    if !keep && g >= 0.01 {
+        let (now, _) = s.crop();
+        println!(
+            "Aligning again would enlarge the picture by {:.0} % to about {} x {}: sunlapse run {} --from align",
+            g * 100.0,
+            now.w,
+            now.h,
+            s.date
+        );
+    }
+    next(s);
+    Ok(())
+}
+
+fn next(s: &Session) {
+    if let Some(st) = s.first_stale() {
+        println!("Next: sunlapse run {} (starts at \"{st}\")", s.date);
+    }
+}
+
+fn report(s: &Session, all: bool) {
+    println!("\n{}  {}", s.date, s.dir.display());
+    println!("{} of {} frames kept", s.kept().count(), s.frames.len());
+    let turned: Vec<_> = s.frames.iter().filter(|f| f.rotate).collect();
+    if let (Some(a), Some(b)) = (turned.first(), turned.last()) {
+        println!("{} frames turned by 180 degrees, {} to {}", turned.len(), a.clock, b.clock);
+    }
+    for c in &s.cuts {
+        let what = match c.flip {
+            Some(true) => "the mount flipped",
+            Some(false) => "moved, no flip",
+            None => "NOT CLEAR, taken as no flip: check this one",
+        };
+        println!("  {} to {}: {what} (match {:.2} as it is, {:.2} turned)", c.before, c.after, c.same, c.turned);
+    }
+    let (crop, _) = s.crop();
+    println!("picture after alignment: about {} x {}", crop.w, crop.h);
+    for f in &s.frames {
+        let v = &f.verdict;
+        if !v.keep {
+            println!("  - {} {:<16} {}", f.clock, if v.by_user { "discarded by you" } else { "discarded" }, v.reason);
+        } else if all || !matches!(f.quality.grade.as_str(), "good" | "") {
+            println!("    {} {:<16} {}", f.clock, f.quality.grade, f.quality.reason);
+        }
+    }
+    s.skipped.iter().for_each(|(f, why)| println!("  not used: {f}: {why}"));
+    println!("ImPPG look: {}", s.looks.imppg_from);
+    println!(
+        "colour: {}",
+        if s.finished_with == "pixinsight" { s.looks.pixinsight_from.as_str() } else { "built-in draft (no PixInsight look used)" }
+    );
+    let used: Vec<String> = Stage::ALL
+        .iter()
+        .filter_map(|x| x.folder())
+        .map(|d| (d, space::folder_size(&s.dir.join(d))))
+        .filter(|x| x.1 > 0)
+        .map(|(d, n)| format!("{d} {}", gb(n)))
+        .collect();
+    println!("on disk: {}", if used.is_empty() { "only the video".into() } else { used.join(", ") });
+    match s.first_stale() {
+        None => println!("video: {}", Pipeline::videos(s).0.display()),
+        Some(_) => next(s),
+    }
+}
+
+/// Which frames to tune on: the sharpest of the middle of the day.
+fn tune(s: &Session) -> Result<()> {
+    let kept: Vec<_> = s.kept().collect();
+    let mut mid: Vec<_> = kept[kept.len() / 4..kept.len() - kept.len() / 4].to_vec();
+    mid.sort_by(|a, b| b.quality.sharp.total_cmp(&a.quality.sharp));
+    println!("The sharpest frames of the middle of the day, for ImPPG (first) and PixInsight (second):");
+    for f in mid.iter().take(3) {
+        println!("  {}\n  {}\n", s.path(Stage::Align, &f.name).display(), s.path(Stage::Calibrate, &f.name).display());
+    }
+    println!("Save the settings anywhere, then:\n  sunlapse look {0} --imppg settings.xml\n  sunlapse look {0} --pixinsight icons.xpsm", s.date);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
+}

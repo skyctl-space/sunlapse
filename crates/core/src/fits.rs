@@ -1,0 +1,180 @@
+//! Writing the `blinked` and `aligned` copies of a stack with its header kept.
+//! Reading pixels for measuring is `skyctl_stack::fits`; this module works in file order, so row order never matters.
+
+use anyhow::{bail, ensure, Context, Result};
+use std::path::Path;
+
+const BLOCK: usize = 2880;
+const CARD: usize = 80;
+
+/// The pixels turned by 180 degrees: the reversed order, no resampling. Twice gives the same pixels back.
+pub fn rotate180(pixels: &mut [f32]) {
+    pixels.reverse();
+}
+
+struct Parsed<'a> {
+    cards: Vec<&'a [u8]>,
+    w: usize,
+    h: usize,
+    /// The file's first row is the picture's bottom one.
+    bottom_up: bool,
+    pixels: Vec<f32>,
+}
+
+fn key(card: &[u8]) -> &str {
+    std::str::from_utf8(&card[..8]).unwrap_or("").trim()
+}
+
+fn number(cards: &[&[u8]], name: &str) -> Option<f64> {
+    let c = cards.iter().find(|c| key(c) == name && &c[8..10] == b"= ")?;
+    std::str::from_utf8(&c[10..]).ok()?.split('/').next()?.trim().parse().ok()
+}
+
+fn parse(bytes: &[u8]) -> Result<Parsed<'_>> {
+    let end = bytes.as_chunks::<CARD>().0.iter().position(|c| key(c) == "END").context("not a FITS file (no END card)")?;
+    let cards: Vec<&[u8]> = bytes[..end * CARD].as_chunks::<CARD>().0.iter().map(|c| c.as_slice()).collect();
+    let need = |n: &str| number(&cards, n).with_context(|| format!("the FITS header has no {n}"));
+    let (bitpix, axes) = (need("BITPIX")? as i64, need("NAXIS")? as i64);
+    let bottom_up = cards.iter().any(|c| key(c) == "ROWORDER" && String::from_utf8_lossy(c).to_uppercase().contains("BOTTOM-UP"));
+    ensure!(axes == 2, "{axes} axes: only monochrome stacks are supported");
+    let (w, h) = (need("NAXIS1")? as usize, need("NAXIS2")? as usize);
+    let n = w * h;
+    let data = bytes.get(((end + 1) * CARD).div_ceil(BLOCK) * BLOCK..).unwrap_or_default();
+    let (scale, zero) = (number(&cards, "BSCALE").unwrap_or(1.0) as f32, number(&cards, "BZERO").unwrap_or(0.0) as f32);
+    let pixels: Vec<f32> = match bitpix {
+        -32 if data.len() >= n * 4 => data[..n * 4].as_chunks().0.iter().map(|c| f32::from_be_bytes(*c) * scale + zero).collect(),
+        16 if data.len() >= n * 2 => data[..n * 2].as_chunks().0.iter().map(|c| i16::from_be_bytes(*c) as f32 * scale + zero).collect(),
+        -32 | 16 => bail!("the file is truncated"),
+        other => bail!("BITPIX {other} is not supported"),
+    };
+    Ok(Parsed { cards, w, h, bottom_up, pixels })
+}
+
+fn card(text: &str) -> Vec<u8> {
+    let mut c: Vec<u8> = text.bytes().filter(|b| (32..127).contains(b)).take(CARD).collect();
+    c.resize(CARD, b' ');
+    c
+}
+
+/// Writes 32-bit float pixels with the given header, changed where it describes the data, and `history` added.
+fn write(target: &Path, cards: &[&[u8]], w: usize, h: usize, pixels: &[f32], history: &[String]) -> Result<()> {
+    debug_assert_eq!(pixels.len(), w * h);
+    let mut out: Vec<u8> = Vec::with_capacity(pixels.len() * 4 + 4 * BLOCK);
+    for c in cards {
+        match key(c) {
+            "BITPIX" => out.extend(card("BITPIX  =                  -32 / 32-bit floating point")),
+            "NAXIS1" => out.extend(card(&format!("NAXIS1  = {w:>20}"))),
+            "NAXIS2" => out.extend(card(&format!("NAXIS2  = {h:>20}"))),
+            "BSCALE" | "BZERO" => {}
+            _ => out.extend_from_slice(c),
+        }
+    }
+    history.iter().for_each(|l| out.extend(card(&format!("HISTORY sunlapse: {l}"))));
+    out.extend(card("END"));
+    out.resize(out.len().div_ceil(BLOCK) * BLOCK, b' ');
+    pixels.iter().for_each(|p| out.extend_from_slice(&p.to_be_bytes()));
+    out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
+    // written beside the target first, so an interrupted run never leaves half a file under the real name
+    let part = target.with_extension("part");
+    std::fs::write(&part, &out).with_context(|| format!("cannot write {}", part.display()))?;
+    std::fs::rename(&part, target)?;
+    Ok(())
+}
+
+/// Copies a stack as 32-bit float, multiplied by `gain` and limited to 0..1, rotated if asked. ImPPG stretches every float image that goes
+/// above 1 by its own brightest pixel, which makes a sequence flicker; the limit prevents that (ADR 0006).
+pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> Result<()> {
+    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    let Parsed { cards, w, h, mut pixels, .. } = parse(&bytes).with_context(|| source.display().to_string())?;
+    let mut history = vec![format!("values multiplied by {gain:.6e}, limited to 0..1")];
+    if rotate {
+        rotate180(&mut pixels);
+        history.push("rotated by 180 degrees (meridian flip)".into());
+    }
+    for p in &mut pixels {
+        let v = (*p as f64 * gain) as f32;
+        *p = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    }
+    write(target, &cards, w, h, &pixels, &history)
+}
+
+/// Copies the part of a picture whose upper left corner (seen the right way up) is at (x, y), resampled for the fractions.
+pub fn write_window(source: &Path, target: &Path, x: f64, y: f64, ow: usize, oh: usize) -> Result<()> {
+    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    let Parsed { cards, w, h, bottom_up, pixels } = parse(&bytes).with_context(|| source.display().to_string())?;
+    let top = if bottom_up { h as f64 - oh as f64 - y } else { y };
+    let out = limb_align::window(w, h, &pixels, x, top, ow, oh);
+    write(target, &cards, ow, oh, &out, &[format!("aligned on the limb, moved by {:.2} {:.2}", -x, -y)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(dir: &Path) -> std::path::PathBuf {
+        let p = dir.join("a.fits");
+        let data: Vec<f32> = (0..12).map(|v| v as f32 * 100.0).collect();
+        let extra = [("GAIN".to_string(), "71".to_string(), "camera gain".to_string())];
+        skyctl_stack::fits::write(&p, 4, 3, &data, true, &extra).unwrap();
+        p
+    }
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("sunlapse-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_rotation_reverses_the_pixels_and_keeps_the_header() {
+        let d = tmp("rot");
+        let (src, dst) = (sample(&d), d.join("b.fits"));
+        write_prepared(&src, &dst, true, 0.001).unwrap();
+        let (w, h, a) = skyctl_stack::fits::read(&src).unwrap();
+        let (w2, h2, mut b, cards) = skyctl_stack::fits::read_with_cards(&dst).unwrap();
+        assert_eq!((w, h), (w2, h2));
+        rotate180(&mut b);
+        for (x, y) in a.iter().zip(&b) {
+            assert!(((x * 0.001).clamp(0.0, 1.0) - y).abs() < 1e-6, "{x} {y}");
+        }
+        assert!(cards.iter().any(|c| c.0 == "GAIN" && c.1 == "71"));
+        assert_eq!(std::fs::metadata(&dst).unwrap().len() % BLOCK as u64, 0);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn two_rotations_give_identical_pixels() {
+        let d = tmp("twice");
+        let (src, one, two, plain) = (sample(&d), d.join("1.fits"), d.join("2.fits"), d.join("0.fits"));
+        write_prepared(&src, &plain, false, 0.0005).unwrap();
+        write_prepared(&plain, &one, true, 1.0).unwrap();
+        write_prepared(&one, &two, true, 1.0).unwrap();
+        assert_eq!(skyctl_stack::fits::read(&plain).unwrap(), skyctl_stack::fits::read(&two).unwrap());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_window_is_counted_from_the_top_of_the_picture() {
+        let d = tmp("win");
+        let (src, one, two) = (sample(&d), d.join("1.fits"), d.join("2.fits"));
+        write_prepared(&src, &one, false, 0.0005).unwrap();
+        write_window(&one, &two, 1.0, 0.0, 2, 2).unwrap();
+        let (_, _, a) = skyctl_stack::fits::read(&one).unwrap();
+        let (w, h, b) = skyctl_stack::fits::read(&two).unwrap();
+        assert_eq!((w, h), (2, 2));
+        for (i, v) in [a[1], a[2], a[5], a[6]].iter().enumerate() {
+            assert!((v - b[i]).abs() < 1e-6, "{a:?} {b:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn what_is_not_fits_is_refused() {
+        let d = tmp("bad");
+        let p = d.join("x.fits");
+        std::fs::write(&p, vec![b'x'; 4000]).unwrap();
+        assert!(write_prepared(&p, &d.join("y.fits"), false, 1.0).is_err());
+        assert!(!d.join("y.fits").exists());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

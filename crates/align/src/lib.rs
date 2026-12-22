@@ -1,0 +1,278 @@
+//! Aligning pictures of the Sun on its limb, also when most of the disc is outside the frame.
+//!
+//! The edge is searched along rays from an approximate centre, a circle is fitted, and prominences and clouds are left out as outliers.
+//! With a short arc the radius and the centre trade off against each other, so a sequence is aligned with one radius for all its pictures:
+//! fit each picture freely, take the median radius, and fit again with it. No dependencies, no file formats.
+
+/// A circle in pixels; pixel (0, 0)'s centre is at (0, 0).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Circle {
+    pub x: f64,
+    pub y: f64,
+    pub r: f64,
+}
+
+/// A fitted circle and how well the edge lies on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub circle: Circle,
+    /// Root mean square distance of the points used, in pixels.
+    pub rms: f64,
+    /// The points used and the points found.
+    pub used: usize,
+    pub found: usize,
+}
+
+/// The edge is where the light falls to this part of the disc's own brightness just inside.
+const EDGE: f32 = 0.45;
+/// Rays per degree, and the fewest points worth fitting.
+const RAYS: usize = 4;
+const MIN_POINTS: usize = 60;
+
+fn sample(d: &[f32], w: usize, h: usize, x: f64, y: f64) -> Option<f32> {
+    if !(x >= 0.0 && y >= 0.0 && x < (w - 1) as f64 && y < (h - 1) as f64) {
+        return None;
+    }
+    let (i, j) = (x as usize, y as usize);
+    let (fx, fy) = ((x - i as f64) as f32, (y - j as f64) as f32);
+    let p = |a: usize, b: usize| d[b * w + a];
+    Some((p(i, j) * (1.0 - fx) + p(i + 1, j) * fx) * (1.0 - fy) + (p(i, j + 1) * (1.0 - fx) + p(i + 1, j + 1) * fx) * fy)
+}
+
+/// The limb's points near a guess that may be off by a tenth of the radius.
+pub fn edge(w: usize, h: usize, d: &[f32], guess: Circle) -> Vec<(f64, f64)> {
+    assert_eq!(d.len(), w * h);
+    let mut out = vec![];
+    for k in 0..360 * RAYS {
+        let (s, c) = (k as f64 / RAYS as f64).to_radians().sin_cos();
+        // from outside inwards: a prominence is met first, but it is darker than the disc and rarely crosses the level
+        let steps = (0.24 * guess.r) as usize;
+        let profile: Vec<Option<f32>> = (0..steps)
+            .map(|i| {
+                let r = 1.12 * guess.r - i as f64;
+                sample(d, w, h, guess.x + r * c, guess.y + r * s)
+            })
+            .collect();
+        let smooth = |i: usize| -> Option<f32> { Some((profile[i - 1]? + profile[i]? + profile[i + 1]?) / 3.0) };
+        let mut last = None;
+        for i in 1..steps - 1 {
+            let v = smooth(i);
+            if let (Some(a), Some(b)) = (last, v) {
+                // the brightness 12 to 24 px further in, beyond the bright rim
+                let inside: Vec<f32> = (i + 12..(i + 24).min(steps)).filter_map(|j| profile[j]).collect();
+                if inside.len() >= 8 {
+                    let level = EDGE * inside.iter().sum::<f32>() / inside.len() as f32;
+                    if a < level && b >= level && b > a && level > 0.0 {
+                        let r = 1.12 * guess.r - (i as f64 - 1.0 + ((level - a) / (b - a)) as f64);
+                        out.push((guess.x + r * c, guess.y + r * s));
+                        break;
+                    }
+                }
+            }
+            last = v;
+        }
+    }
+    out
+}
+
+fn median(v: &mut [f64]) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+/// One Gauss-Newton step per call; with `free` the radius moves too.
+fn step(p: &[(f64, f64)], c: Circle, free: bool) -> Option<Circle> {
+    let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
+    for (x, y) in p {
+        let (dx, dy) = (x - c.x, y - c.y);
+        let d = dx.hypot(dy).max(1e-9);
+        let j = [dx / d, dy / d, 1.0];
+        let e = d - c.r;
+        for m in 0..3 {
+            b[m] += j[m] * e;
+            for n in 0..3 {
+                a[m][n] += j[m] * j[n];
+            }
+        }
+    }
+    let n = if free { 3 } else { 2 };
+    // Gaussian elimination with pivoting
+    for i in 0..n {
+        let k = (i..n).max_by(|x, y| a[*x][i].abs().total_cmp(&a[*y][i].abs()))?;
+        a.swap(i, k);
+        b.swap(i, k);
+        if a[i][i].abs() < 1e-6 {
+            return None;
+        }
+        for m in i + 1..n {
+            let f = a[m][i] / a[i][i];
+            for q in i..n {
+                a[m][q] -= f * a[i][q];
+            }
+            b[m] -= f * b[i];
+        }
+    }
+    let mut s = [0.0; 3];
+    for i in (0..n).rev() {
+        s[i] = (b[i] - (i + 1..n).map(|q| a[i][q] * s[q]).sum::<f64>()) / a[i][i];
+    }
+    Some(Circle { x: c.x + s[0], y: c.y + s[1], r: c.r + s[2] })
+}
+
+/// Fits a circle to the edge's points, leaving out those that stand off. `radius`: use this one instead of measuring it.
+pub fn fit(points: &[(f64, f64)], guess: Circle, radius: Option<f64>) -> Option<Fit> {
+    if points.len() < MIN_POINTS {
+        return None;
+    }
+    let mut c = Circle { r: radius.unwrap_or(guess.r), ..guess };
+    let mut used = points.to_vec();
+    for _ in 0..12 {
+        for _ in 0..3 {
+            c = step(&used, c, radius.is_none())?;
+        }
+        let off: Vec<f64> = points.iter().map(|p| (p.0 - c.x).hypot(p.1 - c.y) - c.r).collect();
+        let m = median(&mut off.clone());
+        let spread = 1.4826 * median(&mut off.iter().map(|o| (o - m).abs()).collect::<Vec<_>>());
+        let limit = (2.5 * spread).max(1.0);
+        let next: Vec<(f64, f64)> = points.iter().zip(&off).filter(|(_, o)| (**o - m).abs() <= limit).map(|(p, _)| *p).collect();
+        let settled = next.len() == used.len();
+        used = next;
+        if used.len() < MIN_POINTS || used.len() * 3 < points.len() {
+            return None;
+        }
+        if settled {
+            break;
+        }
+    }
+    let rms = (used.iter().map(|p| ((p.0 - c.x).hypot(p.1 - c.y) - c.r).powi(2)).sum::<f64>() / used.len() as f64).sqrt();
+    let sane = (c.x - guess.x).hypot(c.y - guess.y) < 0.12 * guess.r && (c.r / guess.r - 1.0).abs() < 0.06;
+    (sane && rms.is_finite()).then_some(Fit { circle: c, rms, used: used.len(), found: points.len() })
+}
+
+/// The part of the first picture's frame that every picture covers, when picture i is moved by `moves[i]`: left, top, width, height.
+pub fn common(w: usize, h: usize, moves: &[(f64, f64)]) -> (f64, f64, usize, usize) {
+    let max = |f: fn(&(f64, f64)) -> f64| moves.iter().map(f).fold(f64::MIN, f64::max).ceil();
+    let min = |f: fn(&(f64, f64)) -> f64| moves.iter().map(f).fold(f64::MAX, f64::min).floor();
+    let (l, t) = (max(|m| m.0), max(|m| m.1));
+    let (r, b) = (w as f64 + min(|m| m.0), h as f64 + min(|m| m.1));
+    (l, t, (r - l).max(0.0) as usize, (b - t).max(0.0) as usize)
+}
+
+/// A windowed sinc over six pixels: keeps the fine detail that a cubic one softens.
+fn lanczos(f: f64) -> [f32; 6] {
+    let k: [f64; 6] = std::array::from_fn(|i| {
+        let x = i as f64 - 2.0 - f;
+        if x.abs() < 1e-9 {
+            1.0
+        } else if x.abs() >= 3.0 {
+            0.0
+        } else {
+            let p = std::f64::consts::PI * x;
+            3.0 * p.sin() * (p / 3.0).sin() / (p * p)
+        }
+    });
+    let sum: f64 = k.iter().sum();
+    k.map(|v| (v / sum) as f32)
+}
+
+/// The `ow` x `oh` pixels whose upper left corner is at (x, y) in the picture; fractions are resampled. Outside the picture its border
+/// is repeated. Never brighter or darker than the pixels around, so a sharp edge gets no ring.
+pub fn window(w: usize, h: usize, d: &[f32], x: f64, y: f64, ow: usize, oh: usize) -> Vec<f32> {
+    assert_eq!(d.len(), w * h);
+    let (ix, iy) = (x.floor(), y.floor());
+    let (kx, ky) = (lanczos(x - ix), lanczos(y - iy));
+    let (ix, iy) = (ix as isize, iy as isize);
+    let col = |i: isize| i.clamp(0, w as isize - 1) as usize;
+    // rows first, for the rows needed and two more above and three below
+    let rows = oh + 5;
+    let mut mid = vec![0f32; ow * rows];
+    for (j, line) in mid.chunks_exact_mut(ow).enumerate() {
+        let r = (iy + j as isize - 2).clamp(0, h as isize - 1) as usize;
+        let src = &d[r * w..(r + 1) * w];
+        for (i, v) in line.iter_mut().enumerate() {
+            let at = |n: usize| src[col(ix + i as isize + n as isize - 2)];
+            let s: f32 = (0..6).map(|n| kx[n] * at(n)).sum();
+            let (a, b) = (at(2), at(3));
+            *v = s.clamp(a.min(b).min(at(1)).min(at(4)), a.max(b).max(at(1)).max(at(4)));
+        }
+    }
+    let mut out = vec![0f32; ow * oh];
+    for (j, line) in out.chunks_exact_mut(ow).enumerate() {
+        for (i, v) in line.iter_mut().enumerate() {
+            let at = |n: usize| mid[(j + n) * ow + i];
+            let s: f32 = (0..6).map(|n| ky[n] * at(n)).sum();
+            let (lo, hi) = (1..5).fold((f32::MAX, f32::MIN), |a, n| (a.0.min(at(n)), a.1.max(at(n))));
+            *v = s.clamp(lo, hi);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: usize = 900;
+    const H: usize = 700;
+
+    /// A disc mostly below the frame, with a soft limb, granulation, a bright prominence and a sky glow.
+    fn sun(c: Circle) -> Vec<f32> {
+        (0..W * H)
+            .map(|i| {
+                let (x, y) = ((i % W) as f64 - c.x, (i / W) as f64 - c.y);
+                let r = x.hypot(y);
+                let disc = 1.0 / (1.0 + ((r - c.r) / 1.5).exp()) * (1.0 - 0.3 * (r / c.r).min(1.0).powi(4));
+                let grain = 0.04 * ((x * 0.7).sin() * (y * 0.6).cos());
+                let prominence = if r > c.r && r < c.r + 40.0 && x > 60.0 && x < 110.0 { 0.55 } else { 0.0 };
+                (disc * (1.0 + grain) + prominence + 0.03) as f32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_partial_limb_is_found_to_a_tenth_of_a_pixel() {
+        let c = Circle { x: 430.3, y: 760.8, r: 620.0 };
+        let guess = Circle { x: 450.0, y: 740.0, r: 630.0 };
+        let p = edge(W, H, &sun(c), guess);
+        let f = fit(&p, guess, None).unwrap();
+        assert!((f.circle.r - c.r).abs() < 2.0, "{f:?}");
+        // with one radius, two pictures are compared to a fraction of a pixel, whatever the radius' own error
+        let g = Circle { x: 437.8, y: 752.3, r: 620.0 };
+        let q = fit(&edge(W, H, &sun(g), guess), guess, Some(f.circle.r)).unwrap();
+        let a = fit(&p, guess, Some(f.circle.r)).unwrap();
+        assert!((q.circle.x - a.circle.x - 7.5).abs() < 0.1 && (q.circle.y - a.circle.y + 8.5).abs() < 0.1, "{a:?} {q:?}");
+    }
+
+    #[test]
+    fn a_picture_without_a_limb_gives_none() {
+        let guess = Circle { x: 450.0, y: 740.0, r: 630.0 };
+        assert!(fit(&edge(W, H, &vec![0.5; W * H], guess), guess, None).is_none());
+        assert!(fit(&edge(W, H, &vec![0.0; W * H], guess), guess, None).is_none());
+    }
+
+    #[test]
+    fn a_whole_move_copies_the_pixels() {
+        let d: Vec<f32> = (0..W * H).map(|i| (i * 7919 % 1000) as f32).collect();
+        let o = window(W, H, &d, 5.0, 3.0, 50, 40);
+        for j in 0..40 {
+            for i in 0..50 {
+                assert!((o[j * 50 + i] - d[(j + 3) * W + i + 5]).abs() < 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn a_moved_limb_lands_where_it_should() {
+        let c = Circle { x: 430.3, y: 760.8, r: 620.0 };
+        let o = window(W, H, &sun(c), 10.4, 4.7, W - 20, H - 20);
+        let guess = Circle { x: 430.0, y: 750.0, r: 625.0 };
+        let r = fit(&edge(W, H, &sun(c), guess), guess, None).unwrap().circle;
+        let q = fit(&edge(W - 20, H - 20, &o, guess), guess, Some(r.r)).unwrap().circle;
+        assert!((r.x - q.x - 10.4).abs() < 0.05 && (r.y - q.y - 4.7).abs() < 0.05, "{r:?} {q:?}");
+    }
+
+    #[test]
+    fn what_all_pictures_share() {
+        assert_eq!(common(100, 80, &[(0.0, 0.0), (3.2, -2.5), (-1.0, 4.0)]), (4.0, 4.0, 95, 73));
+    }
+}

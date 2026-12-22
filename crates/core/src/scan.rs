@@ -1,0 +1,373 @@
+//! Reading a day of SkyCtl stacks and deciding, without asking, which frames to use and which way up they go.
+
+use crate::crop::{self, Point, Size};
+use crate::orient::{self, Small, Verdict as Match};
+use crate::session::{Disc, Frame, Quality, Verdict};
+use anyhow::{ensure, Context, Result};
+use limb_align::Circle;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use skyctl_stack::measure::{self, GradeInput, Measure};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Which orientation the whole day gets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Orient {
+    /// As before the meridian flip: the later frames are turned.
+    #[default]
+    Before,
+    /// As after it: the earlier frames are turned.
+    After,
+    /// Nothing is turned.
+    Off,
+}
+
+/// What aligns the frames.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Aligner {
+    /// Our own limb fit (ADR 0007).
+    #[default]
+    Limb,
+    Imppg,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Rules {
+    pub aligner: Aligner,
+    pub orient: Orient,
+    /// Turn every frame from this local time (HHMMSS) on, instead of looking for the flip.
+    pub rotate_after: Option<String>,
+    /// Grades that are discarded; the others are only marked.
+    pub discard: Vec<String>,
+    /// The most frames dropped for the crop (a fraction of all), and the least area a dropped group has to gain.
+    pub crop_budget: f64,
+    pub crop_min_gain: f64,
+}
+
+impl Default for Rules {
+    fn default() -> Rules {
+        Rules {
+            aligner: Aligner::Limb,
+            orient: Orient::Before,
+            rotate_after: None,
+            discard: ["dark", "dim", "patchy"].map(String::from).to_vec(),
+            crop_budget: 0.01,
+            crop_min_gain: 0.05,
+        }
+    }
+}
+
+/// The folder of a day's solar stacks. With several (two cameras, the Moon in the evening), the solar one with the most stacks.
+pub fn find_target(source: &Path, date: &str, target: Option<&str>) -> Result<PathBuf> {
+    let day = source.join("stacks").join(date);
+    crate::space::check_mounted(&day)?;
+    ensure!(day.is_dir(), "no stacks for {date}: {} does not exist", day.display());
+    let mut found: Vec<(usize, PathBuf)> = std::fs::read_dir(&day)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .filter(|p| {
+            let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+            target.map_or(n.starts_with("sun"), |t| n.contains(&t.to_lowercase()))
+        })
+        .map(|p| (stacks_in(&p).len(), p))
+        .filter(|(n, _)| *n > 0)
+        .collect();
+    found.sort();
+    found.pop().map(|(_, p)| p).with_context(|| format!("no {} stacks in {}", target.unwrap_or("solar"), day.display()))
+}
+
+/// The burst stacks of a folder, by name. Test pictures and single sequences (`stack_seq_...`) are left out.
+pub fn stacks_in(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    v.retain(|p| {
+        let n = p.file_name().unwrap_or_default().to_string_lossy();
+        n.starts_with("stack_burst_") && (n.ends_with(".fits") || n.ends_with(".fit"))
+    });
+    v.sort();
+    v
+}
+
+/// What is read from one stack and its notes, before anything is decided.
+struct Read {
+    frame: Frame,
+    measure: Option<Measure>,
+    exposure_us: Option<f64>,
+    gain: Option<f64>,
+    already_turned: bool,
+    /// The limb's points and the circle they were looked for near.
+    edge: Vec<(f64, f64)>,
+    near: Option<Circle>,
+    free_radius: Option<f64>,
+}
+
+/// The part of the recorder's notes file that matters here.
+#[derive(Default)]
+struct Notes {
+    disc: Option<Disc>,
+    turned: bool,
+}
+
+fn notes(source: &Path, stack: &Path) -> Notes {
+    let parts: Vec<_> = stack.components().rev().take(3).map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+    let [name, target, date] = &parts[..] else { return Notes::default() };
+    let file = source.join(date).join(target).join(name.trim_start_matches("stack_")).with_extension("json");
+    let Some(v) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return Notes::default() };
+    let t = &v["tracking"];
+    let disc = match (t["x"].as_f64(), t["y"].as_f64(), t["radius"].as_f64(), t["lost"].as_bool()) {
+        (Some(x), Some(y), Some(r), Some(false)) => Some(Disc { x, y, r, fitted: false }),
+        _ => None,
+    };
+    Notes { disc, turned: v["details"]["flip_rotation"]["rotated180"].as_bool() == Some(true) }
+}
+
+/// The disc in the finished stack. The recorder's position is that of a live frame, a few pixels away.
+fn fit_disc(w: usize, h: usize, data: &[f32], peak: f32, noted: Option<Disc>) -> Option<Disc> {
+    let k = 60000.0 / peak.max(1e-9);
+    let bytes: Vec<u8> = data.iter().flat_map(|v| ((v * k).clamp(0.0, 65535.0) as u16).to_le_bytes()).collect();
+    let f = skyctl_core::frame::Frame::new(w as u32, h as u32, skyctl_core::frame::PixelFormat::Mono16, bytes);
+    let fit = skyctl_tracking::tracker::fit_limb_auto(&f, noted.map(|n| n.r))?;
+    // a cloud's edge can pass for a limb: far from where the tracker held the disc, the tracker is right
+    let near = noted.is_none_or(|n| (fit.pos.x - n.x).hypot(fit.pos.y - n.y) < 0.08 * n.r && (fit.radius / n.r - 1.0).abs() < 0.05);
+    (near && fit.rms < 6.0).then_some(Disc { x: fit.pos.x, y: fit.pos.y, r: fit.radius, fitted: true })
+}
+
+fn read_one(source: &Path, path: &Path) -> Result<Read> {
+    let (w, h, data, cards) = skyctl_stack::fits::read_with_cards(path).map_err(anyhow::Error::msg)?;
+    let card = |k: &str| cards.iter().find(|c| c.0 == k).map(|c| c.1.as_str());
+    ensure!(card("NAXIS") != Some("3"), "a colour stack; only monochrome ones are supported");
+    let obs = card("DATE-OBS").context("no DATE-OBS in the header")?.to_string();
+    let time =
+        chrono::NaiveDateTime::parse_from_str(&obs, "%Y-%m-%dT%H:%M:%S%.f").with_context(|| format!("DATE-OBS {obs}"))?.and_utc().timestamp_millis()
+            as f64
+            / 1000.0;
+    let kept = card("KEPTBRIT").and_then(|v| v.parse().ok());
+    let measure = measure::from_cards(&cards).or_else(|| measure::measure(w, h, &data, kept, false));
+    let peak = data.iter().copied().filter(|v| v.is_finite()).fold(0.0f32, f32::max);
+    let n = notes(source, path);
+    let disc = fit_disc(w, h, &data, peak, n.disc).or(n.disc);
+    let near = disc.map(|d| Circle { x: d.x, y: d.y, r: d.r });
+    let edge = near.map(|c| limb_align::edge(w, h, &data, c)).unwrap_or_default();
+    let free_radius = near.and_then(|c| limb_align::fit(&edge, c, None)).map(|f| f.circle.r);
+    let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let clock = name.split('_').find(|p| p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit())).unwrap_or("").to_string();
+    Ok(Read {
+        frame: Frame {
+            clock,
+            source: path.to_path_buf(),
+            obs,
+            time,
+            size: Size { w: w as u32, h: h as u32 },
+            quality: Quality {
+                level: measure.map_or(0.0, |m| m.level),
+                sharp: measure.map_or(0.0, |m| m.sharp),
+                peak: peak as f64,
+                ..Quality::default()
+            },
+            disc: disc.map(|d| Disc { fitted: false, ..d }),
+            segment: 0,
+            rotate: false,
+            verdict: Verdict::keep(),
+            name,
+        },
+        measure,
+        exposure_us: card("EXPTIME").and_then(|v| v.parse::<f64>().ok()).map(|s| s * 1e6),
+        gain: card("GAIN").and_then(|v| v.parse().ok()),
+        already_turned: n.turned,
+        edge,
+        near,
+        free_radius,
+    })
+}
+
+/// A cut between two segments and what the pictures said about it, for the report.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Cut {
+    pub before: String,
+    pub after: String,
+    pub same: f32,
+    pub turned: f32,
+    /// `None`: the pictures did not tell, so the segment keeps the orientation of the one before.
+    pub flip: Option<bool>,
+}
+
+pub struct Scan {
+    pub frames: Vec<Frame>,
+    pub cuts: Vec<Cut>,
+    /// Files that could not be used, with the reason.
+    pub skipped: Vec<(String, String)>,
+}
+
+/// Reads and judges every stack of a folder. `progress` gets the number of files read so far.
+pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Scan> {
+    let files = stacks_in(dir);
+    ensure!(!files.is_empty(), "no stacks in {}", dir.display());
+    let done = AtomicUsize::new(0);
+    let results: Vec<_> = files
+        .par_iter()
+        .map(|p| {
+            let r = read_one(source, p);
+            progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
+            r.map_err(|e| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), format!("{e:#}")))
+        })
+        .collect();
+    let (mut reads, mut skipped) = (vec![], vec![]);
+    for r in results {
+        match r {
+            Ok(r) => reads.push(r),
+            Err(e) => skipped.push(e),
+        }
+    }
+    ensure!(!reads.is_empty(), "none of the {} stacks could be read; the first one: {}", files.len(), skipped[0].1);
+    // a frame of another size cannot be aligned with the rest: the most common size is the session's
+    let usual = {
+        let mut sizes: Vec<_> = reads.iter().map(|r| (r.frame.size.w, r.frame.size.h)).collect();
+        sizes.sort();
+        let count = |s: &(u32, u32)| sizes.iter().filter(|x| *x == s).count();
+        *sizes.iter().max_by_key(|s| count(s)).expect("at least one frame")
+    };
+    reads.retain(|r| {
+        let same = (r.frame.size.w, r.frame.size.h) == usual;
+        if !same {
+            skipped
+                .push((r.frame.name.clone(), format!("{} x {} pixels, the others have {} x {}", r.frame.size.w, r.frame.size.h, usual.0, usual.1)));
+        }
+        same
+    });
+    reads.sort_by(|a, b| a.frame.time.total_cmp(&b.frame.time));
+    grade(&mut reads, rules);
+    fit_limbs(&mut reads);
+    let cuts = orientation(&mut reads, rules)?;
+    let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
+    drop_bumps(&mut frames, rules);
+    Ok(Scan { frames, cuts, skipped })
+}
+
+fn grade(reads: &mut [Read], rules: &Rules) {
+    let input: Vec<GradeInput> = reads.iter().map(|r| GradeInput { measure: r.measure, exposure_us: r.exposure_us, gain: r.gain }).collect();
+    let mut levels: Vec<f64> = reads.iter().filter_map(|r| r.measure.as_ref()).map(|m| m.level).collect();
+    levels.sort_by(f64::total_cmp);
+    let normal = levels.get(levels.len() / 2).copied().unwrap_or(0.0);
+    for (r, g) in reads.iter_mut().zip(measure::grade_folder(&input)) {
+        let (Some(g), Some(m)) = (g, &r.measure) else { continue };
+        let (grade, reason) = really_dark(g.grade, &g.reason, m.level / normal);
+        if rules.discard.iter().any(|d| d == grade) {
+            r.frame.verdict = Verdict::auto(format!("{grade}: {reason}"));
+        }
+        r.frame.quality.grade = grade.to_string();
+        r.frame.quality.score = g.quality;
+        r.frame.quality.reason = reason;
+    }
+}
+
+/// SkyCtl also calls a stack dark when only its noise is very high. With normal light that is a stack of very few frames, not a cloud: it is
+/// grainy but usable.
+fn really_dark<'a>(grade: &'a str, reason: &str, level: f64) -> (&'a str, String) {
+    if grade == "dark" && level > 0.8 {
+        return ("noisy", reason.replace("nearly black", "a stack of few frames?"));
+    }
+    (grade, reason.to_string())
+}
+
+/// Places the disc in every frame with one radius for all (see `limb_align`). A frame whose limb is not found cannot be aligned.
+fn fit_limbs(reads: &mut [Read]) {
+    let mut radii: Vec<f64> = reads.iter().filter(|r| r.frame.verdict.keep).filter_map(|r| r.free_radius).collect();
+    radii.sort_by(f64::total_cmp);
+    let radius = radii.get(radii.len() / 2).copied();
+    for r in reads.iter_mut() {
+        let fit = radius.and(r.near).and_then(|c| limb_align::fit(&r.edge, c, radius));
+        match fit {
+            Some(f) => r.frame.disc = Some(Disc { x: f.circle.x, y: f.circle.y, r: f.circle.r, fitted: true }),
+            None if r.frame.verdict.keep => r.frame.verdict = Verdict::auto("no limb: the Sun's edge was not found".into()),
+            None => {}
+        }
+        r.edge = vec![];
+    }
+}
+
+fn small(f: &Frame) -> Result<Small> {
+    let (w, h, d) = skyctl_stack::fits::read(&f.source).map_err(anyhow::Error::msg)?;
+    Ok(Small::new(w, h, &d))
+}
+
+/// The best frame of the few nearest to a cut.
+fn witness<'a>(frames: impl Iterator<Item = &'a Read>) -> Option<&'a Frame> {
+    frames.filter(|r| r.frame.verdict.keep).take(6).map(|r| &r.frame).max_by(|a, b| a.quality.sharp.total_cmp(&b.quality.sharp))
+}
+
+fn orientation(reads: &mut [Read], rules: &Rules) -> Result<Vec<Cut>> {
+    let size = reads[0].frame.size;
+    let pos: Vec<_> = reads.iter().map(|r| r.frame.disc.filter(|_| r.frame.verdict.keep).map(|d| (d.x, d.y))).collect();
+    let t: Vec<f64> = reads.iter().map(|r| r.frame.time).collect();
+    let segs = orient::segments(&pos, &t, 0.12 * size.w.min(size.h) as f64);
+    for (n, s) in segs.iter().enumerate() {
+        reads[s.clone()].iter_mut().for_each(|r| r.frame.segment = n);
+    }
+    let mut cuts = vec![];
+    let mut turned = vec![false; segs.len()];
+    if rules.orient != Orient::Off && rules.rotate_after.is_none() {
+        // compared with the last segment that had a usable picture, not with a neighbour made of clouds
+        let mut reference = 0;
+        for n in 1..segs.len() {
+            turned[n] = turned[reference];
+            let (Some(a), Some(b)) = (witness(reads[segs[reference].clone()].iter().rev()), witness(reads[segs[n].clone()].iter())) else { continue };
+            let m = Match::compare(&small(a)?, &small(b)?);
+            let flip = m.is_turned();
+            cuts.push(Cut { before: a.clock.clone(), after: b.clock.clone(), same: m.same, turned: m.turned, flip });
+            if let Some(f) = flip {
+                turned[n] = turned[reference] ^ f;
+                reference = n;
+            }
+        }
+    }
+    for r in reads.iter_mut() {
+        let t = match (&rules.rotate_after, rules.orient) {
+            (_, Orient::Off) => false,
+            (Some(at), _) => r.frame.clock.as_str() >= at.as_str() && !r.already_turned,
+            (None, Orient::Before) => turned[r.frame.segment],
+            (None, Orient::After) => turned[r.frame.segment] != turned[segs.len() - 1],
+        };
+        r.frame.rotate = t;
+    }
+    Ok(cuts)
+}
+
+/// The disc's centres of the chosen frames in the session's orientation.
+pub fn points<'a>(frames: impl Iterator<Item = (usize, &'a Frame)>) -> Vec<Point> {
+    frames
+        .filter_map(|(index, f)| {
+            let d = f.disc?;
+            let (w, h) = (f.size.w as f64 - 1.0, f.size.h as f64 - 1.0);
+            Some(if f.rotate { Point { index, x: w - d.x, y: h - d.y } } else { Point { index, x: d.x, y: d.y } })
+        })
+        .collect()
+}
+
+fn drop_bumps(frames: &mut [Frame], rules: &Rules) {
+    let kept: Vec<_> = frames.iter().enumerate().filter(|(_, f)| f.verdict.keep).collect();
+    let budget = (kept.len() as f64 * rules.crop_budget).ceil() as usize;
+    let pts = points(kept.into_iter());
+    for d in crop::worst(frames[0].size, &pts, budget, rules.crop_min_gain) {
+        for i in &d.indices {
+            let with = if d.indices.len() > 1 { format!(" together with {} more", d.indices.len() - 1) } else { String::new() };
+            frames[*i].verdict =
+                Verdict::auto(format!("bump: dropping it{with} enlarges the picture by {:.0} % to {} x {}", d.gain * 100.0, d.after.w, d.after.h));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grainy_stack_with_normal_light_is_not_dark() {
+        assert_eq!(really_dark("dark", "noise 7.6 times this folder's median (nearly black)", 1.0).0, "noisy");
+        assert_eq!(really_dark("dark", "level 20 % of this folder's median", 0.2).0, "dark");
+        assert_eq!(really_dark("patchy", "x", 1.0), ("patchy", "x".into()));
+    }
+}

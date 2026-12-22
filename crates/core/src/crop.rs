@@ -1,0 +1,124 @@
+//! How much of the picture survives the alignment. The limb is kept in place, so what is left is the frame less the spread of the
+//! disc's centre: one frame taken while the mount was bumped can cost a large part of every other one.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Size {
+    pub w: u32,
+    pub h: u32,
+}
+
+impl Size {
+    pub fn area(self) -> f64 {
+        self.w as f64 * self.h as f64
+    }
+}
+
+/// One frame: its index in the session and the disc's centre, after rotation.
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub index: usize,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// The common area of the given frames once their limbs lie on each other.
+pub fn common(frame: Size, pts: &[Point]) -> Size {
+    let spread = |v: fn(&Point) -> f64| {
+        let (lo, hi) = pts.iter().map(v).fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+        if pts.is_empty() {
+            0.0
+        } else {
+            hi - lo
+        }
+    };
+    let left = |full: u32, s: f64| (full as f64 - s).max(0.0).floor() as u32;
+    Size { w: left(frame.w, spread(|p| p.x)), h: left(frame.h, spread(|p| p.y)) }
+}
+
+/// Frames worth dropping for the crop, with the area gained by each group, as a fraction of the area before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drop {
+    pub indices: Vec<usize>,
+    pub gain: f64,
+    pub after: Size,
+}
+
+/// Picks the frames that cost the most, at most `budget` in all. The frames at one edge of the spread are taken together, because a bump
+/// lasts for a few frames and dropping only one of them gains nothing. A group is dropped only when it gains at least `min_gain`.
+pub fn worst(frame: Size, pts: &[Point], budget: usize, min_gain: f64) -> Vec<Drop> {
+    let mut left = pts.to_vec();
+    let mut out = vec![];
+    let mut budget = budget.min(pts.len().saturating_sub(2));
+    while budget > 0 {
+        let before = common(frame, &left).area();
+        let mut best: Option<(f64, usize, Vec<Point>)> = None;
+        let sides: [fn(&Point) -> f64; 4] = [|p| p.x, |p| -p.x, |p| p.y, |p| -p.y];
+        for side in sides {
+            let mut s = left.clone();
+            s.sort_by(|a, b| side(a).total_cmp(&side(b)));
+            for k in 1..=budget {
+                let area = common(frame, &s[k..]).area();
+                let gain = if before > 0.0 {
+                    area / before - 1.0
+                } else if area > 0.0 {
+                    f64::MAX
+                } else {
+                    0.0
+                };
+                if gain >= min_gain && best.as_ref().is_none_or(|b| gain / k as f64 > b.0) {
+                    best = Some((gain / k as f64, k, s.clone()));
+                }
+            }
+        }
+        let Some((_, k, s)) = best else { break };
+        let after = common(frame, &s[k..]);
+        out.push(Drop {
+            indices: s[..k].iter().map(|p| p.index).collect(),
+            gain: if before > 0.0 { after.area() / before - 1.0 } else { 1.0 },
+            after,
+        });
+        left = s[k..].to_vec();
+        budget -= k;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME: Size = Size { w: 1000, h: 800 };
+
+    fn steady(n: usize) -> Vec<Point> {
+        (0..n).map(|i| Point { index: i, x: 500.0 + (i % 5) as f64, y: 700.0 + (i % 3) as f64 }).collect()
+    }
+
+    #[test]
+    fn a_steady_mount_loses_only_the_drift() {
+        assert_eq!(common(FRAME, &steady(50)), Size { w: 996, h: 798 });
+        assert!(worst(FRAME, &steady(50), 5, 0.05).is_empty());
+    }
+
+    #[test]
+    fn a_bump_of_several_frames_is_dropped_as_a_whole() {
+        let mut p = steady(100);
+        for (i, dx) in [(40, 300.0), (41, 280.0), (42, 290.0)] {
+            p[i].x += dx;
+        }
+        let d = worst(FRAME, &p, 5, 0.05);
+        assert_eq!(d.len(), 1);
+        let mut i = d[0].indices.clone();
+        i.sort();
+        assert_eq!(i, vec![40, 41, 42]);
+        assert_eq!(d[0].after, Size { w: 996, h: 798 });
+    }
+
+    #[test]
+    fn a_bump_longer_than_the_budget_is_kept() {
+        let mut p = steady(100);
+        p[40..50].iter_mut().for_each(|q| q.x += 300.0);
+        assert!(worst(FRAME, &p, 5, 0.05).is_empty());
+    }
+}

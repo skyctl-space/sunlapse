@@ -1,0 +1,7 @@
+/target
+/.local
+.DS_Store
+node_modules
+dist
+*.fits
+*.fit

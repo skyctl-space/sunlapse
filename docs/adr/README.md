@@ -1,0 +1,15 @@
+# Architecture Decision Records
+
+Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) to the next number. An accepted record is not rewritten: supersede it with a new one and link both ways.
+
+| # | Title | Status |
+|---|-------|--------|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-automate-then-review.md) | Automate everything, then review | Accepted |
+| [0003](0003-nothing-on-the-internal-disk.md) | Nothing on the internal disk | Accepted |
+| [0004](0004-use-skyctl-crates.md) | Read and grade stacks with SkyCtl's own crates | Accepted |
+| [0005](0005-own-pixinsight-instance.md) | PixInsight runs in an instance of our own | Accepted |
+| [0006](0006-even-brightness.md) | One brightness for the whole session, never above 1 | Accepted |
+| [0007](0007-own-limb-alignment.md) | Align on the limb with one radius for the whole session | Accepted |
+| [0008](0008-imppg-as-a-separate-program.md) | ImPPG is run as a separate program; our own crates stay MIT | Accepted |
+| [0009](0009-find-the-meridian-flip.md) | Find the meridian flip in the pictures | Accepted |

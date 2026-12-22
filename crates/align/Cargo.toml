@@ -1,0 +1,9 @@
+[package]
+name = "limb-align"
+description = "Finds the Sun's limb in a picture that shows only a part of the disc, and moves pictures by fractions of a pixel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

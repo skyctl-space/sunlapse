@@ -1,0 +1,91 @@
+# Guide
+
+## What you need
+
+- A Mac, and an external drive for the sessions. A day of 400 stacks takes about 10 GB until you free the space.
+- Stacks recorded by [SkyCtl](https://github.com/skyctl-space/skyctl).
+- [ImPPG](https://github.com/GreatAttractor/imppg), in a version that has the `--run-script` option.
+- [ffmpeg](https://ffmpeg.org).
+- PixInsight, if you want your own final look. Without it a built-in orange is used.
+
+Build it with `cargo build --release -p sunlapse`; the program is then `target/release/sunlapse`.
+
+## Settings
+
+`~/.config/sunlapse/config.toml`, or the file named by the variable `SUNLAPSE_CONFIG`. Only `sessions` is required.
+
+```toml
+sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in here
+
+# source = "/Volumes/ASTRODRIVE/skyctl"       # SkyCtl's data; by default the connected drives are searched
+# imppg = "/Applications/ImPPG.app/Contents/MacOS/ImPPG"
+# ffmpeg = "/path/to/ffmpeg"
+# allow_internal_disk = true
+
+[rules]
+# orient = "after"                            # bring the day to the orientation after the meridian flip
+# aligner = "imppg"                           # align with ImPPG instead of our own limb fit
+```
+
+## A day
+
+```
+sunlapse run 2026-12-22
+```
+
+The session's folder then holds:
+
+| Folder or file | What is in it |
+|---|---|
+| `blinked` | the good stacks, all the same way up, with even brightness |
+| `aligned` | the same, aligned on the limb and cropped |
+| `calibrated` | sharpened by ImPPG |
+| `processed` | the final pictures, as JPEG |
+| `SunLapse DATE.mov` | 1920 x 1080, H.264 |
+| `SunLapse DATE full.mov` | the full picture size, HEVC |
+| `session.json` | every decision and its reason |
+
+If it is interrupted, the same command goes on with the first stage that is not finished.
+
+### What is decided for you
+
+- Dark, dim and patchy frames are left out. Soft and noisy ones are kept, and marked.
+- A few frames are left out when the mount was bumped and keeping them would make the common picture much smaller.
+- Frames after the meridian flip are turned by 180 degrees.
+
+`sunlapse status 2026-12-22` lists what was left out or marked, and why.
+
+## Reviewing
+
+Look at the video, then change what you do not like and run the same command again. Only the stages that depend on the change are redone.
+
+```
+sunlapse discard 2026-12-22 --frame 134159            # one frame, by its local time
+sunlapse discard 2026-12-22 --frame 134159-135100     # a cloudy stretch
+sunlapse restore 2026-12-22 --frame 105923            # take one back
+sunlapse run 2026-12-22
+```
+
+Discarding only makes the video again. Restoring starts at the alignment, because the crop depends on all frames. Your own verdicts are kept when the automatic ones are worked out again.
+
+Smudges and dust are not recognised, so those frames are yours to discard.
+
+## Your own look
+
+`sunlapse look 2026-12-22` names the sharpest frames of the middle of the day, to tune on.
+
+- **ImPPG:** open one of them from `aligned`, tune it, save the settings, then `sunlapse look 2026-12-22 --imppg settings.xml`.
+- **PixInsight:** open one of them from `calibrated` and tune it. Drag the process, or a ProcessContainer with several, to the workspace; name the icon `sunlapse`; save it with *Process Icons > Save Process Icons*. Then `sunlapse look 2026-12-22 --pixinsight icons.xpsm`.
+
+Then `run` again. A new day starts with the looks of the last one.
+
+PixInsight is started in an instance of its own and closed again. One that you have open is not touched.
+
+## Freeing disk space
+
+```
+sunlapse drop 2026-12-22 --dry-run      # how much it would free
+sunlapse drop 2026-12-22                # everything but the final pictures and the video
+```
+
+The files go to the Trash of the drive they are on, so the space is free after the Trash is emptied. Your stacks and `session.json` stay, so `run` can make everything again.
