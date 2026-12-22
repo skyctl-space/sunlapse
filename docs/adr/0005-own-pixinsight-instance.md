@@ -20,4 +20,6 @@ If PixInsight is not installed, or no icon file was given, a built-in colouring 
 
 ## Consequences
 
-A PixInsight that is open is not disturbed. Each run has to wait for an instance to start.
+A PixInsight that is open is not disturbed. Each run has to wait for an instance to start. PixInsight keeps separate settings for every slot, so ours has the default ones: the script states everything that matters, such as the order of the rows, by itself.
+
+The icons are loaded by PixInsight's own event loop, which stands still while a script runs. A script that finds no icons therefore ends at once and is sent again.

@@ -98,7 +98,7 @@ impl PixInsight {
 
     fn watch(&self, look: &Path, script: &Path, log: &Path, progress: &dyn Fn(usize)) -> Result<String> {
         let mut inst = self.start(look)?;
-        // an instance that is listed may not take scripts yet, so the script is sent again until it answers
+        // an instance that is listed may not take scripts yet, or not have loaded the icons, so the script is sent again until it answers
         let mut sent = Instant::now();
         let send = |slot: u32| self.output(&[format!("-x={slot}:{}", script.display())]).map(|_| ());
         std::thread::sleep(Duration::from_secs(3));
@@ -123,9 +123,12 @@ impl PixInsight {
             if let Some(s) = inst.child.try_wait()? {
                 bail!("PixInsight ended before it was finished ({s})");
             }
-            if !log.exists() && sent.elapsed() > Duration::from_secs(30) {
+            if !log.exists() && sent.elapsed() > Duration::from_secs(5) {
                 send(inst.slot)?;
                 sent = Instant::now();
+            }
+            if !log.exists() && heard.elapsed() > START {
+                bail!("PixInsight did not load the process icons of {} in {} seconds", look.display(), START.as_secs());
             }
             if heard.elapsed() > SILENCE {
                 bail!("PixInsight has not answered for {} minutes", SILENCE.as_secs() / 60);

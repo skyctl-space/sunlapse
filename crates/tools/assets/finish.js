@@ -1,14 +1,14 @@
 // Runs inside PixInsight. `job` is defined above by sunlapse: {icon, frames: [[from, to], ...], log}.
 // Every line of the log is one event; the last one is "end" or "error ...".
 (function () {
+   // The icon file is loaded by the application's own event loop, which does not go on while a script runs. So a script that comes too early
+   // ends at once, and sunlapse sends it again. One that is sent while another is at work, or after it, does nothing.
+   if (File.exists(job.log) || ProcessInstance.icons().length == 0) return;
    let log = new File;
    log.createForWriting(job.log);
    let say = function (s) { log.outTextLn(s); log.flush(); };
    try {
-      // the icon file is loaded by the application's own event loop, perhaps a moment after this script starts
-      for (let n = 0; n < 200 && ProcessInstance.icons().length == 0; ++n) { processEvents(); msleep(100); }
       let icons = ProcessInstance.icons();
-      if (icons.length == 0) throw new Error("the look has no process icons");
       let id = job.icon;
       if (!id) {
          if (icons.indexOf("sunlapse") >= 0) id = "sunlapse";
@@ -26,7 +26,8 @@
       let format = new FileFormat("JPEG", false/*read*/, true/*write*/);
       for (let i = 0; i < job.frames.length; ++i) {
          let from = job.frames[i][0], to = job.frames[i][1];
-         let w = ImageWindow.open(from);
+         // The files begin with the picture's bottom row. PixInsight's own setting is not relied on: every instance has its own.
+         let w = ImageWindow.open(from, "", "bottom-up ignore-roworder-keywords");
          if (w.length != 1 || w[0].isNull) throw new Error("cannot open " + from);
          w = w[0];
          try {
