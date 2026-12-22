@@ -37,7 +37,9 @@ function blob(i) {
   const p = pictureOf(i), key = p.key + p.query + '#' + edition;
   if (!blobs.has(key)) {
     const url = (tauri ? tauri.core.convertFileSrc('', 'frame') : '/frame/') + p.key + p.query;
-    const b = fetch(url).then(async r => { if (!r.ok) throw await r.text(); return r.blob(); });
+    const slow = AbortSignal.timeout(15000);
+    const b = fetch(url, { signal: slow }).then(async r => { if (!r.ok) throw await r.text(); return r.blob(); })
+      .catch(e => { throw slow.aborted ? 'The picture does not arrive. Is the drive it is on connected and awake?' : e; });
     b.catch(() => blobs.delete(key));
     blobs.set(key, b);
     if (blobs.size > 1600) blobs.delete(blobs.keys().next().value);
@@ -61,10 +63,12 @@ function bitmap(i) {
 let shown = null, filling = 0;
 async function show() {
   const i = at, m = bitmap(i);
+  if (!m.ready) $('picture').classList.add('old');         // the picture of another frame must not pass for this one
   try { await m.promise; } catch (e) { if (i === at) { shown = null; paint(); fail(e); } return; }
   if (i === at && bitmap(i) === m) paint(m.ready);
 }
 function paint(b) {
+  if (b !== shown || bitmap(at).ready === b) $('picture').classList.remove('old');
   const c = $('picture'), g = c.getContext('2d'), r = devicePixelRatio, w = c.clientWidth * r, h = c.clientHeight * r;
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   g.clearRect(0, 0, w, h);

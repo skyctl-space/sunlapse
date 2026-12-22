@@ -40,6 +40,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 306px; min-height: 0
 body.empty main { grid-template-columns: 1fr; } body.empty .views, body.empty #contrast { display: none; }
 #viewer { position: relative; min-width: 0; min-height: 0; }
 #picture { position: absolute; inset: 0; width: 100%; height: 100%; }
+#picture.old { opacity: .25; transition: opacity .1s .08s; }
 #error { position: absolute; z-index: 1; inset: 12px 12px auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 9px 9px 9px 14px; background: #4b211a; border: 1px solid #86402f; border-radius: 8px; user-select: text; -webkit-user-select: text; }
 #start { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; padding: 24px; }
 #start h1 { font-size: 20px; font-weight: 600; text-wrap: balance; }
