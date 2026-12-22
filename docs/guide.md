@@ -66,7 +66,7 @@ sunlapse restore 2026-12-22 --frame 105923            # take one back
 sunlapse run 2026-12-22
 ```
 
-Discarding only makes the video again. Restoring starts at the alignment, because the crop depends on all frames. Your own verdicts are kept when the automatic ones are worked out again.
+Discarding only makes the video again, and so does restoring a frame that you discarded. Restoring one that was left out from the start begins at the alignment, because the crop depends on all frames. Your own verdicts are kept when the automatic ones are worked out again.
 
 Smudges and dust are not recognised, so those frames are yours to discard.
 

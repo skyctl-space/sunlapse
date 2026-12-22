@@ -268,6 +268,7 @@ fn real_main() -> Result<()> {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
             let stages: Vec<Stage> =
                 if stage.is_empty() { vec![Stage::Blink, Stage::Align, Stage::Calibrate] } else { stage.into_iter().map(Stage::from).collect() };
+            anyhow::ensure!(!stages.contains(&Stage::Render), "the videos are kept: move them to the Trash yourself if you do not want them");
             if dry_run {
                 let files: Vec<_> = stages.iter().flat_map(|x| s.files(*x)).collect();
                 println!("{} files, {}", files.len(), gb(files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum()));
