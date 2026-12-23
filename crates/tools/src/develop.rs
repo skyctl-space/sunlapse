@@ -79,7 +79,15 @@ mod tests {
         let mut all = std::mem::take(&mut *seen.lock().unwrap());
         all.sort();
         assert_eq!(all, (0..50).collect::<Vec<_>>());
-        let e = each(&jobs, &AtomicBool::new(false), &done, |f, _| if f == Path::new("3") { anyhow::bail!("broken") } else { Ok(()) }).unwrap_err();
+        // the others take some time, as frames do: otherwise they can all be done before the error is noticed
+        let work = |f: &Path, _: &Path| {
+            if f == Path::new("3") {
+                anyhow::bail!("broken")
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            Ok(())
+        };
+        let e = each(&jobs, &AtomicBool::new(false), &done, work).unwrap_err();
         assert_eq!(format!("{e:#}"), "3: broken");
         assert!(seen.lock().unwrap().len() < 40);
     }
