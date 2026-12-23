@@ -1,32 +1,30 @@
 # Guide
 
-## What you need
-
-- A Mac, and an external drive for the sessions. A day of 400 stacks takes about 10 GB until you free the space.
-- Stacks recorded by [SkyCtl](https://github.com/skyctl-space/skyctl).
-- [ImPPG](https://github.com/GreatAttractor/imppg), in a version that has the `--run-script` option.
-- [ffmpeg](https://ffmpeg.org).
-- PixInsight, if you want your own final look. Without it a built-in orange is used.
-
-Build the command line with `cargo build --release -p sunlapse`; the program is then `target/release/sunlapse`.
-
-Build the review window with `cargo install tauri-cli --version ^2`, then `cargo tauri build` in `crates/app`; the app is then in `target/release/bundle/macos`. The first time it runs, macOS asks whether it may read the external drives. It has to.
+What you need and how to install it is in [Installing SunLapse](install.md).
 
 ## Settings
 
-`~/.config/sunlapse/config.toml`, or the file named by the variable `SUNLAPSE_CONFIG`. Only `sessions` is required.
+The gear at the top right (Cmd + , or Ctrl + ,) has the folders and the programs: what was found by itself, and *Choose…* for anything else.
+
+**Which drive the stacks come from:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If a day is on two of them, the one with more stacks of that day is taken. A folder that you choose is the only one used.
+
+The settings are kept in `~/.config/sunlapse/config.toml` (Windows: `%APPDATA%\sunlapse\config.toml`), or in the file named by the variable `SUNLAPSE_CONFIG`. The command line reads the same file. A few settings are only there:
 
 ```toml
-sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in here
+sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in here; the only one that is required
 
-# source = "/Volumes/ASTRODRIVE/skyctl"       # SkyCtl's data; by default the connected drives are searched
-# imppg = "/Applications/ImPPG.app/Contents/MacOS/ImPPG"
+# source = "/Volumes/ASTRODRIVE/skyctl"       # SkyCtl's data
+# imppg = "/Applications/ImPPG.app"
+# pixinsight = "/Applications/PixInsight/PixInsight.app"
 # ffmpeg = "/path/to/ffmpeg"
 # allow_internal_disk = true
 
 [rules]
 # orient = "after"                            # bring the day to the orientation after the meridian flip
 # aligner = "imppg"                           # align with ImPPG instead of our own limb fit
+
+[video]
+# fps = 30.0
 ```
 
 ## A day
@@ -86,6 +84,9 @@ The app opens the latest session. It plays the draft from the finished pictures,
 | R | reload the settings that changed |
 | I, P | open the frame in ImPPG, in PixInsight |
 | Cmd + Z | undo |
+| Cmd + , | the settings |
+
+On Windows it is Ctrl instead of Cmd.
 
 Taking back a frame in which the mount had moved makes the whole picture smaller, because all frames share it. The window tells how much.
 
@@ -116,7 +117,7 @@ In the window, *Look* has three sharp frames to tune on, the settings in use, an
 
 *Choose…* takes another file. Everything you load is kept with a number, so you can go back and forth between 1, 2, 3; a frame that was already tried with them changes at once. *Go back to the video's settings* undoes it all. The originals are in the session's `looks` folder.
 
-On a Mac, opening a frame needs a version of ImPPG that takes files from the system; an older one only starts.
+Released versions of ImPPG cannot be given a file. SunLapse then starts ImPPG and shows you the frame in the Finder; open it from there.
 
 On the command line, `sunlapse look 2026-12-22` names the frames to tune on.
 

@@ -1,0 +1,77 @@
+name: Release
+
+# A tag like v0.1.0 makes a draft release with the installers; somebody looks at it and publishes it (ADR 0012).
+# Started by hand, it only makes the installers, to try them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: dmg }
+          - { name: Mac-Intel, os: macos-latest, target: x86_64-apple-darwin, bundle: dmg }
+          - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must be the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli
+      - run: scripts/fetch-ffmpeg.sh ${{ matrix.target }}
+      - run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config tauri.release.conf.json
+        working-directory: crates/app
+      - name: Give it a plain name
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          mkdir out
+          for f in target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/SunLapse*.{dmg,exe}; do
+            if [ -f "$f" ]; then mv "$f" "out/SunLapse-$version-${{ matrix.name }}.${f##*.}"; fi
+          done
+          ls -l out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: cd out && sha256sum SunLapse-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "SunLapse ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md out/*
+        env:
+          GH_TOKEN: ${{ github.token }}

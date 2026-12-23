@@ -1,0 +1,47 @@
+# Working on SunLapse
+
+## Set up
+
+You need Rust 1.94 or later. How to build the app is in [docs/install.md](docs/install.md#building-sunlapse-yourself).
+
+```bash
+git clone https://github.com/skyctl-space/sunlapse.git
+cd sunlapse
+cargo test                                                  # everything but the window; Mac, Linux and Windows
+cargo clippy --workspace --all-targets -- -D warnings       # with the window; on Linux it needs WebKitGTK
+cargo fmt --all
+```
+
+CI runs the same on every push. The tests need no telescope, no ImPPG and no PixInsight: small scripts stand in for the programs (on Mac and Linux only).
+
+A Rust build takes several gigabytes. To keep it off the internal disk, set `CARGO_TARGET_DIR`, and `CARGO_HOME` and `TMPDIR` if you like, to folders on another one.
+
+## The window
+
+The interface is plain HTML, CSS and JavaScript in `crates/review/ui`, with nothing to build. To work on it in a browser:
+
+```bash
+cargo run --release -p sunlapse-review --example serve      # then open http://127.0.0.1:4174
+```
+
+Reload the page to see a change to those files. It works with your real days, so point it at a copy of one:
+
+```bash
+SUNLAPSE_CONFIG=/path/to/test-config.toml PORT=4175 cargo run --release -p sunlapse-review --example serve
+```
+
+Opening other programs and choosing files only work in the app: `cargo tauri dev` in `crates/app`.
+
+## Where things are
+
+The table in the [README](README.md#inside) has the crates. The [decisions](docs/adr/README.md) tell why it is built this way; add one when you decide something that the code alone does not explain.
+
+`crates/stacks` is copied from SkyCtl. Change it there first; a test compares the two.
+
+## Making a release
+
+1. Set `version` in `Cargo.toml`, run `cargo check` so that `Cargo.lock` follows, write `docs/release-notes.md`, and push.
+2. When CI has passed: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The workflow *Release* makes a draft with the installers. Try them, then publish it on GitHub.
+
+To make the installers without a release, start the workflow by hand; they are attached to its run.

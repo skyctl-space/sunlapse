@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -44,8 +44,14 @@ jobs:
       - run: cargo build --release --locked -p sunlapse
 
   app:
-    name: Review app (macOS)
-    runs-on: macos-latest
+    name: Review app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, bundle: app }
+          - { os: windows-latest, bundle: nsis }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -53,13 +59,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: tauri-cli
-      - run: cargo tauri build --bundles app
+      - run: cargo tauri build --bundles ${{ matrix.bundle }}
         working-directory: crates/app
-      - run: ditto -c -k --keepParent target/release/bundle/macos/SunLapse.app sunlapse-app.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sunlapse-app
-          path: sunlapse-app.zip
 
   # the one check to require in the branch protection
   passed:

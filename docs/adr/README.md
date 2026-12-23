@@ -15,3 +15,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0009](0009-find-the-meridian-flip.md) | Find the meridian flip in the pictures | Accepted |
 | [0010](0010-review-window.md) | The review is a crate of its own, with a Tauri window around it | Accepted |
 | [0011](0011-looks-have-versions.md) | Settings are loaded on request, kept as versions, and tried on one frame | Accepted |
+| [0012](0012-releases.md) | Installers for Mac and Windows, unsigned, with ffmpeg inside | Accepted |
