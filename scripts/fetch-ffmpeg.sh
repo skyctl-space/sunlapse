@@ -30,7 +30,10 @@ if [ "${got%% *}" != "$sum" ]; then
   echo "the download is not the expected file: ${got%% *}" >&2
   exit 1
 fi
-unzip -q "$work/ffmpeg.zip" 'imageio_ffmpeg/binaries/ffmpeg*' -d "$work"
+# macOS and Windows both have a tar that opens zip files; in Git's shell for Windows another tar comes first
+tar=tar
+if [ -n "$exe" ] && [ -n "${SYSTEMROOT:-}" ]; then tar="$(cygpath "$SYSTEMROOT")/System32/tar.exe"; fi
+(cd "$work" && "$tar" -xf ffmpeg.zip)
 mkdir -p "$out"
 # the name that Tauri's externalBin expects
 mv "$work"/imageio_ffmpeg/binaries/ffmpeg* "$out/ffmpeg-$target$exe"
