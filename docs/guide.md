@@ -161,7 +161,7 @@ A run makes one video, with every pixel. *Export* makes a copy of it for a certa
 |---|---|
 | Size | the usual ones, or any width and height. *Turn* makes it upright instead of wide |
 | Part of the picture | drag the bright frame, or its corners, or pinch. *Fill* shows as much as possible without bars, *Whole picture* everything, with black bars where it does not reach |
-| Watermark | any PNG, JPEG or WebP file; a PNG can be transparent. *Size* and *Margin* are parts of the video's width. Drag it, or choose one of the nine places |
+| Logo | a PNG, JPEG or WebP file; transparent parts stay transparent. Drag it anywhere, or choose one of the nine places. The blue dot, a pinch on it, or *Size* makes it larger or smaller. *Opacity* below 100 % makes it a faint watermark. *Size* and *Margin* are parts of the video's width |
 
 *Export…* asks where the file goes. It is H.264 in MP4, which plays everywhere. The choices are kept for the next time. If the video is not up to date, update it first: the copy has what the video has.
 

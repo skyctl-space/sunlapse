@@ -358,11 +358,11 @@ impl Review {
         Ok((self.dir(date)?, format!("SunLapse {date} {width}x{height}.mp4")))
     }
 
-    /// A picture that the user chose as the watermark, as it is in its file: the kind and the content. `file` is the part of an address.
-    pub fn watermark(&self, file: &str) -> Result<(&'static str, Vec<u8>)> {
+    /// A picture that the user chose as the logo, as it is in its file: the kind and the content. `file` is the part of an address.
+    pub fn logo(&self, file: &str) -> Result<(&'static str, Vec<u8>)> {
         let file = PathBuf::from(unescape(file));
         let kind = export::mark_type(&file)?;
-        ensure!(size_of(&file).with_context(|| format!("the watermark {} is not there", file.display()))? < 50_000_000, "the watermark is too large");
+        ensure!(size_of(&file).with_context(|| format!("the logo {} is not there", file.display()))? < 50_000_000, "the logo is too large");
         Ok((kind, std::fs::read(&file)?))
     }
 
@@ -427,7 +427,7 @@ impl Review {
     /// Everything that the window asks for by an address, besides its own files: the kind and the content.
     pub fn at(&self, path: &str, how: &str) -> Result<(&'static str, Vec<u8>)> {
         match path.trim_matches('/').split('/').collect::<Vec<_>>()[..] {
-            ["watermark"] => self.watermark(how),
+            ["logo"] => self.logo(how),
             [date, frame, show, key] => Ok(("image/jpeg", self.picture_at(date, frame, show, key, how)?)),
             _ => bail!("which picture?"),
         }
@@ -765,9 +765,9 @@ mod tests {
         assert_eq!(export(root.join("a.mp4")).unwrap_err(), "there is no video yet");
         assert_eq!(export("a.mp4".into()).unwrap_err(), "there is no such folder to export to");
         assert_eq!(export(root.join("nowhere/a.mp4")).unwrap_err(), "there is no such folder to export to");
-        assert!(r.exported().is_err() && r.watermark("/etc/hosts").is_err() && r.watermark("%2Fnowhere%2Fa.png").is_err());
+        assert!(r.exported().is_err() && r.logo("/etc/hosts").is_err() && r.logo("%2Fnowhere%2Fa.png").is_err());
         std::fs::write(root.join("a b.png"), "x").unwrap();
-        assert_eq!(r.at("/watermark", &format!("{}/a%20b.png", root.display())).unwrap(), ("image/png", b"x".to_vec()));
+        assert_eq!(r.at("/logo", &format!("{}/a%20b.png", root.display())).unwrap(), ("image/png", b"x".to_vec()));
         std::fs::remove_dir_all(root).unwrap();
     }
 

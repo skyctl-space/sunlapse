@@ -53,11 +53,11 @@ This is your timelapse, with every pixel. *Video*, *Show in Finder* takes you to
 
 For a phone, a web page or a television, go to **Export**.
 
-![The Export tab: a tall frame over the picture shows the part that is exported, with a watermark in its corner](images/export.jpg)
+![The Export tab: a tall frame over the picture shows the part that is exported, with a logo in its corner](images/export.jpg)
 
 1. Choose the size, such as *Upright, for a phone*.
 2. Drag the bright frame to the part you want. Drag its corners, or pinch, to zoom.
-3. Choose a picture as a watermark if you like, such as a PNG of your name with a transparent background. Drag it to its place.
+3. Add your logo if you like: a PNG with a transparent background is best. Drag it to its place, and drag its blue dot to change its size.
 4. Press **Export…** and say where the file goes.
 
 The full video stays as it is. You can export as many copies as you want.

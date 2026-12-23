@@ -144,7 +144,7 @@ enum Command {
         #[arg(long)]
         color: Option<u32>,
     },
-    /// Make a copy of the finished video in another size, with a watermark if wanted
+    /// Make a copy of the finished video in another size, with a logo if wanted
     Export {
         #[command(flatten)]
         day: Day,
@@ -162,15 +162,15 @@ enum Command {
         center: (f64, f64),
         /// A PNG, JPEG or WebP picture to lay over the video
         #[arg(long)]
-        watermark: Option<PathBuf>,
-        /// Where the watermark goes, from 0,0 (left, top) to 1,1
+        logo: Option<PathBuf>,
+        /// Where the logo goes, from 0,0 (left, top) to 1,1
         #[arg(long, default_value = "1,1", value_parser = place)]
-        watermark_at: (f64, f64),
-        /// The width of the watermark, as a part of the video's
+        logo_at: (f64, f64),
+        /// The width of the logo, as a part of the video's
         #[arg(long, default_value_t = 0.15)]
-        watermark_size: f64,
-        #[arg(long, default_value_t = 0.8)]
-        watermark_opacity: f64,
+        logo_size: f64,
+        #[arg(long, default_value_t = 1.0)]
+        logo_opacity: f64,
     },
     /// Move files of finished stages to the Trash (default: all but the pictures of the video)
     Drop {
@@ -347,14 +347,14 @@ fn real_main() -> Result<()> {
             look(&s);
             next(&s);
         }
-        Command::Export { day, to, size: (width, height), zoom, center: (x, y), watermark, watermark_at, watermark_size, watermark_opacity } => {
+        Command::Export { day, to, size: (width, height), zoom, center: (x, y), logo, logo_at, logo_size, logo_opacity } => {
             let s = Session::load(&session_dir(&config, &day)?.1)?;
-            let mark = watermark.map(|f| absolute(&f)).transpose()?.map(|file| Mark {
+            let mark = logo.map(|f| absolute(&f)).transpose()?.map(|file| Mark {
                 file,
-                size: watermark_size,
-                x: watermark_at.0,
-                y: watermark_at.1,
-                opacity: watermark_opacity,
+                size: logo_size,
+                x: logo_at.0,
+                y: logo_at.1,
+                opacity: logo_opacity,
                 ..Mark::default()
             });
             let to = to.unwrap_or_else(|| s.dir.join(format!("SunLapse {} {width}x{height}.mp4", s.date)));

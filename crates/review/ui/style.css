@@ -175,6 +175,7 @@ footer{min-width:0;padding:9px 14px;background:var(--panel);border-top:1px solid
 #crop i{position:absolute;width:22px;height:22px}#crop i::after{content:"";position:absolute;inset:7px;background:#fff;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
 #crop [data-corner=nw]{left:-11px;top:-11px;cursor:nwse-resize}#crop [data-corner=se]{right:-11px;bottom:-11px;cursor:nwse-resize}#crop [data-corner=ne]{right:-11px;top:-11px;cursor:nesw-resize}#crop [data-corner=sw]{left:-11px;bottom:-11px;cursor:nesw-resize}
 #mark{position:absolute;display:block;height:auto;cursor:grab;-webkit-user-drag:none}#mark:hover{outline:1px dashed #ffffffb0}#mark:active{cursor:grabbing}
+#crop #mark-size{cursor:nwse-resize}#crop #mark-size.other{cursor:nesw-resize}#crop #mark-size::after{inset:6px;border-radius:50%;background:#7ab8ff}
 .exporting #best{display:none}.lead{padding:12px 0;text-wrap:pretty}
 .part>p{text-wrap:pretty}.part>select{width:100%}
 .wh{display:flex;align-items:center;gap:8px;min-height:32px}.wh input{width:76px}.wh button:last-child{margin-left:auto}

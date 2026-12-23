@@ -1,4 +1,4 @@
-//! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a watermark (ADR 0015).
+//! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a logo (ADR 0015).
 
 use crate::process;
 use crate::render::{part, put_in_place, TAGS};
@@ -43,11 +43,11 @@ impl Default for Export {
 
 impl Default for Mark {
     fn default() -> Mark {
-        Mark { file: PathBuf::new(), size: 0.15, margin: 0.02, x: 1.0, y: 1.0, opacity: 0.8 }
+        Mark { file: PathBuf::new(), size: 0.15, margin: 0.02, x: 1.0, y: 1.0, opacity: 1.0 }
     }
 }
 
-/// The kinds of pictures that can be a watermark, and what a browser calls them.
+/// The kinds of pictures that can be a logo, and what a browser calls them.
 pub const MARKS: [(&str, &str); 4] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp")];
 
 pub fn mark_type(file: &Path) -> Result<&'static str> {
@@ -71,10 +71,10 @@ impl Export {
         let part = |v: f64| (0.0..=1.0).contains(&v);
         ensure!(part(self.x) && part(self.y), "the frame is outside of the picture");
         if let Some(m) = &self.mark {
-            ensure!((0.005..=1.0).contains(&m.size) && (0.0..=0.5).contains(&m.margin), "the size of the watermark is out of range");
-            ensure!(part(m.x) && part(m.y) && part(m.opacity), "the place of the watermark is out of range");
+            ensure!((0.005..=1.0).contains(&m.size) && (0.0..=0.5).contains(&m.margin), "the size of the logo is out of range");
+            ensure!(part(m.x) && part(m.y) && part(m.opacity), "the place of the logo is out of range");
             mark_type(&m.file)?;
-            ensure!(m.file.is_file(), "the watermark {} is not there; choose it again, or export without it", m.file.display());
+            ensure!(m.file.is_file(), "the logo {} is not there; choose it again, or export without it", m.file.display());
         }
         Ok(())
     }
@@ -136,7 +136,7 @@ pub fn export(ffmpeg: &Path, video: &Path, how: &Export, to: &Path, frames: usiz
     ensure!(video.is_file(), "there is no video to export yet");
     let same = |a: &Path, b: &Path| a == b || a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     ensure!(!same(video, to), "this is the full video itself; choose another name");
-    ensure!(!how.mark.as_ref().is_some_and(|m| same(&m.file, to)), "this is the watermark itself; choose another name");
+    ensure!(!how.mark.as_ref().is_some_and(|m| same(&m.file, to)), "this is the logo itself; choose another name");
     // it ends with a failure, because it is told to do nothing
     let about = process::command(ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(video).output().context("ffmpeg could not be started")?;
     let (w, h) = size_of(&String::from_utf8_lossy(&about.stderr)).with_context(|| format!("{} could not be read", video.display()))?;

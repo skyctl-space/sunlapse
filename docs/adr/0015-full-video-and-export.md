@@ -11,7 +11,7 @@ A run made two videos: the full picture in HEVC, and a copy of 1920 x 1080 with 
 
 **A run makes one video,** `SunLapse DATE full.mov`, with every pixel of the aligned frames.
 
-**Exporting is a step of its own, after it, and optional.** It has a size, a part of the picture that is chosen by dragging a frame over it, and a watermark: a picture file, with its size, place and strength. What is exported is a file wherever the user wants it, H.264 in MP4. It is not part of the day: nothing becomes out of date when it is changed, and SunLapse does not follow what becomes of the file.
+**Exporting is a step of its own, after it, and optional.** It has a size, a part of the picture that is chosen by dragging a frame over it, and a logo: a picture file, which can be transparent, with its size, place and strength. What is exported is a file wherever the user wants it, H.264 in MP4. It is not part of the day: nothing becomes out of date when it is changed, and SunLapse does not follow what becomes of the file.
 
 **The copy is made from the video,** not from the pictures. It works after the pictures were deleted, and takes seconds.
 

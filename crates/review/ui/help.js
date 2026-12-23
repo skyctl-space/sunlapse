@@ -9,7 +9,7 @@ const TOUR = [
   ['aside', 'Adjust the picture', 'What you change here is seen at once, on this frame alone. The sharp frames at the top are good ones to adjust on. Color has its own tab.', 'sharpening'],
   ['#time', 'Leave out bad frames', 'Clouds and shaken frames are left out already, in red. Look at the yellow ones with N, and leave out or take back any frame with X. No picture is ever deleted by that.', 'frames'],
   ['#run,#going', 'Make the video', 'All frames are aligned, sharpened, colored and joined to a video in full size. Change something later, and only what is needed is made again.'],
-  ['#tab-export', 'Export a copy, if you want one', 'For showing the video somewhere: choose its size, which part of the picture is in it, and a watermark.', 'export'],
+  ['#tab-export', 'Export a copy, if you want one', 'For showing the video somewhere: choose its size, which part of the picture is in it, and a logo.', 'export'],
 ];
 let step4 = -1, tabBefore = 'frames';
 function tour(i) {

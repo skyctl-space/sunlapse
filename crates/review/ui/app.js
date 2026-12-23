@@ -985,12 +985,14 @@ const viewer = $('viewer'), twice = e => { if (!exporting() && !e.target.closest
 viewer.ondblclick = twice;
 // two fingers on a trackpad: a Mac tells the size, Windows sends a wheel with Ctrl
 let pinch = 0;
-viewer.addEventListener('gesturestart', e => { e.preventDefault(); pinch = exporting() ? out.zoom : nowAt(); });
-viewer.addEventListener('gesturechange', e => { e.preventDefault(); if (s && pinch) exporting() ? cropBy(pinch * e.scale / out.zoom) : zoomTo(pinch * e.scale, e); });
+let onLogo = false;
+viewer.addEventListener('gesturestart', e => { e.preventDefault(); onLogo = exporting() && e.target === mark; pinch = onLogo ? out.mark.size : exporting() ? out.zoom : nowAt(); });
+viewer.addEventListener('gesturechange', e => { e.preventDefault(); if (s && pinch) onLogo ? logoTo(pinch * e.scale) : exporting() ? cropBy(pinch * e.scale / out.zoom) : zoomTo(pinch * e.scale, e); });
 viewer.addEventListener('gestureend', e => { e.preventDefault(); pinch = 0; });
 viewer.addEventListener('wheel', e => {
   if (!s) return;
   e.preventDefault(); const unit = e.deltaMode ? 16 : 1;
+  if ((e.ctrlKey || e.metaKey) && exporting() && e.target === mark) return pinch ? null : logoTo(out.mark.size * Math.exp(-clamp(e.deltaY * unit, -30, 30) * .01));
   if (e.ctrlKey || e.metaKey) return pinch ? null : closer(Math.exp(-clamp(e.deltaY * unit, -30, 30) * .01), e);
   if (exporting() || !zoom || !drawn || !ready(drawn)) return;
   const [, , w, h] = place(drawn); middle([centre[0] + e.deltaX * unit / w, centre[1] + e.deltaY * unit / h], w, h); if (!playing) paint();

@@ -56,9 +56,9 @@ fn choose_path(app: tauri::AppHandle, what: &str, title: &str) -> Option<String>
 }
 
 #[tauri::command(async)]
-fn choose_watermark(app: tauri::AppHandle) -> Option<String> {
+fn choose_logo(app: tauri::AppHandle) -> Option<String> {
     let ends = MARKS.map(|m| m.0);
-    let f = app.dialog().file().set_title("Choose a watermark").add_filter("Pictures", &ends).blocking_pick_file()?;
+    let f = app.dialog().file().set_title("Choose a logo").add_filter("Pictures", &ends).blocking_pick_file()?;
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
@@ -126,7 +126,7 @@ fn reveal(r: State<Shared>, date: &str, what: &str) -> Result<(), String> {
     hand_over(&f.map_err(|e| format!("{e:#}"))?, true)
 }
 
-/// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`, or `frame://localhost/watermark?FILE`
+/// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`, or `frame://localhost/logo?FILE`
 fn picture(r: &Shared, q: &Request<Vec<u8>>) -> Result<(&'static str, Vec<u8>), String> {
     review(r)?.at(q.uri().path(), q.uri().query().unwrap_or("")).map_err(|e| format!("{e:#}"))
 }
@@ -182,7 +182,7 @@ fn main() {
                 answer.respond(b.body(body).expect("a valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, choose_watermark, choose_export, open_page, open_video, reveal])
+        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, choose_logo, choose_export, open_page, open_video, reveal])
         .build(tauri::generate_context!())
         .expect("the window could not be opened")
         .run(|app, e| {

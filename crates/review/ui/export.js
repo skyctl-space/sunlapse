@@ -1,5 +1,5 @@
 'use strict';
-// The last, optional step: a copy of the finished video in another size, with a part of the picture and a watermark.
+// The last, optional step: a copy of the finished video in another size, with a part of the picture and a logo.
 const SIZES = [['Full HD', 1920, 1080], ['4K', 3840, 2160], ['Upright, for a phone', 1080, 1920], ['Upright, 4:5', 1080, 1350], ['Square', 1080, 1080]];
 const even = n => clamp(Math.round(n / 2) * 2, 64, 8192);
 
@@ -20,14 +20,25 @@ function cropTo(zoom, x = out.x, y = out.y) {
 }
 const cropBy = k => cropTo(out.zoom * k);
 
-const crop = $('crop'), mark = $('mark');
+const crop = $('crop'), mark = $('mark'), grip = $('mark-size');
 let framed = [0, 0, 1, 1];                                 // where the frame is in the view
 function frame(x, y, w, h) {
   framed = [x, y, w, h]; Object.assign(crop.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-  const m = out.mark; mark.hidden = !m; if (!m) return;
-  if (mark.dataset.file !== m.file) { mark.dataset.file = m.file; mark.src = `${tauri ? tauri.core.convertFileSrc('', 'frame') : '/frame/'}watermark?${encodeURIComponent(m.file)}`; }
+  const m = out.mark; mark.hidden = grip.hidden = !m; if (!m) return;
+  if (mark.dataset.file !== m.file) { mark.dataset.file = m.file; mark.src = `${tauri ? tauri.core.convertFileSrc('', 'frame') : '/frame/'}logo?${encodeURIComponent(m.file)}`; }
   const mw = m.size * w, mh = mark.naturalWidth ? mw * mark.naturalHeight / mark.naturalWidth : 0, edge = m.margin * w;
-  Object.assign(mark.style, { width: mw + 'px', left: edge + (w - mw - 2 * edge) * m.x + 'px', top: edge + (h - mh - 2 * edge) * m.y + 'px', opacity: m.opacity });
+  const left = edge + (w - mw - 2 * edge) * m.x, top = edge + (h - mh - 2 * edge) * m.y, [gx, gy] = gripAt(m);
+  Object.assign(mark.style, { width: mw + 'px', left: left + 'px', top: top + 'px', opacity: m.opacity });
+  Object.assign(grip.style, { left: left + mw * gx - 11 + 'px', top: top + mh * gy - 11 + 'px' }); grip.classList.toggle('other', gx !== gy); grip.hidden = !mh;
+}
+/** The corner of the logo that changes its size: the one towards the middle, away from the frame's own corners. */
+const gripAt = m => [m.x > .5 ? 0 : 1, m.y > .5 ? 0 : 1];
+/** Changes the logo's size. What is at an edge or in the middle stays there; otherwise the corner opposite to the grip does. */
+function logoTo(size, from = out.mark) {
+  const [, , w, h] = framed, tall = mark.naturalHeight / mark.naturalWidth || 1, edge = from.margin * w, [gx, gy] = gripAt(from);
+  size = clamp(size, .01, 1);
+  const at = (k, all, was, now, far) => { const room = all - now - 2 * edge; if ([0, .5, 1].includes(k) || room < 1) return k; const start = edge + (all - was - 2 * edge) * k; return +clamp((start + (far ? 0 : was - now) - edge) / room, 0, 1).toFixed(4); };
+  edit('', o => { o.mark.size = +size.toFixed(4); o.mark.x = at(from.x, w, from.size * w, size * w, gx); o.mark.y = at(from.y, h, from.size * w * tall, size * w * tall, gy); });
 }
 mark.onload = () => { markBad(''); if (s) paint(); };
 mark.onerror = () => markBad('This picture is not there or could not be read. Choose it again, or remove it.');
@@ -36,13 +47,17 @@ function markBad(text) { mark.dataset.bad = text; const p = $('mark-bad'); if (p
 crop.onpointerdown = e => {
   if (e.button || !drawn || e.pointerType === 'touch' && !e.isPrimary) return;
   e.preventDefault(); crop.focus({ preventScroll: true }); crop.setPointerCapture(e.pointerId);
-  const corner = e.target.dataset.corner, onMark = e.target === mark, b = viewer.getBoundingClientRect(), [px, py, pw, ph] = place(drawn), [fx, fy, fw, fh] = framed, first = { ...out, mark: out.mark && { ...out.mark } };
+  const corner = e.target.dataset.corner, onGrip = e.target === grip, onMark = e.target === mark, b = viewer.getBoundingClientRect(), [px, py, pw, ph] = place(drawn), [fx, fy, fw, fh] = framed, first = { ...out, mark: out.mark && { ...out.mark } };
   if (corner) {                                            // the opposite corner stays where it is
     const right = corner.includes('e'), low = corner.includes('s'), ax = right ? fx : fx + fw, ay = low ? fy : fy + fh, shape = fw / fh;
     crop.onpointermove = m => {
       const w = Math.max(20, right ? m.clientX - b.left - ax : ax - m.clientX + b.left, (low ? m.clientY - b.top - ay : ay - m.clientY + b.top) * shape), z = clamp(first.zoom * fw / w, wholeZoom(), 8), W = first.zoom * fw / z, H = W / shape;
       cropTo(z, (ax + (right ? W : -W) / 2 - px) / pw, (ay + (low ? H : -H) / 2 - py) / ph);
     };
+  } else if (onGrip) {
+    const m0 = first.mark, a = mark.getBoundingClientRect(), g = gripAt(m0), still = [m0.x, m0.y].map((k, i) => k === .5 ? .5 : 1 - g[i]);
+    const wide = (at, start, all, i) => (at - start - all * still[i]) / (g[i] - still[i]);
+    crop.onpointermove = m => logoTo(Math.max(wide(m.clientX, a.left, a.width, 0), wide(m.clientY, a.top, a.height, 1) * a.width / a.height) / fw, m0);
   } else if (onMark) {
     const m0 = first.mark, free = [fw - mark.offsetWidth - 2 * m0.margin * fw, fh - mark.offsetHeight - 2 * m0.margin * fw];
     const at = (from, moved, room) => { if (Math.abs(room) < 1) return from; const v = clamp(from + moved / room, 0, 1), near = [0, .5, 1].find(n => Math.abs(n - v) < .03); return +(near ?? v).toFixed(4); };
@@ -76,24 +91,24 @@ function sizeRow() {
   return [pick, el('div', { className: 'wh' }, box('width', 'Width in pixels'), '×', box('height', 'Height in pixels'), el('span', { className: 'soft', textContent: 'pixels' }), turn), note];
 }
 const chooseMark = attempt(async () => {
-  const file = tauri ? await shell('choose_watermark') : prompt('Watermark (PNG, JPEG or WebP)'); if (!file) return;
-  edit('', o => { o.mark = { size: .15, margin: .02, x: 1, y: 1, opacity: .8, ...mem.mark, file }; }); keep('mark', plain(out.mark)); look();
+  const file = tauri ? await shell('choose_logo') : prompt('Logo (PNG, JPEG or WebP)'); if (!file) return;
+  edit('', o => { o.mark = { size: .15, margin: .02, x: 1, y: 1, opacity: 1, ...mem.mark, file }; }); keep('mark', plain(out.mark)); look();
 });
 function markRows() {
   const m = out.mark, last = mem.mark?.file;
   if (!m) return [el('div', { className: 'markfile' }, el('button', { textContent: 'Choose a picture…', data: { id: 'mark choose' }, onclick: chooseMark }),
     last && el('button', { className: 'flat cut', textContent: `Use ${nameOf(last)}`, title: last, data: { id: 'mark last' }, onclick: () => { edit('', o => { o.mark = { ...mem.mark }; }); look(); } })),
-  el('p', { className: 'soft', textContent: 'Your name or logo over the video. A PNG with a transparent background looks best.' })];
-  const spots = el('div', { className: 'spots', role: 'group', aria: { label: 'Where the watermark goes' } }, ...['top', 'middle', 'bottom'].flatMap((a, y) => ['left', 'middle', 'right'].map((b, x) => {
+  el('p', { className: 'soft', textContent: 'Your logo or name over the video. A PNG keeps its transparent parts.' })];
+  const spots = el('div', { className: 'spots', role: 'group', aria: { label: 'Where the logo goes' } }, ...['top', 'middle', 'bottom'].flatMap((a, y) => ['left', 'middle', 'right'].map((b, x) => {
     const n = el('button', { title: a === b ? 'In the middle' : `${big(a)} ${b}`, aria: { label: a === b ? 'In the middle' : `${big(a)} ${b}` }, data: { id: `spot ${x}${y}` }, onclick: () => edit('', o => { o.mark.x = x / 2; o.mark.y = y / 2; }) });
     syncs.push(() => n.setAttribute('aria-pressed', out.mark?.x === x / 2 && out.mark?.y === y / 2)); return n;
   })));
-  const k = (label, key, more) => knob(label, 'Watermark', o => o.mark && +(o.mark[key] * 100).toFixed(2), (o, v) => { o.mark[key] = +(v / 100).toFixed(4); }, { step: .5, digits: 1, ...more });
+  const k = (label, key, more) => knob(label, 'Logo', o => o.mark && +(o.mark[key] * 100).toFixed(2), (o, v) => { o.mark[key] = +(v / 100).toFixed(4); }, { step: .5, digits: 1, ...more });
   return [el('div', { className: 'markfile' }, el('span', { className: 'cut', textContent: nameOf(m.file), title: m.file }), el('button', { className: 'flat', textContent: 'Change…', data: { id: 'mark choose' }, onclick: chooseMark }),
-    cross('Remove the watermark', () => { keep('mark', plain(out.mark)); edit('', o => { o.mark = null; }); markBad(''); look(); })),
+    cross('Remove the logo', () => { keep('mark', plain(out.mark)); edit('', o => { o.mark = null; }); markBad(''); look(); })),
   el('p', { id: 'mark-bad', className: 'amber', hidden: !mark.dataset.bad, textContent: mark.dataset.bad || '' }),
-  el('div', { className: 'markplace' }, spots, el('div', {}, k('Size, %', 'size', { min: 1, max: 60, least: .5, most: 100, tip: 'Its width, compared with that of the video' }), k('Margin, %', 'margin', { max: 10, most: 50, step: .1, tip: 'The distance from the edge' }), k('Opacity, %', 'opacity', { min: 5, max: 100, least: 0, step: 1, digits: 0 }))),
-  el('p', { className: 'soft', textContent: 'It can also be dragged on the picture.' })];
+  el('div', { className: 'markplace' }, spots, el('div', {}, k('Size, %', 'size', { min: 1, max: 100, least: 1, most: 100, tip: 'Its width, compared with that of the video' }), k('Margin, %', 'margin', { max: 10, most: 50, step: .1, tip: 'The distance from the edge' }), k('Opacity, %', 'opacity', { min: 5, max: 100, least: 0, step: 1, digits: 0 }))),
+  el('p', { className: 'soft', textContent: 'Drag the logo on the picture to move it. The blue dot or a pinch changes its size.' })];
 }
 function exportPanel() {
   all('#best button').forEach(b => b.remove()); $('revert-line').hidden = true;
@@ -107,7 +122,7 @@ function exportPanel() {
         knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, tip: '1 fills the video with as much of the picture as possible' }),
         el('div', { className: 'wh' }, el('button', { textContent: 'Fill', title: 'As much of the picture as possible, without bars', data: { id: 'crop fill' }, onclick: () => cropTo(1) }), el('button', { textContent: 'Whole picture', title: 'All of it, with black bars where it does not reach', data: { id: 'crop whole' }, onclick: () => cropTo(wholeZoom()) }), el('button', { textContent: 'Center', data: { id: 'crop center' }, onclick: () => cropTo(out.zoom, .5, .5) })),
         el('p', { className: 'soft', textContent: 'Drag the frame on the picture to move it, or its corners to change its size.' })),
-      part('Watermark', null, ...markRows()));
+      part('Logo', null, ...markRows()));
   }
   sync(); exportEnd();
 }

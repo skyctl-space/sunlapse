@@ -37,9 +37,9 @@ SunLapse takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) 
 
 ## Export
 
-![Exporting: a tall frame over the picture shows the part that goes into the copy, with a watermark in its corner](docs/images/export.jpg)
+![Exporting: a tall frame over the picture shows the part that goes into the copy, with a logo in its corner](docs/images/export.jpg)
 
-The video of a day has every pixel. When you want to show it somewhere, export a copy: choose the size, such as upright for a phone, drag a frame over the part you want, and add your watermark. This is optional, and the full video stays as it is.
+The video of a day has every pixel. When you want to show it somewhere, export a copy: choose the size, such as upright for a phone, drag a frame over the part you want, and add your logo. This is optional, and the full video stays as it is.
 
 ## Install
 
