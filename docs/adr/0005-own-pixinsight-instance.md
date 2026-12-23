@@ -1,6 +1,6 @@
 # 5. PixInsight runs in an instance of our own
 
-- Status: Superseded by [0013](0013-own-sharpening-and-colour.md)
+- Status: Superseded by [0013](0013-own-sharpening-and-color.md)
 - Date: 2026-12-22
 
 ## Context

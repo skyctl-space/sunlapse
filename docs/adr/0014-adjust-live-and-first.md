@@ -7,7 +7,7 @@ Supersedes [0011](0011-looks-have-versions.md), except for what it says about ke
 
 ## Context
 
-With sharpening and colour of our own ([0013](0013-own-sharpening-and-colour.md)), there is no other program in which settings are changed, and no file to be loaded again. A frame can follow the sliders.
+With sharpening and color of our own ([0013](0013-own-sharpening-and-color.md)), there is no other program in which settings are changed, and no file to be loaded again. A frame can follow the sliders.
 
 A new day used to be made at once with the settings of the last one. The light and the seeing differ from day to day, so the first video was often made for nothing.
 

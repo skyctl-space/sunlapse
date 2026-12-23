@@ -1,6 +1,6 @@
 # 7. Align on the limb with one radius for the whole session
 
-- Status: Accepted; ImPPG's alignment is no longer an option, see [0013](0013-own-sharpening-and-colour.md)
+- Status: Accepted; ImPPG's alignment is no longer an option, see [0013](0013-own-sharpening-and-color.md)
 - Date: 2026-12-22
 
 ## Context

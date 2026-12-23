@@ -1,9 +1,9 @@
-**Nothing else to install.** SunLapse now sharpens and colours the frames itself. ImPPG and PixInsight are not needed any more.
+**Nothing else to install.** SunLapse now sharpens and colors the frames itself. ImPPG and PixInsight are not needed any more.
 
-- **Adjust and see it at once.** *Sharpening* has deconvolution, unsharp masks and a tone curve; *Colour* has curves and local contrast. The frame on the screen follows the sliders.
+- **Adjust and see it at once.** *Sharpening* has deconvolution, unsharp masks and a tone curve; *Color* has curves and local contrast. The frame on the screen follows the sliders.
 - **A new day waits for you.** It opens on one of its sharpest frames, with your last settings. Nothing is made until you press *Make video*.
 - **Your settings come along.** Import your ImPPG settings file, or your PixInsight process icon with curves and local contrast. In our comparison the pictures were the same to the eye. Days made with 0.1 stay as they are.
-- **Faster.** 400 frames are sharpened and coloured in a few minutes.
+- **Faster.** 400 frames are sharpened and colored in a few minutes.
 
 | Your computer | File |
 |---|---|

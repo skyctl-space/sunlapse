@@ -26,7 +26,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 
 ## A day
 
-Choose it from the button with the date. The first time, its stacks are read, which can take a few minutes from a slow drive, and the day opens on one of its sharpest frames. Nothing is made yet: [adjust](#adjusting) the sharpening and the colour, look at a few other frames, and press *Make video*. 400 frames take about five minutes on a recent Mac.
+Choose it from the button with the date. The first time, its stacks are read, which can take a few minutes from a slow drive, and the day opens on one of its sharpest frames. Nothing is made yet: [adjust](#adjusting) the sharpening and the color, look at a few other frames, and press *Make video*. 400 frames take about five minutes on a recent Mac.
 
 On the command line, `sunlapse run 2026-12-22` does it at once, with the adjustments of the day before.
 
@@ -61,7 +61,7 @@ The app opens the latest day. It plays the draft from the finished pictures, so 
 
 **Above the picture** are the four steps of a frame: the stack, aligned, sharpened, finished. Each says how it stands for the frame you see: *as in the video*, *new* (with adjustments that the video does not have), *preview* (nothing is made of this frame yet), or how far a run is.
 
-**On the right**, *Frames* lists what was left out, what you should check, and why. *Sharpening* and *Colour* have the adjustments (below).
+**On the right**, *Frames* lists what was left out, what you should check, and why. *Sharpening* and *Color* have the adjustments (below).
 
 **The time line** shows sharpness. Drag to move through the day, Shift+drag to select a stretch. A blue line marks the frames that have the new settings.
 
@@ -100,7 +100,7 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 
 ## Adjusting
 
-*Sharpening* and *Colour* change the frame you see while you move a slider or a point. The other frames follow when you look at them, and all of them when you press *Update video*. Everything is saved by itself, and Cmd + Z takes back one change at a time.
+*Sharpening* and *Color* change the frame you see while you move a slider or a point. The other frames follow when you look at them, and all of them when you press *Update video*. Everything is saved by itself, and Cmd + Z takes back one change at a time.
 
 **Sharp frames** at the top of the panel are good ones to adjust on. Look at every pixel (Z) for the sharpening, and at a soft frame too: what is right for the sharpest may be too much for the others.
 
@@ -113,11 +113,11 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 | Tone curve | what brightness becomes which. If it falls on the right, the disc is shown inverted |
 | Brightness before sharpening | gives the darkest and the brightest pixel of every frame the same values. Usually not needed, because the frames have an even brightness already |
 
-### Colour
+### Color
 
 | | |
 |---|---|
-| Colour curves | one for each of red, green and blue, and one for all three after them. *Start from…* has a few colours to begin with |
+| Color curves | one for each of red, green and blue, and one for all three after them. *Start from…* has a few colors to begin with |
 | Local contrast | brings out faint structure of the size *Radius*. *Amount* is how much of it is mixed in; a lower *Limit* keeps noise down |
 
 ### Curves

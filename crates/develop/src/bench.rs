@@ -1,6 +1,6 @@
 //! One picture to try adjustments on. What an adjustment does not change is not calculated again, so that a curve follows the hand.
 
-use crate::{Colour, Contrast, Levels, Mask, Sharpening, Tone};
+use crate::{Color, Contrast, Levels, Mask, Sharpening, Tone};
 use tone_curves::histogram;
 
 /// Fine enough to show the darkest hundredth of the brightness on its own.
@@ -40,9 +40,9 @@ pub struct Bench {
 pub struct Shot {
     pub w: usize,
     pub rgb: Vec<u8>,
-    /// What the tone curve gets, and what the colour curves get.
+    /// What the tone curve gets, and what the color curves get.
     pub before_tone: Vec<u32>,
-    pub before_colour: Vec<u32>,
+    pub before_color: Vec<u32>,
 }
 
 impl Bench {
@@ -57,16 +57,16 @@ impl Bench {
         let same = Default::default();
         Shot {
             w: self.w,
-            rgb: tone_curves::colour(&self.toned.d, [&same; 3], &same),
+            rgb: tone_curves::color(&self.toned.d, [&same; 3], &same),
             before_tone: histogram(&self.masked.d, BINS),
-            before_colour: vec![],
+            before_color: vec![],
         }
     }
 
-    pub fn shot(&mut self, s: &Sharpening, c: &Colour) -> Shot {
+    pub fn shot(&mut self, s: &Sharpening, c: &Color) -> Shot {
         let (w, new) = (self.w, self.sharpen(s));
         self.local.update(c.contrast.clone(), new, || c.local(&self.toned.d, w));
-        Shot { w, rgb: c.colour(&self.local.d), before_tone: histogram(&self.masked.d, BINS), before_colour: histogram(&self.local.d, BINS) }
+        Shot { w, rgb: c.color(&self.local.d), before_tone: histogram(&self.masked.d, BINS), before_color: histogram(&self.local.d, BINS) }
     }
 
     fn sharpen(&mut self, s: &Sharpening) -> bool {
@@ -78,7 +78,7 @@ impl Bench {
             tone_curves::apply(&mut d, &s.tone.curve());
             d
         });
-        // the next colour has to start from this
+        // the next color has to start from this
         if new {
             self.local.of = None;
         }
@@ -95,7 +95,7 @@ mod tests {
     fn a_change_gives_the_same_picture_as_starting_over() {
         let input: Vec<f32> = (0..60 * 50).map(|i| 0.4 + 0.3 * ((i % 60) as f32 * 0.4).sin() * ((i / 60) as f32 * 0.3).cos()).collect();
         let mut b = Bench::new(60, input.clone());
-        let (mut s, mut c) = (Sharpening::default(), Colour::default());
+        let (mut s, mut c) = (Sharpening::default(), Color::default());
         let mut last = vec![];
         for n in 0..6 {
             match n {

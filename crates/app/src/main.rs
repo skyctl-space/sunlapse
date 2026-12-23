@@ -28,8 +28,7 @@ fn call(r: State<Shared>, name: &str, args: Value) -> Result<Value, String> {
 
 #[tauri::command(async)]
 fn choose_look(app: tauri::AppHandle) -> Option<String> {
-    let f =
-        app.dialog().file().add_filter("Adjustments, ImPPG settings or PixInsight process icons", &["json", "xml", "xpsm"]).blocking_pick_file()?;
+    let f = app.dialog().file().add_filter("Adjustments or ImPPG settings", &["json", "xml", "xpsm"]).blocking_pick_file()?;
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 

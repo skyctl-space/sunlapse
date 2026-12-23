@@ -4,11 +4,11 @@ const $ = id => document.getElementById(id), all = q => [...document.querySelect
 const tauri = window.__TAURI__;
 const VIEWS = ['stack', 'aligned', 'calibrated', 'processed'];
 const NAMES = { stack: 'Stack', aligned: 'Aligned', calibrated: 'Sharpened', processed: 'Finished' };
-const TIPS = { stack: 'The picture as recorded', aligned: 'On the limb, cropped', calibrated: 'Sharpened, with its tone curve', processed: 'Coloured, as it goes into the video' };
+const TIPS = { stack: 'The picture as recorded', aligned: 'On the limb, cropped', calibrated: 'Sharpened, with its tone curve', processed: 'Colored, as it goes into the video' };
 const STAGES = ['blink', 'align', 'calibrate', 'finish', 'render'], STAGE_OF = { aligned: 'align', calibrated: 'calibrate', processed: 'finish' };
-const DOING = { blink: 'Sorting the stacks', align: 'Aligning', calibrate: 'Sharpening', finish: 'Colouring', render: 'Making the video' };
+const DOING = { blink: 'Sorting the stacks', align: 'Aligning', calibrate: 'Sharpening', finish: 'Coloring', render: 'Making the video' };
 const WHY = { bump: 'The mount moved', dark: 'Too dark', dim: 'Dim', patchy: 'Patchy', 'no limb': 'No solar edge' };
-const WORDS = { sharpening: 'Sharpening', colour: 'Colour' }, KIND = { calibrated: 'sharpening', processed: 'colour' };
+const WORDS = { sharpening: 'Sharpening', color: 'Color' }, KIND = { calibrated: 'sharpening', processed: 'color' };
 const MAC = /Mac/.test(navigator.platform), WIN = /^Win/.test(navigator.platform);
 const FILES = MAC ? 'the Finder' : WIN ? 'the Explorer' : 'the file manager', BIN = WIN ? 'Recycle Bin' : 'Trash', CMD = MAC ? 'Cmd' : 'Ctrl';
 
@@ -18,12 +18,12 @@ let at = 0;              // the frame shown
 let from = null;         // the other end of the selection, or null
 let view = 'processed', compare = 'after', holding = false, contrast = false, playing = false;
 let zoom = false, centre = [.5, .5], splitAt = .5;
-let tab = ['sharpening', 'colour'].includes(localStorage.tab) ? localStorage.tab : 'frames', fps = +localStorage.fps || 12;
+let tab = ['sharpening', 'color'].includes(localStorage.tab) ? localStorage.tab : 'frames', fps = +localStorage.fps || 12;
 let undo = [];           // {text, run}, the latest last
 let work = { running: false, runs: 0 };
 let edition = 0;         // changes when pictures may have been made again with the same settings
 let turn = 0;            // counts changes, so that an answer from before a change is not taken for the present state
-let draft = null;        // the adjustments as they are in the panel: {sharpening, colour}
+let draft = null;        // the adjustments as they are in the panel: {sharpening, color}
 let base = {};           // for each kind with changes that are not saved yet: what it was before them
 
 // ---- talking to the Rust side ---------------------------------------------------------------------------------------------------
@@ -96,9 +96,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // ---- which picture --------------------------------------------------------------------------------------------------------------
 const made = (i, show, key) => !!key && (s.frames[i][show] === key || !!also.get(key)?.has(i));
 /** The panel has settings that are not saved yet, for this step. */
-const unsaved = show => (show === 'calibrated' || show === 'processed') && !!(base.sharpening && !same(base.sharpening, draft.sharpening) || show === 'processed' && base.colour && !same(base.colour, draft.colour));
+const unsaved = show => (show === 'calibrated' || show === 'processed') && !!(base.sharpening && !same(base.sharpening, draft.sharpening) || show === 'processed' && base.color && !same(base.color, draft.color));
 /** The settings are others than those of the video, for this step. */
-const adjusted = show => !!s.keys.video && (unsaved(show) || (show === 'calibrated' || show === 'processed') && (s.next.sharpening || show === 'processed' && s.next.colour));
+const adjusted = show => !!s.keys.video && (unsaved(show) || (show === 'calibrated' || show === 'processed') && (s.next.sharpening || show === 'processed' && s.next.color));
 /** The same, or the frames were aligned again since. */
 const pending = show => adjusted(show) || !!s.keys.video && (show === 'calibrated' || show === 'processed') && s.keys.video[show] !== s.keys.new[show];
 const isNew = (i, show) => pending(show) && !unsaved(show) && made(i, show, s.keys.new[show]);
@@ -115,7 +115,7 @@ function filed(i, which = mode()) {
   return key ? { show: view, key } : lost;
 }
 /** The picture with the settings in the panel, made for this frame alone. Its key is the whole question. */
-const live = (i, show = view) => ({ show: 'live', key: JSON.stringify({ date: s.date, frame: s.frames[i].name, show, sharpening: draft.sharpening, colour: show === 'processed' ? draft.colour : {} }) });
+const live = (i, show = view) => ({ show: 'live', key: JSON.stringify({ date: s.date, frame: s.frames[i].name, show, sharpening: draft.sharpening, color: show === 'processed' ? draft.color : {} }) });
 const broken = new Set();        // the ones that could not be made
 function source(i, which = mode()) {
   const f = filed(i, which);
@@ -159,8 +159,8 @@ const ready = l => l.main.ready && (!l.old || l.old.ready);
 
 let facts = { i: -1, stack: false };                       // about the frame that was made last: from its stack or aligned, and its histograms
 function learn(i, v) {
-  const colour = v.before_colour.even.length ? v.before_colour : facts.i === i ? facts.colour : null;
-  facts = { i, stack: v.stack, sharpening: v.before_tone, colour };
+  const color = v.before_color.even.length ? v.before_color : facts.i === i ? facts.color : null;
+  facts = { i, stack: v.stack, sharpening: v.before_tone, color };
   if (i === at) editor?.draw();
 }
 let drawn = null, busy = false, again = false, sharper = 0, making = false;
@@ -197,7 +197,7 @@ async function show() {                                    // one at a time; wha
       const f = layers(at, true);
       try { await Promise.all([f.main.promise, f.old?.promise]); } catch { return; }
       if (f.i === at && !playing && drawn === l) { drawn = f; paint(); }
-      if (s && tab !== 'frames' && (facts.i !== at || !facts[tab])) blob(at, live(at, tab === 'colour' ? 'processed' : 'calibrated'), false)[1].catch(() => {});
+      if (s && tab !== 'frames' && (facts.i !== at || !facts[tab])) blob(at, live(at, tab === 'color' ? 'processed' : 'calibrated'), false)[1].catch(() => {});
     }, 160);
   }
   busy = false;
@@ -298,7 +298,7 @@ let saver = 0, pressed = false, words = '', saving = Promise.resolve();
 function edit(what, f) {
   if (playing) play(false);
   base[tab] ??= plain(draft[tab]); f(draft[tab]); words = what;
-  if (!KIND[view] || tab === 'colour') view = tab === 'colour' ? 'processed' : 'calibrated';
+  if (!KIND[view] || tab === 'color') view = tab === 'color' ? 'processed' : 'calibrated';
   if (compare === 'before') compare = 'after';
   sync(); tools(); badge(); show(); later();
 }
@@ -318,9 +318,9 @@ const flush = async () => { await save(); await saving.catch(() => {}); };
 const newLook = attempt(async (name, args, text) => {
   if (playing) play(false);
   await flush();
-  const old = plain(draft), was = [s.looks.sharpening.now, s.looks.colour.now];
+  const old = plain(draft), was = [s.looks.sharpening.now, s.looks.color.now];
   await change(name, args);
-  const other = ['sharpening', 'colour'].find((k, i) => s.looks[k].now !== was[i]);
+  const other = ['sharpening', 'color'].find((k, i) => s.looks[k].now !== was[i]);
   if (!other) { toast(); return refresh(); }
   undo.push({ text, run: () => change('adjust', old) });
   if (tab !== 'frames' && !same(old, draft) && same(old[tab], draft[tab])) setTab(other); else if (!KIND[view]) view = 'processed';
@@ -334,7 +334,7 @@ const runsHere = () => work.running && s && work.date === s.date;
 function news() {                                          // what is decided but not in the video
   const n = s.next, p = [];
   if (n.sharpening) p.push('new sharpening');
-  if (n.colour) p.push('new colour');
+  if (n.color) p.push('new color');
   if (n.left_out) p.push(count(n.left_out, 'frame') + ' left out');
   if (n.taken_back) p.push(n.taken_back + ' taken back');
   return p.length ? p.join(', ') : n.stale ? 'some changes' : '';
@@ -366,14 +366,14 @@ function head() {
 const n2 = () => s ? kept().length : 0;
 
 // ---- the picture's bar ---------------------------------------------------------------------------------------------------------
-/** How a step of the shown frame stands: words, colour, icon. */
+/** How a step of the shown frame stands: words, color, icon. */
 function status(show) {
   const f = s.frames[at], V = s.keys.video, same = [V && f.in_video ? 'as in the video' : 'ready', 'soft', 'check'];
   if (show === 'stack') return ['as recorded', 'soft', 'check'];
   if (!f.verdict.keep) return ['left out', 'coral', 'old'];
   const has = show === 'aligned' ? !!f.aligned : !unsaved(show) && made(at, show, s.keys.new[show]);
   // a run has the settings it began with; with others chosen since, it does not make this
-  const mine = runsHere() && work.stage && !unsaved(show) && work.looks.sharpening === s.looks.sharpening.now && (show !== 'processed' || work.looks.colour === s.looks.colour.now);
+  const mine = runsHere() && work.stage && !unsaved(show) && work.looks.sharpening === s.looks.sharpening.now && (show !== 'processed' || work.looks.color === s.looks.color.now);
   if (mine) {
     const d = STAGES.indexOf(STAGE_OF[show]) - STAGES.indexOf(work.stage);
     if (d === 0) return [`${Math.round((work.part || 0) * work.frames)} of ${work.frames}`, 'blue', 'busy'];
@@ -391,13 +391,13 @@ const steps = Object.fromEntries(VIEWS.map((v, k) => {
 }));
 function tools() {
   for (const v of VIEWS) {
-    const b = steps[v], [text, colour, sign] = status(v), state = text + colour;
+    const b = steps[v], [text, color, sign] = status(v), state = text + color;
     b.setAttribute('aria-pressed', v === view);
     if (b.dataset.state === state) continue;
     b.dataset.state = state; b.title = `${TIPS[v]} (${VIEWS.indexOf(v) + 1}): ${text}`;
-    b.lastElementChild.textContent = text; b.lastElementChild.className = 'num ' + colour;
+    b.lastElementChild.textContent = text; b.lastElementChild.className = 'num ' + color;
     b.firstElementChild.lastElementChild.tagName !== 'B' && b.firstElementChild.lastElementChild.remove();
-    b.firstElementChild.append(icon(sign, colour));
+    b.firstElementChild.append(icon(sign, color));
     b.setAttribute('aria-label', `${NAMES[v]}, ${text}`);
   }
   $('contrast').hidden = view !== 'aligned' && view !== 'stack'; $('contrast').setAttribute('aria-pressed', contrast);
@@ -407,15 +407,15 @@ function tools() {
 }
 function badge() {
   const f = s.frames[at], b = $('badge'), p = source(at);
-  let text = '', colour = '';
-  if (making) [text, colour] = ['Making this picture…', 'blue'];
-  else if (!f.verdict.keep) [text, colour] = [f.verdict.by_user ? 'Left out by you' : `Left out: ${cause(f).toLowerCase()}, ${brief(f.verdict.reason)}`, 'coral'];
-  else if (p.lost) [text, colour] = [`There is no ${NAMES[view].toLowerCase()} picture of this frame yet. This is the stack.`, 'amber'];
+  let text = '', color = '';
+  if (making) [text, color] = ['Making this picture…', 'blue'];
+  else if (!f.verdict.keep) [text, color] = [f.verdict.by_user ? 'Left out by you' : `Left out: ${cause(f).toLowerCase()}, ${brief(f.verdict.reason)}`, 'coral'];
+  else if (p.lost) [text, color] = [`There is no ${NAMES[view].toLowerCase()} picture of this frame yet. This is the stack.`, 'amber'];
   else if (adjusted(view)) {
     if (p.show !== 'live' && p.key !== s.keys.new[view]) text = 'As in the video';
-    else if (mode() === 'after') [text, colour] = ['Not in the video yet', 'blue'];
+    else if (mode() === 'after') [text, color] = ['Not in the video yet', 'blue'];
   }
-  b.hidden = !text || playing; b.className = colour;
+  b.hidden = !text || playing; b.className = color;
   if (b.textContent !== text) b.textContent = text;
 }
 
@@ -423,12 +423,12 @@ function badge() {
 function label() {
   const f = s.frames[at], sel = selected(), n = sel.length, w = $('say'), t = $('toss');
   $('clock').textContent = time(f.clock);
-  let text = `frame ${at + 1} of ${s.frames.length}`, colour = 'soft';
-  if (n > 1) [text, colour] = [`${n} frames selected, ${time(s.frames[sel[0]].clock)} to ${time(s.frames[sel.at(-1)].clock)}`, 'blue'];
-  else if (!f.verdict.keep) [text, colour] = ['left out', 'coral'];
-  else if (isMarked(f)) [text, colour] = [`${f.grade}, still in the video: ${why(f)}`, 'amber'];
+  let text = `frame ${at + 1} of ${s.frames.length}`, color = 'soft';
+  if (n > 1) [text, color] = [`${n} frames selected, ${time(s.frames[sel[0]].clock)} to ${time(s.frames[sel.at(-1)].clock)}`, 'blue'];
+  else if (!f.verdict.keep) [text, color] = ['left out', 'coral'];
+  else if (isMarked(f)) [text, color] = [`${f.grade}, still in the video: ${why(f)}`, 'amber'];
   if (n === 1 && s.tune_on.includes(at)) text += ', sharp, good to adjust on';
-  w.textContent = text; w.className = 'cut ' + colour;
+  w.textContent = text; w.className = 'cut ' + color;
   const some = sel.some(i => s.frames[i].verdict.keep);
   t.textContent = (some ? 'Leave out' : 'Take back') + (n > 1 ? ` ${n} frames` : ''); t.classList.toggle('many', n > 1 && some);
   $('unselect').hidden = n < 2;
@@ -630,7 +630,7 @@ function curves(name, what, get, others) {
 }
 const flat = () => ({ points: [[0, 0], [1, 1]], join: 'smooth' });
 const line3 = (x, y) => ({ points: [[0, 0], [x, y], [1, 1]], join: 'akima' });
-const TINTS = { 'H-alpha orange': () => [line3(.27, .49), flat(), line3(.48, .3)], 'Calcium blue': () => [line3(.5, .27), line3(.5, .4), line3(.4, .62)], Yellow: () => [line3(.4, .55), line3(.45, .47), line3(.6, .28)], Grey: () => [flat(), flat(), flat()] };
+const TINTS = { 'H-alpha orange': () => [line3(.27, .49), flat(), line3(.48, .3)], 'Calcium blue': () => [line3(.5, .27), line3(.5, .4), line3(.4, .62)], Yellow: () => [line3(.4, .55), line3(.45, .47), line3(.6, .28)], Gray: () => [flat(), flat(), flat()] };
 const sharpeningParts = d => [
   part('Deconvolution', null,
     knob('Sigma', 'Deconvolution', d => d.sigma, (d, v) => (d.sigma = v), { most: 20, tip: 'How wide the blur is that is taken out, in pixels' }),
@@ -652,11 +652,11 @@ const sharpeningParts = d => [
 ];
 let channel = 'all';
 const CHANNELS = { all: 'All', red: 'Red', green: 'Green', blue: 'Blue' };
-const colourParts = d => [
-  part('Colour curves', el('select', { aria: { label: 'Start from a colour' }, data: { id: 'tint' }, onchange: e => { const [red, green, blue] = TINTS[e.target.value](); edit('the colour curves', d => Object.assign(d, { all: flat(), red, green, blue })); look(); } },
+const colorParts = d => [
+  part('Color curves', el('select', { aria: { label: 'Start from a color' }, data: { id: 'tint' }, onchange: e => { const [red, green, blue] = TINTS[e.target.value](); edit('the color curves', d => Object.assign(d, { all: flat(), red, green, blue })); look(); } },
       el('option', { textContent: 'Start from…', value: '', selected: true, disabled: true }), ...Object.keys(TINTS).map(t => el('option', { textContent: t, value: t }))),
     el('div', { className: 'curvetabs' }, el('div', { className: 'seg', role: 'group', aria: { label: 'Curve' } }, ...Object.entries(CHANNELS).map(([c, t]) => el('button', { className: c, textContent: t, aria: { pressed: c === channel }, data: { id: 'channel ' + c }, onclick: () => { channel = c; look(); } }))),
-      plus('Reset', 'reset ' + channel, () => { held[channel] = null; edit('the colour curves', d => (d[channel] = flat())); look(); })),
+      plus('Reset', 'reset ' + channel, () => { held[channel] = null; edit('the color curves', d => (d[channel] = flat())); look(); })),
     ...curves(channel, `${CHANNELS[channel]} curve`, d => d[channel], Object.keys(CHANNELS).filter(c => c !== channel && c !== 'all'))),
   part('Local contrast', plus('Add', 'add contrast', () => { edit('a new local contrast', d => d.contrast.push({ radius: 60, limit: 1.5, amount: .2 })); look(); }),
     ...d.contrast.map((c, i) => { const what = `Contrast ${i + 1}`; return el('div', { className: 'sub' },
@@ -668,7 +668,7 @@ const colourParts = d => [
 ];
 /** The versions of these settings, what they came from, and where they are used. */
 function versions(k) {
-  const v = s.looks[k], list = [...(k === 'colour' && (v.now === 0 || v.video === 0) ? [{ number: 0 }] : []), ...v.versions], one = list.find(x => x.number === v.now);
+  const v = s.looks[k], list = [...(k === 'color' && (v.now === 0 || v.video === 0) ? [{ number: 0 }] : []), ...v.versions], one = list.find(x => x.number === v.now);
   const few = list.length > 4 ? [...new Set([...list.filter(x => x.number === v.video || x.number === v.now), ...list.slice(-3)])].slice(-4).sort((a, b) => a.number - b.number) : list;
   const pick = n => newLook('use', { [k]: n }, `${WORDS[k].toLowerCase()} ${n}`), rest = list.filter(x => !few.includes(x));
   const full = x => x.number ? `${x.number}, ${x.from ? `from ${x.from}` : 'made here'}, ${when(x.loaded, true)}${x.icon ? `, icon ${x.icon}` : ''}` : 'The orange of version 0.1';
@@ -678,23 +678,23 @@ function versions(k) {
       rest.length > 0 && el('select', { aria: { label: 'Older versions' }, data: { id: 'older' }, onchange: e => pick(+e.target.value) }, el('option', { textContent: 'Older', value: '', selected: true, disabled: true }), ...rest.reverse().map(x => el('option', { value: x.number, textContent: full(x) })))),
     el('div', {}, el('p', { className: 'cut', title: one ? full(one) : '' }, s.video && el('span', { className: video ? '' : 'blue', textContent: video ? 'In the video' : 'Not in the video yet' }), about && el('span', { className: 'soft', textContent: s.video ? `, ${about}` : big(about) })),
       one?.number > 0 && el('button', { className: 'flat', textContent: 'Show file', title: `Show it in ${FILES}`, data: { id: 'show' }, onclick: attempt(async () => { await flush(); await shell('reveal', { date: s.date, what: k }); }) }),
-      el('button', { className: 'flat', textContent: 'Import…', title: k === 'colour' ? 'Settings saved by SunLapse, or process icons of PixInsight (.xpsm)' : 'Settings saved by SunLapse, or by ImPPG (.xml)', data: { id: 'import' }, onclick: choose })),
+      el('button', { className: 'flat', textContent: 'Import…', title: k === 'color' ? 'Settings saved by SunLapse' : 'Settings saved by SunLapse, or by ImPPG (.xml)', data: { id: 'import' }, onclick: choose })),
     v.icons.length > 1 && el('label', { className: 'icon' }, el('span', { className: 'soft', textContent: 'Process icon' }), el('select', { data: { id: 'icon' }, onchange: e => newLook('icon', { icon: e.target.value }, 'the process icon') }, ...v.icons.map(i => el('option', { textContent: i, value: i, selected: i === v.icon })))),
     v.error && el('p', { className: 'amber', textContent: `These settings could not be read, so the usual ones are shown. ${big(v.error)}.` }),
     v.left_out?.length > 0 && el('p', { className: 'amber', textContent: `Not taken over: ${v.left_out.join(', ')}.` }));
 }
 function look() {
-  for (const k of ['sharpening', 'colour']) $('note-' + k).textContent = s.next[k] ? 'new' : '';
+  for (const k of ['sharpening', 'color']) $('note-' + k).textContent = s.next[k] ? 'new' : '';
   if (tab === 'frames') return;
   const n = s.looks, d = draft[tab];
-  $('revert-line').hidden = !(s.next.sharpening || s.next.colour) || n.sharpening.video == null || n.colour.video == null;
+  $('revert-line').hidden = !(s.next.sharpening || s.next.color) || n.sharpening.video == null || n.color.video == null;
   all('#best button').forEach(b => b.setAttribute('aria-current', +b.dataset.frame === at));
   // the panel is built again only when its parts are others; a value moves in the slider that is there
   const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString()].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
   if (sign !== looked && !pressed) {
     looked = sign; syncs = []; editor = null;
     refill($('best'), el('span', { className: 'soft', textContent: 'Sharp frames' }), ...s.tune_on.map(i => el('button', { className: 'num', textContent: time(s.frames[i].clock), title: 'Shows this frame, one of the sharpest of the day (S)', data: { id: 'best' + i, frame: i }, aria: { current: i === at }, onclick: () => go(i) })));
-    refill($('knobs'), versions(tab), ...(tab === 'sharpening' ? sharpeningParts(d) : colourParts(d)));
+    refill($('knobs'), versions(tab), ...(tab === 'sharpening' ? sharpeningParts(d) : colorParts(d)));
   }
   sync();
 }
@@ -705,10 +705,10 @@ function setTab(t) {
   if (!s) return;
   current = null;
   // each panel with the picture that it changes
-  const v = view; if (t === 'sharpening') view = 'calibrated'; else if (t === 'colour') view = 'processed';
+  const v = view; if (t === 'sharpening') view = 'calibrated'; else if (t === 'color') view = 'processed';
   if (playing && v !== view) play(false); else refresh();
 }
-const TABS = ['frames', 'sharpening', 'colour'];
+const TABS = ['frames', 'sharpening', 'color'];
 
 // ---- the menus ------------------------------------------------------------------------------------------------------------------
 let opened = null;
@@ -775,7 +775,7 @@ function settingRows() {
   const path = (p, more) => el('p', { className: 'path' }, p, more && el('span', { className: 'soft num', textContent: ' ' + more }));
   const row = (good, title, use, lines, ...buttons) => el('div', { className: 'set' }, icon(good ? 'check' : 'old', good ? 'soft' : 'amber'),
     el('div', {}, el('h2', {}, title, el('span', { className: 'soft', textContent: use })), ...lines), el('div', { className: 'do' }, ...buttons.filter(Boolean)));
-  const say = (text, colour = 'soft') => el('p', { className: colour, textContent: text });
+  const say = (text, color = 'soft') => el('p', { className: color, textContent: text });
   const there = stacks.found.filter(f => f.there);
   const program = (key, v, name, title, use, bad) => row(v.state === 'ok', title, use, [v.path && path(v.path), ...bad], ask(key, 'program', `Choose ${name}`), v.chosen && clear(key, 'Find it again'), v.state !== 'ok' && help());
   refill($('set-rows'),
@@ -817,7 +817,7 @@ function refresh() {
   tools(); badge(); label(); timeline(); if (!playing) { list(); look(); show(); }
 }
 function take(v) {                                         // a new state of the same session, or another session
-  s = v; if (!Object.keys(base).length) draft = plain({ sharpening: v.looks.sharpening.settings, colour: v.looks.colour.settings });
+  s = v; if (!Object.keys(base).length) draft = plain({ sharpening: v.looks.sharpening.settings, color: v.looks.color.settings });
   also = new Map(Object.entries(v.also).map(([k, l]) => [k, new Set(l)]));
   at = Math.min(at, s.frames.length - 1);
   if (from !== null) from = Math.min(from, s.frames.length - 1);
@@ -827,7 +827,7 @@ function take(v) {                                         // a new state of the
 function blank() { if (playing) play(false); s = null; undo = []; head(); starts(); }
 async function starts() {                                  // the window before a day is chosen, or while its stacks are read
   const text = $('start-text'), title = $('start').querySelector('h1');
-  if (work.running) { title.textContent = `Reading ${day(work.date)}`; text.textContent = 'Every stack is measured. Then the day opens here on a sharp frame, for you to adjust the sharpening and the colour before anything is made.'; $('start-days').replaceChildren(); $('start-settings').hidden = true; return; }
+  if (work.running) { title.textContent = `Reading ${day(work.date)}`; text.textContent = 'Every stack is measured. Then the day opens here on a sharp frame, for you to adjust the sharpening and the color before anything is made.'; $('start-days').replaceChildren(); $('start-settings').hidden = true; return; }
   title.textContent = 'Make a timelapse of a day'; text.textContent = 'The days that SkyCtl recorded, on the drives that are connected now.';
   const rows = await dayRows(pickDay).catch(e => { fail(e); return []; });
   if (s || work.running) return;
@@ -888,7 +888,7 @@ $('toss').onclick = toss; $('undo').onclick = $('toast').lastElementChild.onclic
 $('unselect').onclick = () => { from = null; refresh(); };
 $('run').onclick = () => run(s.date); $('realign').onclick = () => run(s.date, 'align');
 $('stop').onclick = attempt(async () => { stopping = true; head(); await call('stop'); });
-$('revert').onclick = () => newLook('use', { sharpening: s.looks.sharpening.video, colour: s.looks.colour.video }, 'the settings of the video');
+$('revert').onclick = () => newLook('use', { sharpening: s.looks.sharpening.video, color: s.looks.color.video }, 'the settings of the video');
 $('error').lastElementChild.onclick = () => ($('error').hidden = true);
 for (const f of [3, 6, 12, 24]) $('speeds').append(el('button', { textContent: f, title: `${f} frames per second`, aria: { pressed: f === fps }, onclick: () => { fps = localStorage.fps = f; all('#speeds button').forEach(b => b.setAttribute('aria-pressed', +b.textContent === f)); } }));
 const problems = () => s.frames.flatMap((f, i) => isMarked(f) || !f.verdict.keep && !f.verdict.by_user ? [i] : []);

@@ -118,7 +118,7 @@ impl std::fmt::Display for Stage {
     }
 }
 
-/// What a stage was made from, and for which frames. Sharpening and colouring can have several of these: a run that was stopped leaves some
+/// What a stage was made from, and for which frames. Sharpening and coloring can have several of these: a run that was stopped leaves some
 /// frames with new settings and the others with old ones.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Done {
@@ -153,7 +153,7 @@ impl Default for Video {
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InVideo {
-    /// The keys of its sharpened and coloured pictures.
+    /// The keys of its sharpened and colored pictures.
     pub calibrate: String,
     pub finish: String,
     pub looks: Used,
@@ -388,7 +388,7 @@ impl Session {
         self.wanted_with(stage, &self.looks.used())
     }
 
-    /// The same with other settings. A frame's sharpened and coloured pictures depend only on the alignment and on these.
+    /// The same with other settings. A frame's sharpened and colored pictures depend only on the alignment and on these.
     pub fn wanted_with(&self, stage: Stage, u: &Used) -> String {
         let s = stage.to_string();
         match stage {
@@ -398,8 +398,8 @@ impl Session {
                 fingerprint([s.as_bytes(), before.as_bytes(), &self.look_bytes(&u.sharpening)])
             }
             Stage::Finish => {
-                let icon = u.colour_icon.as_deref().unwrap_or_default();
-                fingerprint([s.as_bytes(), self.wanted_with(Stage::Calibrate, u).as_bytes(), &self.look_bytes(&u.colour), icon.as_bytes()])
+                let icon = u.color_icon.as_deref().unwrap_or_default();
+                fingerprint([s.as_bytes(), self.wanted_with(Stage::Calibrate, u).as_bytes(), &self.look_bytes(&u.color), icon.as_bytes()])
             }
             Stage::Render => self.key(stage, &self.kept_names()),
         }
@@ -689,7 +689,7 @@ mod tests {
         std::fs::write(s.dir.join("a.xml"), "one").unwrap();
         std::fs::write(s.dir.join("b.xpsm"), "one").unwrap();
         s.looks.sharpening = Some("a.xml".into());
-        s.looks.colour = Some("b.xpsm".into());
+        s.looks.color = Some("b.xpsm".into());
         built(&mut s);
         std::fs::write(s.dir.join("b.xpsm"), "two").unwrap();
         assert_eq!(s.first_stale(), Some(Stage::Finish));

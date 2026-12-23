@@ -1,6 +1,6 @@
 # 12. Installers for Mac and Windows, unsigned, with ffmpeg inside
 
-- Status: Accepted; ImPPG and PixInsight are not needed any more, see [0013](0013-own-sharpening-and-colour.md)
+- Status: Accepted; ImPPG and PixInsight are not needed any more, see [0013](0013-own-sharpening-and-color.md)
 - Date: 2026-12-23
 
 ## Context

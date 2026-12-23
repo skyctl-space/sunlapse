@@ -16,5 +16,5 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0010](0010-review-window.md) | The review is a crate of its own, with a Tauri window around it | Accepted |
 | [0011](0011-looks-have-versions.md) | Settings are loaded on request, kept as versions, and tried on one frame | Partly superseded by 0014 |
 | [0012](0012-releases.md) | Installers for Mac and Windows, unsigned, with ffmpeg inside | Accepted |
-| [0013](0013-own-sharpening-and-colour.md) | Sharpen and colour with crates of our own | Accepted |
+| [0013](0013-own-sharpening-and-color.md) | Sharpen and color with crates of our own | Accepted |
 | [0014](0014-adjust-live-and-first.md) | Adjustments are seen live, and come first on a new day | Accepted |

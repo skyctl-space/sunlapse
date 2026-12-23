@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 use sunlapse_core::fits;
 use sunlapse_core::session::{Frame, Session, Stage};
-use sunlapse_develop::{Bench, Colour, Sharpening, Tone};
+use sunlapse_develop::{Bench, Color, Sharpening, Tone};
 
 /// Frames that stay ready to be adjusted (about 60 MB each), and pictures that were not fetched yet.
 const BENCHES: usize = 3;
@@ -40,7 +40,7 @@ pub struct Live {
 pub struct Wanted<'a> {
     pub sharpening: &'a Sharpening,
     /// Without it, the sharpened picture in grey.
-    pub colour: Option<&'a Colour>,
+    pub color: Option<&'a Color>,
     /// Every pixel, or small enough to follow the hand.
     pub full: bool,
 }
@@ -74,7 +74,7 @@ impl Live {
                 Some(b) => b,
                 None => (from.clone(), read(s, f, &from.0, stack)?),
             };
-            let shot = match how.colour {
+            let shot = match how.color {
                 Some(c) => mine.1.shot(how.sharpening, c),
                 None => mine.1.sharpened(how.sharpening),
             };
@@ -96,7 +96,7 @@ impl Live {
             shots.all.pop_front();
         }
         let bars = |h: &[u32]| json!({ "even": bars(h, 1.0), "wide": bars(h, WIDE) });
-        Ok(json!({ "id": id, "stack": stack, "before_tone": bars(&shot.before_tone), "before_colour": bars(&shot.before_colour) }))
+        Ok(json!({ "id": id, "stack": stack, "before_tone": bars(&shot.before_tone), "before_color": bars(&shot.before_color) }))
     }
 
     pub fn picture(&self, id: &str) -> Result<Vec<u8>> {

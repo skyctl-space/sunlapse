@@ -139,7 +139,7 @@ fn fit_disc(w: usize, h: usize, data: &[f32], peak: f32, noted: Option<Disc>) ->
 fn read_one(source: &Path, path: &Path) -> Result<Read> {
     let (w, h, data, cards) = sunlapse_stacks::fits::read_with_cards(path).map_err(anyhow::Error::msg)?;
     let card = |k: &str| cards.iter().find(|c| c.0 == k).map(|c| c.1.as_str());
-    ensure!(card("NAXIS") != Some("3"), "a colour stack; only monochrome ones are supported");
+    ensure!(card("NAXIS") != Some("3"), "a color stack; only monochrome ones are supported");
     let obs = card("DATE-OBS").context("no DATE-OBS in the header")?.to_string();
     let time =
         chrono::NaiveDateTime::parse_from_str(&obs, "%Y-%m-%dT%H:%M:%S%.f").with_context(|| format!("DATE-OBS {obs}"))?.and_utc().timestamp_millis()

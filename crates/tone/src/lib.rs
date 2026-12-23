@@ -1,4 +1,4 @@
-//! What gives a sharpened picture its look: tone and colour curves, histograms, and local contrast. Grey values are 0 to 1.
+//! What gives a sharpened picture its look: tone and color curves, histograms, and local contrast. Grey values are 0 to 1.
 
 mod curve;
 mod local;
@@ -24,8 +24,8 @@ pub fn histogram(d: &[f32], bins: usize) -> Vec<u32> {
     d.par_iter().with_min_len(1 << 16).fold(|| vec![0; bins], add).reduce(|| vec![0; bins], |a, b| a.iter().zip(b).map(|(a, b)| a + b).collect())
 }
 
-/// Colours a grey picture: a curve for red, green and blue each, then one for all three, as PixInsight does it. Three bytes a pixel.
-pub fn colour(d: &[f32], rgb: [&Curve; 3], all: &Curve) -> Vec<u8> {
+/// Colors a grey picture: a curve for red, green and blue each, then one for all three, as PixInsight does it. Three bytes a pixel.
+pub fn color(d: &[f32], rgb: [&Curve; 3], all: &Curve) -> Vec<u8> {
     // more grey levels than a byte has, because the curves can be steep
     const LEVELS: usize = 1 << 14;
     let table: Vec<[u8; 3]> = (0..=LEVELS)
@@ -54,9 +54,9 @@ mod tests {
     }
 
     #[test]
-    fn colours_come_from_the_curves() {
+    fn colors_come_from_the_curves() {
         let red = Curve::new(&[(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)], Join::Straight);
         let (same, none) = (Curve::default(), Curve::new(&[(0.0, 0.0)], Join::Straight));
-        assert_eq!(colour(&[0.0, 0.25, 1.0], [&red, &same, &none], &same), [0, 0, 0, 128, 64, 0, 255, 255, 0]);
+        assert_eq!(color(&[0.0, 0.25, 1.0], [&red, &same, &none], &same), [0, 0, 0, 128, 64, 0, 255, 255, 0]);
     }
 }

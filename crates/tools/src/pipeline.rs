@@ -14,7 +14,7 @@ use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
 use sunlapse_core::session::{InVideo, Session, Stage, TRIES};
 use sunlapse_core::{fits, scan, space};
-use sunlapse_develop::{Colour, Kind, Sharpening};
+use sunlapse_develop::{Color, Kind, Sharpening};
 
 /// How often a long stage writes down which frames are finished, for the case that the program ends without a word.
 const SAVE_EVERY: Duration = Duration::from_secs(10);
@@ -150,7 +150,7 @@ impl Pipeline<'_> {
             if !taken {
                 s.adjust(&match k {
                     Kind::Sharpening => Settings::Sharpening(Sharpening::default()),
-                    Kind::Colour => Settings::Colour(Colour::default()),
+                    Kind::Color => Settings::Color(Color::default()),
                 })?;
             }
         }
@@ -311,11 +311,11 @@ impl Pipeline<'_> {
     }
 
     fn finish(&self, s: &mut Session) -> Result<()> {
-        let look = s.colour()?;
-        self.note(format!("colour {}", s.looks.number(Kind::Colour, &s.looks.used()).unwrap_or(0)));
-        self.note_left_out("colour", &look.left_out);
+        let look = s.color()?;
+        self.note(format!("color {}", s.looks.number(Kind::Color, &s.looks.used()).unwrap_or(0)));
+        self.note_left_out("color", &look.left_out);
         let b = self.begin(s, Stage::Calibrate, Stage::Finish)?;
-        let r = develop::colour(&b.jobs, &look.settings, self.stop, &|n| b.done(n));
+        let r = develop::color(&b.jobs, &look.settings, self.stop, &|n| b.done(n));
         b.end(s);
         r
     }
@@ -447,8 +447,8 @@ mod tests {
         let p = Pipeline { config: &c, events: &events, stop: &AtomicBool::new(false) };
         p.run(&mut s).unwrap();
         assert_eq!(*stages.lock().unwrap(), [(Stage::Calibrate, 40), (Stage::Finish, 40), (Stage::Render, 40)]);
-        // without colour settings it is the orange of version 0.1; the change begins version 1
-        let (mut s, _) = Session::update(&s.dir, |s| s.adjust(&Settings::Colour(Colour::default()))).unwrap();
+        // without color settings it is the orange of version 0.1; the change begins version 1
+        let (mut s, _) = Session::update(&s.dir, |s| s.adjust(&Settings::Color(Color::default()))).unwrap();
         stages.lock().unwrap().clear();
         p.run(&mut s).unwrap();
         assert_eq!(*stages.lock().unwrap(), [(Stage::Finish, 40), (Stage::Render, 40)]);
@@ -466,7 +466,7 @@ mod tests {
         let scan = Scan { frames: vec![], cuts: vec![], skipped: vec![] };
         let mut new = Session::new(&s.dir.with_file_name("260102"), "2026-01-02", &s.source, &s.stacks, Rules::default(), scan);
         p.inherit_looks(&mut new).unwrap();
-        assert_eq!((new.sharpening().unwrap().settings.sigma, new.colour().unwrap().settings), (1.23, Colour::default()));
+        assert_eq!((new.sharpening().unwrap().settings.sigma, new.color().unwrap().settings), (1.23, Color::default()));
         assert_ne!(new.look_file(Kind::Sharpening), s.look_file(Kind::Sharpening));
         std::fs::remove_dir_all(s.dir.parent().unwrap()).unwrap();
     }

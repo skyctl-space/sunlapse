@@ -1,4 +1,4 @@
-//! The adjustments of a session: sharpening and colour. Each is kept as numbered versions, one file each, in the session's `looks` folder.
+//! The adjustments of a session: sharpening and color. Each is kept as numbered versions, one file each, in the session's `looks` folder.
 //! A version can be changed until a video is made with it; from then on a change begins a new one (ADR 0014).
 
 use crate::session::Session;
@@ -6,15 +6,15 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use sunlapse_develop::{Colour, Kind, Read, Sharpening};
+use sunlapse_develop::{Color, Kind, Read, Sharpening};
 
 pub const FOLDER: &str = "looks";
-pub const KINDS: [Kind; 2] = [Kind::Sharpening, Kind::Colour];
+pub const KINDS: [Kind; 2] = [Kind::Sharpening, Kind::Color];
 
 pub fn name(k: Kind) -> &'static str {
     match k {
         Kind::Sharpening => "sharpening",
-        Kind::Colour => "colour",
+        Kind::Color => "color",
     }
 }
 
@@ -35,7 +35,7 @@ pub struct Version {
     pub open: bool,
 }
 
-// The other names are those of version 0.1.
+// The other names are those of version 0.1, and of the days before 0.2 was released.
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Looks {
@@ -43,14 +43,14 @@ pub struct Looks {
     #[serde(alias = "imppg")]
     pub sharpening: Option<String>,
     /// Without one it is the orange of version 0.1.
-    #[serde(alias = "pixinsight")]
-    pub colour: Option<String>,
-    #[serde(alias = "pixinsight_icon")]
-    pub colour_icon: Option<String>,
+    #[serde(alias = "pixinsight", alias = "colour")]
+    pub color: Option<String>,
+    #[serde(alias = "pixinsight_icon", alias = "colour_icon")]
+    pub color_icon: Option<String>,
     #[serde(alias = "imppg_versions")]
     pub sharpening_versions: Vec<Version>,
-    #[serde(alias = "pixinsight_versions")]
-    pub colour_versions: Vec<Version>,
+    #[serde(alias = "pixinsight_versions", alias = "colour_versions")]
+    pub color_versions: Vec<Version>,
 }
 
 /// The settings a result was made with: only what decides how it looks.
@@ -59,28 +59,28 @@ pub struct Looks {
 pub struct Used {
     #[serde(alias = "imppg")]
     pub sharpening: Option<String>,
-    #[serde(alias = "pixinsight")]
-    pub colour: Option<String>,
-    #[serde(alias = "pixinsight_icon")]
-    pub colour_icon: Option<String>,
+    #[serde(alias = "pixinsight", alias = "colour")]
+    pub color: Option<String>,
+    #[serde(alias = "pixinsight_icon", alias = "colour_icon")]
+    pub color_icon: Option<String>,
 }
 
 impl Looks {
     pub fn used(&self) -> Used {
-        Used { sharpening: self.sharpening.clone(), colour: self.colour.clone(), colour_icon: self.colour_icon.clone() }
+        Used { sharpening: self.sharpening.clone(), color: self.color.clone(), color_icon: self.color_icon.clone() }
     }
 
     pub fn versions(&self, k: Kind) -> &[Version] {
         match k {
             Kind::Sharpening => &self.sharpening_versions,
-            Kind::Colour => &self.colour_versions,
+            Kind::Color => &self.color_versions,
         }
     }
 
     fn versions_mut(&mut self, k: Kind) -> &mut Vec<Version> {
         match k {
             Kind::Sharpening => &mut self.sharpening_versions,
-            Kind::Colour => &mut self.colour_versions,
+            Kind::Color => &mut self.color_versions,
         }
     }
 
@@ -88,10 +88,10 @@ impl Looks {
     pub fn number(&self, k: Kind, u: &Used) -> Option<u32> {
         let (file, icon) = match k {
             Kind::Sharpening => (&u.sharpening, &None),
-            Kind::Colour => (&u.colour, &u.colour_icon),
+            Kind::Color => (&u.color, &u.color_icon),
         };
         match file {
-            None => (k == Kind::Colour).then_some(0),
+            None => (k == Kind::Color).then_some(0),
             Some(f) => self.versions(k).iter().find(|v| v.file == *f && v.icon == *icon).map(|v| v.number),
         }
     }
@@ -118,28 +118,28 @@ pub fn changed_at(p: &Path) -> Option<i64> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Settings {
     Sharpening(Sharpening),
-    Colour(Colour),
+    Color(Color),
 }
 
 impl Settings {
     pub fn kind(&self) -> Kind {
         match self {
             Settings::Sharpening(_) => Kind::Sharpening,
-            Settings::Colour(_) => Kind::Colour,
+            Settings::Color(_) => Kind::Color,
         }
     }
 
     fn check(&self) -> Result<()> {
         match self {
             Settings::Sharpening(s) => s.check(),
-            Settings::Colour(c) => c.check(),
+            Settings::Color(c) => c.check(),
         }
     }
 
     fn to_text(&self) -> String {
         match self {
             Settings::Sharpening(s) => s.to_text(),
-            Settings::Colour(c) => c.to_text(),
+            Settings::Color(c) => c.to_text(),
         }
     }
 
@@ -147,11 +147,8 @@ impl Settings {
         let text = std::fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?;
         match sunlapse_develop::kind(&text) {
             Some(Kind::Sharpening) => Sharpening::read(p).map(|r| Read { settings: Settings::Sharpening(r.settings), left_out: r.left_out }),
-            Some(Kind::Colour) => Colour::read(p, icon).map(|r| Read { settings: Settings::Colour(r.settings), left_out: r.left_out }),
-            None => bail!(
-                "{} has no adjustments: neither of SunLapse, nor settings of ImPPG, nor process icons of PixInsight (Process > Process Icons > Save Process Icons)",
-                p.display()
-            ),
+            Some(Kind::Color) => Color::read(p, icon).map(|r| Read { settings: Settings::Color(r.settings), left_out: r.left_out }),
+            None => bail!("{} has no adjustments: neither of SunLapse, nor settings of ImPPG", p.display()),
         }
     }
 }
@@ -162,7 +159,7 @@ impl Session {
         for k in KINDS {
             let (file, icon) = match k {
                 Kind::Sharpening => (self.looks.sharpening.clone(), None),
-                Kind::Colour => (self.looks.colour.clone(), self.looks.colour_icon.clone()),
+                Kind::Color => (self.looks.color.clone(), self.looks.color_icon.clone()),
             };
             let Some(old) = file.filter(|_| self.looks.versions(k).is_empty()) else { continue };
             let kept = format!("{FOLDER}/{}-1.{}", name(k), Path::new(&old).extension().unwrap_or_default().to_string_lossy());
@@ -179,14 +176,14 @@ impl Session {
         let file = v.map(|v| v.file.clone());
         match k {
             Kind::Sharpening => self.looks.sharpening = file,
-            Kind::Colour => (self.looks.colour, self.looks.colour_icon) = (file, v.and_then(|v| v.icon.clone())),
+            Kind::Color => (self.looks.color, self.looks.color_icon) = (file, v.and_then(|v| v.icon.clone())),
         }
     }
 
     /// The settings of a version; 0 is the orange of version 0.1.
     pub fn version(&self, k: Kind, n: u32) -> Result<Read<Settings>> {
-        if (k, n) == (Kind::Colour, 0) {
-            return Ok(Read { settings: Settings::Colour(Colour::of_version_0_1()), left_out: vec![] });
+        if (k, n) == (Kind::Color, 0) {
+            return Ok(Read { settings: Settings::Color(Color::of_version_0_1()), left_out: vec![] });
         }
         let v = self.looks.versions(k).iter().find(|v| v.number == n).with_context(|| format!("there is no {} {n}", name(k)))?;
         let r = Settings::read(&self.dir.join(&v.file), v.icon.as_deref())?;
@@ -200,11 +197,11 @@ impl Session {
         Sharpening::read(&self.dir.join(file))
     }
 
-    /// The colour in use.
-    pub fn colour(&self) -> Result<Read<Colour>> {
-        match &self.looks.colour {
-            Some(f) => Colour::read(&self.dir.join(f), self.looks.colour_icon.as_deref()),
-            None => Ok(Read { settings: Colour::of_version_0_1(), left_out: vec![] }),
+    /// The color in use.
+    pub fn color(&self) -> Result<Read<Color>> {
+        match &self.looks.color {
+            Some(f) => Color::read(&self.dir.join(f), self.looks.color_icon.as_deref()),
+            None => Ok(Read { settings: Color::of_version_0_1(), left_out: vec![] }),
         }
     }
 
@@ -227,7 +224,7 @@ impl Session {
     /// Takes a settings file into use, as a new version unless one is the same. Returns its kind and number.
     pub fn load_look(&mut self, from: &Path, icon: Option<String>) -> Result<(Kind, u32)> {
         let k = Settings::read(from, icon.as_deref())?.settings.kind();
-        let icon = icon.filter(|_| k == Kind::Colour);
+        let icon = icon.filter(|_| k == Kind::Color);
         let bytes = std::fs::read(from)?;
         let same = |v: &&Version| v.icon == icon && std::fs::read(self.dir.join(&v.file)).is_ok_and(|b| b == bytes);
         if let Some(n) = self.looks.versions(k).iter().rev().find(same).map(|v| v.number) {
@@ -250,7 +247,7 @@ impl Session {
             return Ok(false);
         }
         let open = self.looks.current(k).filter(|v| v.open).cloned();
-        let others = self.looks.versions(k).iter().rev().map(|v| v.number).chain((k == Kind::Colour).then_some(0));
+        let others = self.looks.versions(k).iter().rev().map(|v| v.number).chain((k == Kind::Color).then_some(0));
         if let Some(n) = others.filter(|n| Some(*n) != current).find(|n| has(self, *n)) {
             if let Some(v) = open {
                 self.looks.versions_mut(k).retain(|x| x.number != v.number);
@@ -274,7 +271,7 @@ impl Session {
     /// Uses a version that is there; 0 is the orange of version 0.1.
     pub fn use_version(&mut self, k: Kind, n: u32) -> Result<()> {
         let v = match (k, n) {
-            (Kind::Colour, 0) => None,
+            (Kind::Color, 0) => None,
             _ => Some(self.looks.versions(k).iter().find(|v| v.number == n).cloned().with_context(|| format!("there is no {} {n}", name(k)))?),
         };
         self.take(k, v.as_ref());
@@ -347,9 +344,9 @@ mod tests {
         s.use_version(Kind::Sharpening, 1).unwrap();
         assert!(s.adjust(&sharp(5.0)).unwrap());
         assert_eq!(numbers(&s, Kind::Sharpening), (Some(2), vec![1, 2]));
-        s.adjust(&Settings::Colour(Colour::default())).unwrap();
-        s.adjust(&Settings::Colour(Colour::of_version_0_1())).unwrap();
-        assert_eq!(numbers(&s, Kind::Colour), (Some(0), vec![]));
+        s.adjust(&Settings::Color(Color::default())).unwrap();
+        s.adjust(&Settings::Color(Color::of_version_0_1())).unwrap();
+        assert_eq!(numbers(&s, Kind::Color), (Some(0), vec![]));
         assert!(s.adjust(&sharp(-1.0)).is_err() && s.use_version(Kind::Sharpening, 9).is_err() && s.use_version(Kind::Sharpening, 0).is_err());
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
@@ -359,14 +356,14 @@ mod tests {
     #[test]
     fn files_of_other_programs_become_versions_as_they_are() {
         let mut s = session("files");
-        assert_eq!(numbers(&s, Kind::Colour).0, Some(0));
+        assert_eq!(numbers(&s, Kind::Color).0, Some(0));
         let (xml, xpsm) = (s.dir.join("a.xml"), s.dir.join("b.xpsm"));
         std::fs::write(&xml, "<imppg><lucy-richardson sigma=\"1.5\" iterations=\"9\" deringing=\"true\"/></imppg>").unwrap();
         std::fs::write(&xpsm, ICONS).unwrap();
         assert_eq!(s.load_look(&xml, None).unwrap(), (Kind::Sharpening, 1));
-        assert_eq!(s.load_look(&xpsm, None).unwrap(), (Kind::Colour, 1));
-        assert_eq!(s.load_look(&xpsm, Some("two".into())).unwrap(), (Kind::Colour, 2));
-        assert_eq!(s.load_look(&xpsm, None).unwrap(), (Kind::Colour, 1));
+        assert_eq!(s.load_look(&xpsm, None).unwrap(), (Kind::Color, 1));
+        assert_eq!(s.load_look(&xpsm, Some("two".into())).unwrap(), (Kind::Color, 2));
+        assert_eq!(s.load_look(&xpsm, None).unwrap(), (Kind::Color, 1));
         assert_eq!(s.looks.sharpening.as_deref(), Some("looks/sharpening-1.xml"));
         // a change makes one of ours and leaves the file alone
         s.adjust(&sharp(1.7)).unwrap();
@@ -389,7 +386,15 @@ mod tests {
         std::fs::write(&file, v.to_string()).unwrap();
         s = Session::load(&s.dir).unwrap();
         assert_eq!((s.looks.sharpening.as_deref(), numbers(&s, Kind::Sharpening)), (Some("looks/sharpening-1.xml"), (Some(1), vec![1])));
-        assert_eq!((numbers(&s, Kind::Colour), s.looks.colour_versions[0].open), ((Some(1), vec![1]), false));
+        assert_eq!((numbers(&s, Kind::Color), s.looks.color_versions[0].open), ((Some(1), vec![1]), false));
+        // the spelling before 0.2 was released
+        s.adjust(&Settings::Color(Color::default())).unwrap();
+        s.save().unwrap();
+        for f in [file, s.dir.join("looks/color-2.json")] {
+            std::fs::write(&f, std::fs::read_to_string(&f).unwrap().replace("\"color", "\"colour")).unwrap();
+        }
+        s = Session::load(&s.dir).unwrap();
+        assert_eq!((numbers(&s, Kind::Color), s.color().unwrap().settings), ((Some(2), vec![1, 2]), Color::default()));
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 }

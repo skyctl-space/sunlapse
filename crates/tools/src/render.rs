@@ -28,15 +28,15 @@ pub fn render(
     let l = small.with_extension("ffconcat");
     std::fs::write(&l, list(files, fps))?;
     let part = |p: &Path| p.with_file_name(format!(".{}", p.file_name().unwrap_or_default().to_string_lossy()));
-    let colours = "out_color_matrix=bt709:out_range=tv";
+    let colors = "out_color_matrix=bt709:out_range=tv";
     let mut c = process::command(ffmpeg);
     c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-f", "concat", "-safe", "0", "-i"]).arg(&l);
     let tags = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-an"];
     let rate = format!("fps={fps}");
-    c.args(["-map", "0:v", "-vf", &format!("{rate},scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos:{colours},pad=1920:1080:-1:-1,setsar=1,format=yuv420p")]);
+    c.args(["-map", "0:v", "-vf", &format!("{rate},scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos:{colors},pad=1920:1080:-1:-1,setsar=1,format=yuv420p")]);
     c.args(["-c:v", "libx264", "-preset", "slow", "-crf", "16"]).args(tags).arg(part(small));
     if let Some(f) = full {
-        c.args(["-map", "0:v", "-vf", &format!("{rate},crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=flags=lanczos:{colours},setsar=1,format=yuv420p10le")]);
+        c.args(["-map", "0:v", "-vf", &format!("{rate},crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=flags=lanczos:{colors},setsar=1,format=yuv420p10le")]);
         c.args(["-c:v", "libx265", "-preset", "medium", "-crf", "15", "-tag:v", "hvc1", "-x265-params", "log-level=error"]).args(tags).arg(part(f));
     }
     let r = process::run(&mut c, stop, |line| {

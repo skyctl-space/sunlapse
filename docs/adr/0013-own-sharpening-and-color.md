@@ -1,4 +1,4 @@
-# 13. Sharpen and colour with crates of our own
+# 13. Sharpen and color with crates of our own
 
 - Status: Accepted
 - Date: 2026-12-23
@@ -7,7 +7,7 @@ Supersedes [0005](0005-own-pixinsight-instance.md), and of [0008](0008-imppg-as-
 
 ## Context
 
-Making a video needed ImPPG in a version that has to be built by hand, and PixInsight, which is paid, for any colour but one. Both had to be started for every change, so seeing one took from a few seconds to half a minute, and most of the work in the code was about talking to them.
+Making a video needed ImPPG in a version that has to be built by hand, and PixInsight, which is paid, for any color but one. Both had to be started for every change, so seeing one took from a few seconds to half a minute, and most of the work in the code was about talking to them.
 
 What is used of them is small: a deconvolution, unsharp masks and a tone curve; two local contrasts and three curves.
 
@@ -38,9 +38,9 @@ Measured on five frames of 2026-12-22 (1660 x 1405 pixels) with the settings of 
 | | Mean | Largest, of 99.9 % |
 |---|---|---|
 | Sharpening, against ImPPG | 0.03 | 0.7 |
-| Colour, against PixInsight, green | 0.68 | 4 |
+| Color, against PixInsight, green | 0.68 | 4 |
 
-Red and blue differ by 1.6 on average, because PixInsight saved its JPEG files with half the colour resolution. Sharpening takes 0.4 to 0.7 seconds for a frame instead of 1.8, colour 0.15 to 0.3 instead of 2.3.
+Red and blue differ by 1.6 on average, because PixInsight saved its JPEG files with half the color resolution. Sharpening takes 0.4 to 0.7 seconds for a frame instead of 1.8, color 0.15 to 0.3 instead of 2.3.
 
 Two things are not the same on purpose. The outermost pixels are treated as if the edge went on. *Prevent ringing* leaves fully white pixels out of the deconvolution, which avoided the dark rims better in a test with a made-up picture.
 

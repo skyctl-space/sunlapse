@@ -1,9 +1,9 @@
-//! Compares our sharpening and colour with what ImPPG and PixInsight made of the same frames:
+//! Compares our sharpening and color with what ImPPG and PixInsight made of the same frames:
 //! `compare SESSION IMPPG.xml LOOK.xpsm [EVERY]`. It only reads. Used to check a change of the image code against a session of version 0.1.
 
 use std::path::Path;
 use std::time::Instant;
-use sunlapse_develop::{Colour, Sharpening};
+use sunlapse_develop::{Color, Sharpening};
 
 fn differences(name: &str, a: &[f32], b: &[f32], w: usize) {
     let h = a.len() / w;
@@ -20,8 +20,8 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let (dir, every) = (Path::new(&a[0]), a.get(3).map_or(96, |n| n.parse().unwrap()));
     let sharp = Sharpening::read(Path::new(&a[1])).unwrap();
-    let colour = Colour::read(Path::new(&a[2]), None).unwrap();
-    println!("left out: {:?} {:?}", sharp.left_out, colour.left_out);
+    let color = Color::read(Path::new(&a[2]), None).unwrap();
+    println!("left out: {:?} {:?}", sharp.left_out, color.left_out);
     let mut files: Vec<_> =
         std::fs::read_dir(dir.join("aligned")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "fit")).collect();
     files.sort();
@@ -39,8 +39,8 @@ fn main() {
         println!("{name} {w} x {h}");
         differences("sharpened", &mine, &theirs, w);
         let t = Instant::now();
-        let rgb = colour.settings.apply(&theirs, w);
-        println!("  sharpening {sharpening:.0?}, colour {:.0?}", t.elapsed());
+        let rgb = color.settings.apply(&theirs, w);
+        println!("  sharpening {sharpening:.0?}, color {:.0?}", t.elapsed());
         let bytes = std::fs::read(dir.join("processed").join(format!("{name}_out.jpeg"))).unwrap();
         let ref_rgb = jpeg_decoder::Decoder::new(&bytes[..]).decode().unwrap();
         let part = |d: &[u8], c: usize| d.iter().skip(c).step_by(3).map(|v| *v as f32 / 255.0).collect::<Vec<f32>>();
@@ -49,7 +49,7 @@ fn main() {
             let b = if sum(&a, &b) < sum(&a, &flip(&b)) { b } else { flip(&b) };
             differences(n, &a, &b, w);
         }
-        let whole = colour.settings.apply(&mine, w);
+        let whole = color.settings.apply(&mine, w);
         let (a, b) = (part(&whole, 1), part(&ref_rgb, 1));
         let b = if sum(&a, &b) < sum(&a, &flip(&b)) { b } else { flip(&b) };
         differences("both, green", &a, &b, w);

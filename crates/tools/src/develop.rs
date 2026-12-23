@@ -1,11 +1,11 @@
-//! The two stages that make a frame look as it should: sharpening and colour, for many frames.
+//! The two stages that make a frame look as it should: sharpening and color, for many frames.
 
 use crate::process::go_on;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use sunlapse_core::fits;
-use sunlapse_develop::{Colour, Sharpening};
+use sunlapse_develop::{Color, Sharpening};
 
 /// A file to read and one to write.
 pub type Job = (PathBuf, PathBuf);
@@ -46,7 +46,7 @@ pub fn sharpen(jobs: &[Job], s: &Sharpening, stop: &AtomicBool, done: &(dyn Fn(u
     each(jobs, stop, done, |from, to| fits::write_sharpened(from, to, |d, w| s.apply(d, w)))
 }
 
-pub fn colour(jobs: &[Job], c: &Colour, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
+pub fn color(jobs: &[Job], c: &Color, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
     each(jobs, stop, done, |from, to| {
         let (w, h, d) = fits::read_sharpened(from)?;
         write_jpeg(to, w, h, &c.apply(&d, w))

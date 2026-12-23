@@ -16,7 +16,7 @@ use std::time::Instant;
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::session::{Session, Stage, Step, Verdict};
 use sunlapse_core::space;
-use sunlapse_develop::{Colour, Kind, Sharpening, Tone};
+use sunlapse_develop::{Color, Kind, Sharpening, Tone};
 use sunlapse_tools::{config, Config, Event, Pipeline, Stopped};
 
 /// What a run is doing, for the window's progress line.
@@ -54,7 +54,7 @@ impl Work {
         let step = self.plan.iter().position(|p| Some(p.stage) == self.stage).map(|n| n + 1);
         json!({
             "running": self.running, "opening": self.opening, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
-            "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "colour": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
+            "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "color": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
         })
     }
 }
@@ -163,7 +163,7 @@ impl Review {
             "icon" => {
                 let icon = a["icon"].as_str().context("which icon?")?.to_string();
                 self.change(date()?, |s| {
-                    let (file, _) = s.look_file(Kind::Colour).context("there is no file with icons")?;
+                    let (file, _) = s.look_file(Kind::Color).context("there is no file with icons")?;
                     s.load_look(&file, Some(icon)).map(|_| ())
                 })
             }
@@ -171,31 +171,31 @@ impl Review {
             "adjust" => {
                 let new = [
                     a.get("sharpening").map(|v| serde_json::from_value(v.clone()).map(Settings::Sharpening)).transpose()?,
-                    a.get("colour").map(|v| serde_json::from_value(v.clone()).map(Settings::Colour)).transpose()?,
+                    a.get("color").map(|v| serde_json::from_value(v.clone()).map(Settings::Color)).transpose()?,
                 ];
                 self.change(date()?, |s| new.iter().flatten().try_for_each(|n| s.adjust(n).map(|_| ())))
             }
             // a version that is there
             "use" => {
-                let (sharp, colour) = (number("sharpening"), number("colour"));
+                let (sharp, color) = (number("sharpening"), number("color"));
                 self.change(date()?, |s| {
                     sharp.map(|n| s.use_version(Kind::Sharpening, n)).transpose()?;
-                    colour.map(|n| s.use_version(Kind::Colour, n)).transpose()?;
+                    color.map(|n| s.use_version(Kind::Color, n)).transpose()?;
                     Ok(())
                 })
             }
             // the frame on the screen with settings that need not be saved yet
             "live" => {
-                let (sharpening, colour): (Sharpening, Colour) =
-                    (serde_json::from_value(a["sharpening"].clone())?, serde_json::from_value(a["colour"].clone())?);
+                let (sharpening, color): (Sharpening, Color) =
+                    (serde_json::from_value(a["sharpening"].clone())?, serde_json::from_value(a["color"].clone())?);
                 sharpening.check()?;
-                colour.check()?;
+                color.check()?;
                 let date = date()?;
                 // the lock has to be free again before the session is read
                 let open = lock(&self.open).clone().filter(|s| s.date == date);
                 let s = open.map_or_else(|| self.session(date), Ok)?;
                 let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
-                let how = live::Wanted { sharpening: &sharpening, colour: (a["show"] != "calibrated").then_some(&colour), full: a["full"] == true };
+                let how = live::Wanted { sharpening: &sharpening, color: (a["show"] != "calibrated").then_some(&color), full: a["full"] == true };
                 self.live.make(&s, f, &how)
             }
             "curve" => {
@@ -203,7 +203,7 @@ impl Review {
                 Ok(json!(live::curve(&tone, a["wide"] == true, number("n").unwrap_or(100) as usize)))
             }
             // settings to begin with
-            "usual" => Ok(json!({ "sharpening": Sharpening::default(), "colour": Colour::default() })),
+            "usual" => Ok(json!({ "sharpening": Sharpening::default(), "color": Color::default() })),
             "drop" => {
                 let stages =
                     a["stages"].as_array().context("which stages?")?.iter().map(|s| stage(s.as_str().unwrap_or(""))).collect::<Result<Vec<_>>>()?;
@@ -456,13 +456,13 @@ impl Review {
             "next": {
                 "stale": s.first_stale().map(|t| t.to_string()),
                 "sharpening": made.is_some() && differs(Kind::Sharpening, Stage::Calibrate, &video.calibrate),
-                "colour": made.is_some() && differs(Kind::Colour, Stage::Finish, &video.finish),
+                "color": made.is_some() && differs(Kind::Color, Stage::Finish, &video.finish),
                 "left_out": video.frames.iter().filter(|f| !kept.contains(f)).count(),
                 "taken_back": if made.is_some() { kept.iter().filter(|f| !video.frames.contains(**f)).count() } else { 0 },
                 "seconds": plan.iter().map(|p| p.seconds).sum::<f64>(),
             },
             "disk": { "stages": disk, "again": again, "videos": videos },
-            "looks": { "sharpening": self.look(s, Kind::Sharpening, made.map(|v| &v.looks)), "colour": self.look(s, Kind::Colour, made.map(|v| &v.looks)) },
+            "looks": { "sharpening": self.look(s, Kind::Sharpening, made.map(|v| &v.looks)), "color": self.look(s, Kind::Color, made.map(|v| &v.looks)) },
         }))
     }
 
@@ -482,13 +482,13 @@ impl Review {
         let read = |n: Option<u32>| s.version(k, n.context("there are no settings yet")?);
         let plain = |x: &Settings| match x {
             Settings::Sharpening(x) => json!(x),
-            Settings::Colour(x) => json!(x),
+            Settings::Color(x) => json!(x),
         };
         match read(now) {
             Ok(r) => (v["settings"], v["left_out"]) = (plain(&r.settings), json!(r.left_out)),
             // the window shows the usual ones, and why
             Err(e) => {
-                v["settings"] = if k == Kind::Sharpening { json!(Sharpening::default()) } else { json!(Colour::default()) };
+                v["settings"] = if k == Kind::Sharpening { json!(Sharpening::default()) } else { json!(Color::default()) };
                 v["error"] = json!(format!("{e:#}"));
             }
         }
@@ -496,7 +496,7 @@ impl Review {
         v["of_video"] = json!(was.filter(|n| now != Some(*n)).and_then(|n| read(Some(n)).ok()).map(|r| plain(&r.settings)));
         let text = s.look_file(k).filter(|f| f.0.extension().is_some_and(|e| e == "xpsm")).and_then(|f| std::fs::read_to_string(f.0).ok());
         let icons = text.and_then(|t| sunlapse_develop::icons(&t).ok()).unwrap_or_default();
-        v["icon"] = json!(s.looks.colour_icon.clone().or_else(|| icons.first().cloned()));
+        v["icon"] = json!(s.looks.color_icon.clone().or_else(|| icons.first().cloned()));
         v["icons"] = json!(icons);
         v
     }
@@ -560,7 +560,7 @@ fn run(config: &Config, date: &str, dir: &Path, from: Option<Stage>, only_open: 
     {
         let (mut w, u) = (lock(work), s.looks.used());
         w.plan = s.plan();
-        w.looks = (s.looks.number(Kind::Sharpening, &u), s.looks.number(Kind::Colour, &u));
+        w.looks = (s.looks.number(Kind::Sharpening, &u), s.looks.number(Kind::Color, &u));
     }
     p.run(&mut s)?;
     picture::clean(&s);
@@ -656,8 +656,8 @@ mod tests {
             ("session", json!({ "date": "../../etc" })),
             ("session", json!({ "date": "2026-12-23" })),
             ("decide", json!({ "date": "2026-12-22", "frames": ["stack_burst_100009_b9"], "keep": false })),
-            ("live", json!({ "date": "2026-12-22", "frame": "../x", "sharpening": {}, "colour": {} })),
-            ("live", json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": { "iterations": 1e6 }, "colour": {} })),
+            ("live", json!({ "date": "2026-12-22", "frame": "../x", "sharpening": {}, "color": {} })),
+            ("live", json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": { "iterations": 1e6 }, "color": {} })),
             ("use", json!({ "date": "2026-12-22", "sharpening": 7 })),
             ("adjust", json!({ "date": "2026-12-22", "sharpening": { "sigma": -1 } })),
             ("icon", json!({ "date": "2026-12-22", "icon": "x" })),
@@ -690,23 +690,23 @@ mod tests {
         let d: Vec<f32> = (0..100 * 80).map(|i| if (i % 100) > 40 { 0.6 + ((i * 7) % 5) as f32 * 0.02 } else { 0.01 }).collect();
         sunlapse_stacks::fits::write(&root.join("none.fits"), 100, 80, &d, true, &[]).unwrap();
         let live = |sharpening: Value, show: &str| {
-            let a = json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": sharpening, "colour": Colour::default(), "show": show });
+            let a = json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": sharpening, "color": Color::default(), "show": show });
             let v = r.call("live", &a).unwrap();
             (r.picture("2026-12-22", FIRST, "live", &v["id"].to_string(), Size::Preview, false).unwrap(), v)
         };
         let (one, v) = live(json!(Sharpening::default()), "processed");
         assert_eq!(
             (v["stack"].clone(), v["before_tone"]["wide"].as_array().unwrap().len()),
-            (json!(true), v["before_colour"]["even"].as_array().unwrap().len())
+            (json!(true), v["before_color"]["even"].as_array().unwrap().len())
         );
         let i = image::load_from_memory(&one).unwrap();
         assert_eq!((i.width(), i.height()), (100, 80));
         let (two, _) = live(json!({ "iterations": 5 }), "processed");
         assert!(one != two && one != live(json!(Sharpening::default()), "calibrated").0);
         // saved: it is the session's version 1, and nothing was made
-        let v = r.call("adjust", &json!({ "date": "2026-12-22", "sharpening": { "iterations": 5 }, "colour": Colour::default() })).unwrap();
+        let v = r.call("adjust", &json!({ "date": "2026-12-22", "sharpening": { "iterations": 5 }, "color": Color::default() })).unwrap();
         assert_eq!((&v["looks"]["sharpening"]["now"], &v["looks"]["sharpening"]["settings"]["iterations"]), (&json!(1), &json!(5)));
-        assert_eq!((&v["looks"]["colour"]["now"], &v["next"]["stale"], &v["video"]), (&json!(1), &json!("blink"), &Value::Null));
+        assert_eq!((&v["looks"]["color"]["now"], &v["next"]["stale"], &v["video"]), (&json!(1), &json!("blink"), &Value::Null));
         assert_eq!(r.settings_file("2026-12-22", "sharpening").unwrap(), root.join("261222/looks/sharpening-1.json"));
         std::fs::remove_dir_all(root).unwrap();
     }

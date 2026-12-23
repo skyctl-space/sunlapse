@@ -8,7 +8,7 @@ SunLapse takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) 
 
 1. leaves out the cloudy and dark frames, and turns the ones taken after the meridian flip,
 2. aligns the frames on the solar limb and crops them to the part they share,
-3. sharpens them and gives them their colour, the way you adjusted it,
+3. sharpens them and gives them their color, the way you adjusted it,
 4. and makes the video.
 
 It does all of this itself; there is nothing else to install. You adjust one frame, press *Make video*, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
@@ -23,7 +23,7 @@ It does all of this itself; there is nothing else to install. You adjust one fra
 
 ![Adjusting the sharpening: the frame split by a line, as in the video on the left and with the new settings on the right, next to the sliders and the tone curve](docs/images/look.jpg)
 
-- **Sharpening:** deconvolution, unsharp masks and a tone curve. **Colour:** curves for red, green and blue, and local contrast. The frame follows your hand.
+- **Sharpening:** deconvolution, unsharp masks and a tone curve. **Color:** curves for red, green and blue, and local contrast. The frame follows your hand.
 - **Compare with the video** before all frames are made again, whole or split by a line.
 - **Go back and forth.** The settings of every video are kept with the day, and the next day starts with your last ones.
 - **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) and process icons of [PixInsight](https://pixinsight.com) with curves and local contrast can be imported, and give practically the same picture.

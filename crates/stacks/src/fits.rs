@@ -23,7 +23,7 @@ pub fn write(path: &Path, w: usize, h: usize, data: &[f32], float: bool, extra: 
     write_planes(path, w, h, &[data], float, extra)
 }
 
-/// One plane (NAXIS = 2), or the planes of a colour image (NAXIS = 3, NAXIS3 = the number of planes: red, green, blue), each stored
+/// One plane (NAXIS = 2), or the planes of a color image (NAXIS = 3, NAXIS3 = the number of planes: red, green, blue), each stored
 /// bottom-up.
 pub fn write_planes(path: &Path, w: usize, h: usize, planes: &[&[f32]], float: bool, extra: &[Extra]) -> std::io::Result<()> {
     let mut cards = vec![
@@ -136,12 +136,12 @@ fn cards_of(head: &[u8]) -> Vec<(String, String)> {
 /// Like `read`, and the header cards as (key, value) pairs: strings unquoted, comments dropped.
 pub fn read_with_cards(path: &Path) -> Result<(usize, usize, Vec<f32>, Vec<(String, String)>), String> {
     let (w, h, mut planes, cards) = read_planes(path)?;
-    // a colour stack read as one picture is its luminance (the measures, the grade and the previews of a mono file all work on it)
+    // a color stack read as one picture is its luminance (the measures, the grade and the previews of a mono file all work on it)
     let v = if planes.len() == 3 { luminance(&planes[0], &planes[1], &planes[2]) } else { planes.swap_remove(0) };
     Ok((w, h, v, cards))
 }
 
-/// Every plane of a FITS still written by `write_planes` (one, or three for a colour stack: red, green, blue), rows top-down.
+/// Every plane of a FITS still written by `write_planes` (one, or three for a color stack: red, green, blue), rows top-down.
 pub fn read_planes(path: &Path) -> Result<(usize, usize, Vec<Vec<f32>>, Vec<(String, String)>), String> {
     let b = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let end = b.windows(80).step_by(80).position(|c| c.starts_with(b"END     ")).ok_or("not a FITS file")?;
@@ -158,7 +158,7 @@ pub fn read_planes(path: &Path) -> Result<(usize, usize, Vec<Vec<f32>>, Vec<(Str
         (num("BITPIX").ok_or("no BITPIX")? as i64, num("NAXIS1").ok_or("no NAXIS1")? as usize, num("NAXIS2").ok_or("no NAXIS2")? as usize);
     let np = if num("NAXIS").unwrap_or(2.0) as usize >= 3 { num("NAXIS3").unwrap_or(1.0) as usize } else { 1 };
     if np != 1 && np != 3 {
-        return Err(format!("{np} planes: only mono and three-plane colour stacks are read"));
+        return Err(format!("{np} planes: only mono and three-plane color stacks are read"));
     }
     let bzero = num("BZERO").unwrap_or(0.0) as f32;
     let data = &b[(end * 80 / 2880 + 1) * 2880..];
@@ -178,7 +178,7 @@ pub fn read_planes(path: &Path) -> Result<(usize, usize, Vec<Vec<f32>>, Vec<(Str
     Ok((w, h, planes, cards))
 }
 
-/// The luminance of a colour stack: (R + 2 G + B) / 4, which is the mean of a mosaic's 2x2 block.
+/// The luminance of a color stack: (R + 2 G + B) / 4, which is the mean of a mosaic's 2x2 block.
 fn luminance(r: &[f32], g: &[f32], b: &[f32]) -> Vec<f32> {
     r.iter().zip(g).zip(b).map(|((r, g), b)| (r + 2.0 * g + b) * 0.25).collect()
 }

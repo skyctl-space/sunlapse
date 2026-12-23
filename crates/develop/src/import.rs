@@ -1,13 +1,13 @@
 //! The settings files of ImPPG (XML) and PixInsight (process icons, XPSM).
 
-use crate::{Adaptive, Colour, Contrast, Joined, Kind, Levels, Mask, Read, Sharpening, Tone};
+use crate::{Adaptive, Color, Contrast, Joined, Kind, Levels, Mask, Read, Sharpening, Tone};
 use anyhow::{bail, Context, Result};
 use roxmltree::{Document, Node};
 
 pub fn kind(text: &str) -> Option<Kind> {
     match Document::parse(text).ok()?.root_element().tag_name().name() {
         "imppg" => Some(Kind::Sharpening),
-        "xpsm" => Some(Kind::Colour),
+        "xpsm" => Some(Kind::Color),
         _ => None,
     }
 }
@@ -80,7 +80,7 @@ pub fn icons(text: &str) -> Result<Vec<String>> {
     Ok(v.into_iter().map(|i| i.2).collect())
 }
 
-pub fn pixinsight(text: &str, icon: Option<&str>) -> Result<Read<Colour>> {
+pub fn pixinsight(text: &str, icon: Option<&str>) -> Result<Read<Color>> {
     let d = Document::parse(text)?;
     let all = icons(text)?;
     let name = match icon {
@@ -92,7 +92,7 @@ pub fn pixinsight(text: &str, icon: Option<&str>) -> Result<Read<Colour>> {
         children(d.root_element(), "instance").find(|n| instance.is_some() && n.attribute("id") == instance).context("the icon has no process")?;
     let steps: Vec<Node> = if class(&top) == "ProcessContainer" { children(top, "instance").collect() } else { vec![top] };
     let same = Tone::through(&[(0.0, 0.0), (1.0, 1.0)], Joined::Akima);
-    let mut c = Colour { contrast: vec![], all: same.clone(), red: same.clone(), green: same.clone(), blue: same };
+    let mut c = Color { contrast: vec![], all: same.clone(), red: same.clone(), green: same.clone(), blue: same };
     let (mut left_out, mut curves) = (vec![], false);
     for n in steps.iter().filter(|n| n.attribute("enabled") != Some("false")) {
         let value = |id: &str| -> Result<f32> {
@@ -181,7 +181,7 @@ mod tests {
         <icon id="other" instance="b_i"/><icon id="orange" instance="a_i"/></xpsm>"#;
 
     #[test]
-    fn a_process_icon_becomes_colour_settings_and_says_what_is_missing() {
+    fn a_process_icon_becomes_color_settings_and_says_what_is_missing() {
         assert_eq!(icons(ICONS).unwrap(), ["orange", "other"]);
         let r = pixinsight(ICONS, None).unwrap();
         assert_eq!(r.settings.contrast, [Contrast { radius: 38.0, limit: 1.5, amount: 0.18 }]);
@@ -189,6 +189,6 @@ mod tests {
         assert_eq!(r.left_out, ["the L curve", "SCNR"]);
         assert_eq!(pixinsight(ICONS, Some("other")).unwrap().left_out, ["PixelMath"]);
         assert!(pixinsight(ICONS, Some("nothing")).unwrap_err().to_string().contains("orange, other"));
-        assert_eq!((kind(ICONS), kind("<imppg/>"), kind("<a/>")), (Some(Kind::Colour), Some(Kind::Sharpening), None));
+        assert_eq!((kind(ICONS), kind("<imppg/>"), kind("<a/>")), (Some(Kind::Color), Some(Kind::Sharpening), None));
     }
 }

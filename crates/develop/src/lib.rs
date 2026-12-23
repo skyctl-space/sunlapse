@@ -1,4 +1,4 @@
-//! The adjustments that turn an aligned stack into a frame of the video: sharpening (deconvolution, unsharp masks, tone curve) and colour
+//! The adjustments that turn an aligned stack into a frame of the video: sharpening (deconvolution, unsharp masks, tone curve) and color
 //! (local contrast, curves). They are saved as JSON, and read from the settings files of ImPPG and PixInsight as well.
 
 mod bench;
@@ -133,20 +133,20 @@ pub struct Contrast {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Colour {
+pub struct Color {
     pub contrast: Vec<Contrast>,
-    /// For the three colours alike, after their own.
+    /// For the three colors alike, after their own.
     pub all: Tone,
     pub red: Tone,
     pub green: Tone,
     pub blue: Tone,
 }
 
-impl Default for Colour {
+impl Default for Color {
     /// Grey to H-alpha orange, with a little local contrast.
-    fn default() -> Colour {
+    fn default() -> Color {
         let curve = |p: &[(f32, f32)]| Tone::through(p, Joined::Akima);
-        Colour {
+        Color {
             contrast: vec![Contrast { radius: 40.0, limit: 1.5, amount: 0.2 }, Contrast { radius: 75.0, limit: 1.5, amount: 0.2 }],
             all: Tone::default(),
             red: curve(&[(0.0, 0.0), (0.27, 0.49), (1.0, 1.0)]),
@@ -161,7 +161,9 @@ impl Default for Colour {
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Saved {
     Sharpening(Sharpening),
-    Colour(Colour),
+    // as it was spelled before the first release that had it
+    #[serde(alias = "colour")]
+    Color(Color),
 }
 
 /// Settings from a file, and what of it could not be taken over.
@@ -203,7 +205,7 @@ impl Sharpening {
         } else {
             match serde_json::from_str(text)? {
                 Saved::Sharpening(settings) => Read { settings, left_out: vec![] },
-                Saved::Colour(_) => anyhow::bail!("these are settings for the colour"),
+                Saved::Color(_) => anyhow::bail!("these are settings for the color"),
             }
         };
         r.settings.check()?;
@@ -246,9 +248,9 @@ impl Sharpening {
     }
 }
 
-impl Colour {
+impl Color {
     /// The orange that version 0.1 gave to pictures without a process of PixInsight: medians measured on a finished H-alpha session.
-    pub fn of_version_0_1() -> Colour {
+    pub fn of_version_0_1() -> Color {
         const RAMP: [(f32, [f32; 3]); 13] = [
             (0.0, [0.0, 0.0, 0.0]),
             (0.025, [10.0, 7.0, 3.0]),
@@ -265,7 +267,7 @@ impl Colour {
             (1.0, [246.0, 236.0, 220.0]),
         ];
         let [red, green, blue] = [0, 1, 2].map(|c| Tone::through(&RAMP.map(|(x, rgb)| (x, rgb[c] / 255.0)), Joined::Straight));
-        Colour { contrast: vec![], all: Tone::default(), red, green, blue }
+        Color { contrast: vec![], all: Tone::default(), red, green, blue }
     }
 
     pub fn check(&self) -> Result<()> {
@@ -281,17 +283,17 @@ impl Colour {
     }
 
     /// From a file of ours, or the process icon of PixInsight with this name.
-    pub fn read(p: &Path, icon: Option<&str>) -> Result<Read<Colour>> {
+    pub fn read(p: &Path, icon: Option<&str>) -> Result<Read<Color>> {
         let text = std::fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?;
-        Colour::parse(&text, icon).with_context(|| format!("in {}", p.display()))
+        Color::parse(&text, icon).with_context(|| format!("in {}", p.display()))
     }
 
-    pub fn parse(text: &str, icon: Option<&str>) -> Result<Read<Colour>> {
+    pub fn parse(text: &str, icon: Option<&str>) -> Result<Read<Color>> {
         let r = if text.trim_start().starts_with('<') {
             import::pixinsight(text, icon)?
         } else {
             match serde_json::from_str(text)? {
-                Saved::Colour(settings) => Read { settings, left_out: vec![] },
+                Saved::Color(settings) => Read { settings, left_out: vec![] },
                 Saved::Sharpening(_) => anyhow::bail!("these are settings for the sharpening"),
             }
         };
@@ -300,7 +302,7 @@ impl Colour {
     }
 
     pub fn to_text(&self) -> String {
-        serde_json::to_string_pretty(&Saved::Colour(self.clone())).unwrap_or_default() + "\n"
+        serde_json::to_string_pretty(&Saved::Color(self.clone())).unwrap_or_default() + "\n"
     }
 
     pub fn local(&self, d: &[f32], w: usize) -> Vec<f32> {
@@ -310,13 +312,13 @@ impl Colour {
     }
 
     /// Red, green and blue bytes of what `local` made.
-    pub fn colour(&self, d: &[f32]) -> Vec<u8> {
+    pub fn color(&self, d: &[f32]) -> Vec<u8> {
         let c = [&self.red, &self.green, &self.blue].map(Tone::curve);
-        tone_curves::colour(d, [&c[0], &c[1], &c[2]], &self.all.curve())
+        tone_curves::color(d, [&c[0], &c[1], &c[2]], &self.all.curve())
     }
 
     pub fn apply(&self, d: &[f32], w: usize) -> Vec<u8> {
-        self.colour(&self.local(d, w))
+        self.color(&self.local(d, w))
     }
 }
 
@@ -324,7 +326,7 @@ impl Colour {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Sharpening,
-    Colour,
+    Color,
 }
 
 /// What kind of settings a text is, of ours or of another program.
@@ -334,7 +336,7 @@ pub fn kind(text: &str) -> Option<Kind> {
     }
     match serde_json::from_str(text).ok()? {
         Saved::Sharpening(_) => Some(Kind::Sharpening),
-        Saved::Colour(_) => Some(Kind::Colour),
+        Saved::Color(_) => Some(Kind::Color),
     }
 }
 
@@ -348,10 +350,11 @@ mod tests {
         s.masks.push(Mask { sigma: 0.8, amount: 2.0, adaptive: Some(Adaptive { dark: 0.5, threshold: 0.1, width: 0.05 }) });
         s.tone.gamma = Some(2.2);
         assert_eq!(Sharpening::parse(&s.to_text()).unwrap().settings, s);
-        let c = Colour::default();
-        assert_eq!(Colour::parse(&c.to_text(), None).unwrap().settings, c);
-        assert_eq!((kind(&s.to_text()), kind(&c.to_text()), kind("{}"), kind("x")), (Some(Kind::Sharpening), Some(Kind::Colour), None, None));
-        assert!(Sharpening::parse(&c.to_text()).is_err() && Colour::parse(&s.to_text(), None).is_err());
+        let c = Color::default();
+        assert_eq!(Color::parse(&c.to_text(), None).unwrap().settings, c);
+        assert_eq!(Color::parse(&c.to_text().replace("color", "colour"), None).unwrap().settings, c);
+        assert_eq!((kind(&s.to_text()), kind(&c.to_text()), kind("{}"), kind("x")), (Some(Kind::Sharpening), Some(Kind::Color), None, None));
+        assert!(Sharpening::parse(&c.to_text()).is_err() && Color::parse(&s.to_text(), None).is_err());
     }
 
     #[test]
@@ -367,6 +370,6 @@ mod tests {
             change(&mut s);
             assert!(s.check().is_err(), "{s:?}");
         }
-        assert!(Sharpening::default().check().is_ok() && Colour::default().check().is_ok());
+        assert!(Sharpening::default().check().is_ok() && Color::default().check().is_ok());
     }
 }

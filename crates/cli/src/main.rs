@@ -117,18 +117,18 @@ enum Command {
     Look {
         #[command(flatten)]
         day: Day,
-        /// Adjustments saved by SunLapse (.json), settings of ImPPG (.xml), or process icons of PixInsight (.xpsm)
+        /// Adjustments saved by SunLapse (.json), settings of ImPPG (.xml), or process icons (.xpsm)
         #[arg(short, long)]
         file: Option<PathBuf>,
-        /// The icon to use when a PixInsight file has several
+        /// The icon to use when a file has several
         #[arg(long)]
         icon: Option<String>,
         /// Use an earlier version of the sharpening
         #[arg(long)]
         sharpening: Option<u32>,
-        /// Use an earlier version of the colour
+        /// Use an earlier version of the color
         #[arg(long)]
-        colour: Option<u32>,
+        color: Option<u32>,
     },
     /// Move files of finished stages to the Trash (default: all but the pictures of the video)
     Drop {
@@ -270,15 +270,15 @@ fn real_main() -> Result<()> {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
             decide(&mut s, &frames, true, "")?;
         }
-        Command::Look { day, file, icon, sharpening, colour } => {
+        Command::Look { day, file, icon, sharpening, color } => {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
             anyhow::ensure!(file.is_some() || icon.is_none(), "--icon needs the --file it is in");
             if let Some(f) = &file {
                 s.load_look(&absolute(f)?, icon)?;
             }
             sharpening.map(|n| s.use_version(Kind::Sharpening, n)).transpose()?;
-            colour.map(|n| s.use_version(Kind::Colour, n)).transpose()?;
-            if file.is_some() || sharpening.is_some() || colour.is_some() {
+            color.map(|n| s.use_version(Kind::Color, n)).transpose()?;
+            if file.is_some() || sharpening.is_some() || color.is_some() {
                 s.save()?;
             }
             look(&s);
