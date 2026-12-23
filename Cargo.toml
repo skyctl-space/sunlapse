@@ -5,7 +5,7 @@ members = ["crates/*"]
 default-members = ["crates/align", "crates/sharpen", "crates/tone", "crates/develop", "crates/stacks", "crates/core", "crates/tools", "crates/cli", "crates/review"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.94"
 license = "MIT"

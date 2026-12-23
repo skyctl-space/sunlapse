@@ -1,6 +1,6 @@
 # 8. ImPPG is run as a separate program; our own crates stay MIT
 
-- Status: Accepted
+- Status: Accepted; ImPPG is not run any more, see [0013](0013-own-sharpening-and-colour.md)
 - Date: 2026-12-22
 
 ## Context

@@ -1,6 +1,6 @@
 # 11. Settings are loaded on request, kept as versions, and tried on one frame
 
-- Status: Accepted
+- Status: Superseded by [0014](0014-adjust-live-and-first.md), except for the keys and the runs
 - Date: 2026-12-22
 
 ## Context

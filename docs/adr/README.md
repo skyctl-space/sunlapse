@@ -8,11 +8,13 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0002](0002-automate-then-review.md) | Automate everything, then review | Accepted |
 | [0003](0003-nothing-on-the-internal-disk.md) | Nothing on the internal disk | Accepted |
 | [0004](0004-use-skyctl-crates.md) | Read and grade stacks with SkyCtl's own crates | Accepted |
-| [0005](0005-own-pixinsight-instance.md) | PixInsight runs in an instance of our own | Accepted |
+| [0005](0005-own-pixinsight-instance.md) | PixInsight runs in an instance of our own | Superseded by 0013 |
 | [0006](0006-even-brightness.md) | One brightness for the whole session, never above 1 | Accepted |
 | [0007](0007-own-limb-alignment.md) | Align on the limb with one radius for the whole session | Accepted |
-| [0008](0008-imppg-as-a-separate-program.md) | ImPPG is run as a separate program; our own crates stay MIT | Accepted |
+| [0008](0008-imppg-as-a-separate-program.md) | ImPPG is run as a separate program; our own crates stay MIT | Partly superseded by 0013 |
 | [0009](0009-find-the-meridian-flip.md) | Find the meridian flip in the pictures | Accepted |
 | [0010](0010-review-window.md) | The review is a crate of its own, with a Tauri window around it | Accepted |
-| [0011](0011-looks-have-versions.md) | Settings are loaded on request, kept as versions, and tried on one frame | Accepted |
+| [0011](0011-looks-have-versions.md) | Settings are loaded on request, kept as versions, and tried on one frame | Partly superseded by 0014 |
 | [0012](0012-releases.md) | Installers for Mac and Windows, unsigned, with ffmpeg inside | Accepted |
+| [0013](0013-own-sharpening-and-colour.md) | Sharpen and colour with crates of our own | Accepted |
+| [0014](0014-adjust-live-and-first.md) | Adjustments are seen live, and come first on a new day | Accepted |

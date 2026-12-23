@@ -1,6 +1,6 @@
 # 2. Automate everything, then review
 
-- Status: Accepted
+- Status: Accepted; in the window a new day waits for its adjustments first, see [0014](0014-adjust-live-and-first.md)
 - Date: 2026-12-22
 
 ## Context
