@@ -3,7 +3,6 @@
 use crate::process;
 use anyhow::{ensure, Result};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
 /// One line of ffmpeg's list of pictures; a quote in a name is closed, escaped and opened again.
@@ -30,7 +29,7 @@ pub fn render(
     std::fs::write(&l, list(files, fps))?;
     let part = |p: &Path| p.with_file_name(format!(".{}", p.file_name().unwrap_or_default().to_string_lossy()));
     let colours = "out_color_matrix=bt709:out_range=tv";
-    let mut c = Command::new(ffmpeg);
+    let mut c = process::command(ffmpeg);
     c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-f", "concat", "-safe", "0", "-i"]).arg(&l);
     let tags = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-an"];
     let rate = format!("fps={fps}");

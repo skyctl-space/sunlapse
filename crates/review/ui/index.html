@@ -17,6 +17,7 @@
   <symbol id="i-wait" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 .01 0zM5.5 3.2v2.5l1.8 1"/></symbol>
   <symbol id="i-old" viewBox="0 0 11 11"><path d="M5.5 1v5.2M5.5 8.6v1.2"/></symbol>
   <symbol id="i-reload" viewBox="0 0 13 13"><path d="M11.4 5.2A5.1 5.1 0 1 0 11.6 7.6M11.7 1.6v3.7H8"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><path d="M8 5.6a2.4 2.4 0 1 0 .01 0zM6.9 1.6h2.2l.4 1.9 1.4.8 1.8-.6 1.1 1.9-1.4 1.3v1.6l1.4 1.3-1.1 1.9-1.8-.6-1.4.8-.4 1.9H6.9l-.4-1.9-1.4-.8-1.8.6-1.1-1.9 1.4-1.3V6.9L2.2 5.6l1.1-1.9 1.8.6 1.4-.8z"/></symbol>
 </svg>
 
 <header>
@@ -29,6 +30,7 @@
   <button id="video" class="menu" aria-expanded="false" aria-controls="video-menu"><span>Video</span><svg class="i"><use href="#i-down"/></svg></button>
   <button id="run" class="pri">Update video</button>
   <button id="stop" hidden>Stop</button>
+  <button id="gear" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
 </header>
 
 <main>
@@ -62,6 +64,7 @@
       <h1>Make a timelapse of a day</h1>
       <p id="start-text">The days that SkyCtl recorded, on the drives that are connected now.</p>
       <div id="start-days"></div>
+      <button id="start-settings" hidden>Open the settings</button>
     </div>
   </section>
 
@@ -93,7 +96,7 @@
     <span id="say" class="cut"></span>
     <button id="unselect" class="flat" hidden>Clear selection</button>
     <div class="pair"><button id="prev" aria-label="Previous frame with a problem" title="Previous problem (Shift+N)"><svg class="i"><use href="#i-prev"/></svg></button><button id="problem" title="N">Next problem</button></div>
-    <button id="undo" title="Undo (Cmd+Z)" disabled>Undo</button>
+    <button id="undo" disabled>Undo</button>
     <button id="toss" title="X">Leave out</button>
   </div>
   <canvas id="time" tabindex="0" role="slider" aria-label="Frame" aria-valuemin="1"></canvas>
@@ -108,7 +111,7 @@
   <p></p>
   <button class="row" data-do="small"><span>Play, 1920 × 1080</span><span class="soft num"></span></button>
   <button class="row" data-do="full"><span>Play in full size</span><span class="soft num"></span></button>
-  <button class="row" data-do="show">Show in Finder</button>
+  <button class="row" data-do="show"></button>
 </div>
 <dl id="keys-menu" class="pop" hidden>
   <dt>Space</dt><dd>play or pause</dd>
@@ -123,8 +126,16 @@
   <dt>T</dt><dd>try the new settings on this frame</dd>
   <dt>R</dt><dd>reload the settings that changed</dd>
   <dt>I, P</dt><dd>open the frame in ImPPG, PixInsight</dd>
-  <dt>Cmd+Z</dt><dd>undo</dd>
+  <dt id="key-undo"></dt><dd>undo</dd>
+  <dt id="key-settings"></dt><dd>settings</dd>
 </dl>
+<dialog id="settings" aria-labelledby="set-title">
+  <h1 id="set-title">Settings</h1>
+  <p id="set-text" class="soft"></p>
+  <div id="set-rows"></div>
+  <p id="set-error" class="coral" role="alert" hidden></p>
+  <div id="set-end"><span class="soft cut"></span><button class="pri">Done</button></div>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>

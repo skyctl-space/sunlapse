@@ -6,3 +6,5 @@ dist
 *.fits
 *.fit
 /crates/app/gen
+# the ffmpeg for the installers, from scripts/fetch-ffmpeg.sh
+/crates/app/bin

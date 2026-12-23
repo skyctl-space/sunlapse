@@ -1,10 +1,10 @@
 //! PixInsight, unattended: an instance of our own is started with the look's process icons, a script applies them to every frame, and the
 //! instance is ended again. A PixInsight the user has open is not touched (ADR 0005).
 
-use crate::process::go_on;
+use crate::process::{command, go_on};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
@@ -26,12 +26,8 @@ struct Instance<'a> {
 
 impl Drop for Instance<'_> {
     fn drop(&mut self) {
-        let _ = Command::new(self.program)
-            .arg(format!("--terminate={}", self.slot))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ =
+            command(self.program).arg(format!("--terminate={}", self.slot)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
         for _ in 0..50 {
             if !matches!(self.child.try_wait(), Ok(None)) {
                 return;
@@ -43,9 +39,19 @@ impl Drop for Instance<'_> {
     }
 }
 
+/// A path as PixInsight's scripts write it, also on Windows.
+fn slashes(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) {
+        s.replace('\\', "/")
+    } else {
+        s.to_string()
+    }
+}
+
 impl PixInsight {
     fn output(&self, args: &[String]) -> Result<String> {
-        let o = Command::new(&self.0).args(args).stdin(Stdio::null()).output().with_context(|| format!("cannot start {}", self.0.display()))?;
+        let o = command(&self.0).args(args).stdin(Stdio::null()).output().with_context(|| format!("cannot start {}", self.0.display()))?;
         Ok(String::from_utf8_lossy(&o.stdout).to_string())
     }
 
@@ -64,7 +70,7 @@ impl PixInsight {
     fn start(&self, look: &Path, stop: &AtomicBool) -> Result<Instance<'_>> {
         let used = self.slots()?;
         let slot = SLOTS.into_iter().find(|s| used.iter().all(|u| u.0 != *s)).context("every PixInsight slot is in use")?;
-        let child = Command::new(&self.0)
+        let child = command(&self.0)
             .args([format!("-n={slot}"), "--automation-mode".into(), "--no-focus-stealing".into()])
             .arg(look)
             .stdin(Stdio::null())
@@ -100,7 +106,8 @@ impl PixInsight {
         go_on(stop)?;
         let (script, log) = (work.join(".finish.js"), work.join(".finish.log"));
         let _ = std::fs::remove_file(&log);
-        let job = serde_json::json!({ "icon": icon, "frames": jobs, "log": log });
+        let jobs: Vec<_> = jobs.iter().map(|(from, to)| (slashes(from), slashes(to))).collect();
+        let job = serde_json::json!({ "icon": icon, "frames": jobs, "log": slashes(&log) });
         std::fs::write(&script, format!("let job = {job};\n{SCRIPT}"))?;
         let r = self.watch(look, &script, &log, stop, done);
         let _ = std::fs::remove_file(&script);
@@ -112,7 +119,7 @@ impl PixInsight {
         let mut inst = self.start(look, stop)?;
         // an instance that is listed may not take scripts yet, or not have loaded the icons, so the script is sent again until it answers
         let mut sent = Instant::now();
-        let send = |slot: u32| self.output(&[format!("-x={slot}:{}", script.display())]).map(|_| ());
+        let send = |slot: u32| self.output(&[format!("-x={slot}:{}", slashes(script))]).map(|_| ());
         std::thread::sleep(Duration::from_secs(3));
         send(inst.slot)?;
         let (mut icon, mut seen, mut heard) = (String::new(), 0, Instant::now());

@@ -14,6 +14,33 @@ fn device(p: &Path) -> Result<u64> {
     Ok(std::fs::metadata(p)?.dev())
 }
 
+/// The drives that are connected now, besides folders that may be empty.
+pub fn drives() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        return (b'A'..=b'Z').map(|l| PathBuf::from(format!("{}:\\", l as char))).filter(|d| d.is_dir()).collect();
+    }
+    let inside =
+        |p: &Path| -> Vec<PathBuf> { std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect() };
+    let mut all: Vec<PathBuf> = if cfg!(target_os = "macos") {
+        inside(Path::new("/Volumes"))
+    } else {
+        // the desktops mount a drive below the user's name
+        let of_users = ["/media", "/run/media"].iter().flat_map(|p| inside(Path::new(p))).flat_map(|user| inside(&user));
+        of_users.chain(inside(Path::new("/media"))).chain(inside(Path::new("/mnt"))).collect()
+    };
+    all.sort();
+    all
+}
+
+/// Whether `p` is (or would be) on the same disk as the home folder or the system.
+#[cfg(windows)]
+pub fn on_internal_disk(p: &Path) -> Result<bool> {
+    let letter = |p: &Path| p.components().next().map(|c| c.as_os_str().to_string_lossy().to_uppercase());
+    let own = |name: &str| std::env::var_os(name).and_then(|v| letter(Path::new(&v)));
+    let d = letter(&existing(p)?);
+    Ok(d == own("SystemDrive") || d == own("USERPROFILE"))
+}
+
 /// Whether `p` is (or would be) on the same disk as the home folder or the system.
 #[cfg(unix)]
 pub fn on_internal_disk(p: &Path) -> Result<bool> {
@@ -22,8 +49,15 @@ pub fn on_internal_disk(p: &Path) -> Result<bool> {
     Ok(d == device(Path::new("/"))? || home.is_some_and(|h| device(&h).is_ok_and(|x| x == d)))
 }
 
-/// Fails when a `/Volumes/<name>` path's drive is not mounted: creating the folder would silently put it on the internal disk.
+/// Fails when the drive of a path is not connected. On a Mac, creating the folder would silently put it on the internal disk.
 pub fn check_mounted(p: &Path) -> Result<()> {
+    if cfg!(windows) {
+        let root = p.ancestors().last().filter(|r| !r.as_os_str().is_empty());
+        if let Some(r) = root.filter(|r| !r.exists()) {
+            bail!("the drive {} is not connected", r.display());
+        }
+        return Ok(());
+    }
     let mut parts = p.components().skip(1);
     if parts.next().is_some_and(|c| c.as_os_str() == "Volumes") {
         if let Some(name) = parts.next() {
@@ -37,9 +71,8 @@ pub fn check_mounted(p: &Path) -> Result<()> {
 
 pub fn check_target(p: &Path, allow_internal: bool) -> Result<()> {
     check_mounted(p)?;
-    #[cfg(unix)]
     if !allow_internal && on_internal_disk(p)? {
-        bail!("{} is on the internal disk; choose a folder on an external one, or set allow_internal_disk = true in the settings", p.display());
+        bail!("{} is on the internal disk; choose a folder on an external one in the settings, or allow this one there", p.display());
     }
     Ok(())
 }
@@ -54,6 +87,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn a_missing_drive_is_named() {
         let e = check_target(Path::new("/Volumes/No Such Drive/Solar/260101"), false).unwrap_err().to_string();
         assert!(e.contains("No Such Drive"), "{e}");
@@ -61,7 +95,8 @@ mod tests {
 
     #[test]
     fn the_system_disk_is_refused_unless_allowed() {
-        assert!(check_target(Path::new("/"), false).is_err());
-        assert!(check_target(Path::new("/"), true).is_ok());
+        let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap());
+        assert!(check_target(&home.join("not/there/yet"), false).is_err());
+        assert!(check_target(&home, true).is_ok());
     }
 }

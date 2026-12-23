@@ -19,4 +19,4 @@ A session takes about 10 GB and a Rust build several more. The internal disk of 
 
 ## Consequences
 
-Somebody with a large internal disk has to set one option.
+Somebody with a large internal disk has to set one option. The settings window offers it when such a folder is chosen.

@@ -3,7 +3,6 @@
 use crate::process;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
 /// Used when there is no earlier look to start from.
@@ -36,18 +35,24 @@ pub fn frame_without_limb(error: &str) -> Option<PathBuf> {
 impl Imppg {
     /// Fails for a version that cannot run without a window (it would open one and wait for ever).
     pub fn new(program: Option<PathBuf>) -> Result<Imppg> {
-        let p = program.context("ImPPG was not found; name its program in the settings (imppg = \"/.../ImPPG.app/Contents/MacOS/ImPPG\")")?;
+        let p = program.context("ImPPG was not found; name it in the settings")?;
         let bytes = std::fs::read(&p).with_context(|| format!("cannot read {}", p.display()))?;
         if !bytes.windows(12).any(|w| w == b"--run-script") {
-            bail!("{} cannot run without its window: a version with --run-script is needed", p.display());
+            bail!("{} cannot run without its window: a version with --run-script is needed (see the installation guide)", p.display());
         }
         Ok(Imppg(p))
+    }
+
+    /// Whether it opens a picture handed to it. Released versions only start, also when a file is dropped on their icon.
+    pub fn takes_files(program: &Path) -> bool {
+        let name = b"c_MyApp12MacOpenFiles";
+        cfg!(target_os = "macos") && std::fs::read(program).is_ok_and(|b| b.windows(name.len()).any(|w| w == name))
     }
 
     fn script(&self, dir: &Path, name: &str, text: &str, stop: &AtomicBool, line: impl FnMut(&str)) -> Result<()> {
         let f = dir.join(format!(".{name}.lua"));
         std::fs::write(&f, text)?;
-        let r = process::run(Command::new(&self.0).arg("--run-script").arg(&f), stop, line);
+        let r = process::run(process::command(&self.0).arg("--run-script").arg(&f), stop, line);
         let _ = std::fs::remove_file(f);
         r
     }
@@ -127,6 +132,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_version_with_no_headless_mode_is_refused() {
         assert!(Imppg::new(Some("/bin/ls".into())).unwrap_err().to_string().contains("--run-script"));
         assert!(Imppg::new(None).is_err());

@@ -1,10 +1,12 @@
 //! The settings file: where the data and the programs are.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use sunlapse_core::scan::{self, Rules};
 use sunlapse_core::session::Video;
+use sunlapse_core::space;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -21,90 +23,187 @@ pub struct Config {
     pub video: Video,
 }
 
+/// What SkyCtl calls its data folder on a drive; the second is its earlier name.
+const DATA: [&str; 2] = ["skyctl", "rustflare"];
+
+#[cfg(target_os = "macos")]
+mod usual {
+    pub const IMPPG: &[&str] = &["/Applications/ImPPG.app"];
+    pub const PIXINSIGHT: &[&str] = &["/Applications/PixInsight/PixInsight.app"];
+    // a program opened from the Finder does not get the PATH of the shell
+    pub const FFMPEG: &[&str] = &["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
+}
+#[cfg(windows)]
+mod usual {
+    pub const IMPPG: &[&str] = &[r"C:\Program Files\ImPPG\imppg.exe"];
+    pub const PIXINSIGHT: &[&str] = &[r"C:\Program Files\PixInsight\bin\PixInsight.exe"];
+    pub const FFMPEG: &[&str] = &[];
+}
+#[cfg(not(any(target_os = "macos", windows)))]
+mod usual {
+    pub const IMPPG: &[&str] = &[];
+    pub const PIXINSIGHT: &[&str] = &["/opt/PixInsight/bin/PixInsight"];
+    pub const FFMPEG: &[&str] = &[];
+}
+
 impl Config {
     pub fn path() -> PathBuf {
-        if let Some(p) = std::env::var_os("SUNLAPSE_CONFIG") {
-            return p.into();
+        let var = |n: &str| std::env::var_os(n).map(PathBuf::from);
+        if let Some(p) = var("SUNLAPSE_CONFIG") {
+            return p;
         }
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("sunlapse/config.toml")
+        let folder = if cfg!(windows) { var("APPDATA") } else { var("XDG_CONFIG_HOME") };
+        folder.unwrap_or_else(|| var("HOME").unwrap_or_default().join(".config")).join("sunlapse").join("config.toml")
     }
 
     pub fn load() -> Result<Config> {
-        let p = Config::path();
-        match std::fs::read_to_string(&p) {
+        Config::load_from(&Config::path())
+    }
+
+    fn load_from(p: &Path) -> Result<Config> {
+        match std::fs::read_to_string(p) {
             Ok(t) => toml::from_str(&t).with_context(|| format!("in {}", p.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(e).with_context(|| format!("cannot read {}", p.display())),
         }
     }
 
-    /// The recorder's data folder: the one of the settings, or the drive that has stacks of that day.
-    pub fn source_for(&self, date: &str) -> Result<PathBuf> {
-        if let Some(s) = &self.source {
-            return Ok(s.clone());
-        }
-        let drives = std::fs::read_dir("/Volumes").into_iter().flatten().flatten().map(|e| e.path());
-        for d in drives {
-            for name in ["skyctl", "rustflare"] {
-                let s = d.join(name);
-                if s.join("stacks").join(date).is_dir() {
-                    return Ok(s);
-                }
+    /// Changes one setting of a settings file, or removes it. The rest of the file, with its comments, stays as it is.
+    pub fn change(file: &Path, key: &str, value: Option<toml_edit::Value>) -> Result<Config> {
+        Config::load_from(file)?;
+        let mut t: toml_edit::DocumentMut = std::fs::read_to_string(file).unwrap_or_default().parse()?;
+        match value {
+            Some(v) => t[key] = toml_edit::value(v),
+            None => {
+                t.remove(key);
             }
         }
-        bail!("no connected drive has stacks of {date}; name SkyCtl's data folder with --source or in {}", Config::path().display())
+        let text = t.to_string();
+        let new: Config = toml::from_str(&text)?;
+        if let Some(d) = file.parent() {
+            std::fs::create_dir_all(d).with_context(|| format!("cannot make the folder {}", d.display()))?;
+        }
+        let part = file.with_extension("part");
+        std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, file)).with_context(|| format!("cannot write {}", file.display()))?;
+        Ok(new)
     }
 
-    /// The days with solar stacks on the connected drives, and how many each has.
-    pub fn recorded_days(&self) -> Vec<(String, usize)> {
-        let sources: Vec<PathBuf> = match &self.source {
+    /// The data folders to look for stacks in: the one of the settings, or those of the connected drives.
+    pub fn sources(&self) -> Vec<PathBuf> {
+        match &self.source {
             Some(s) => vec![s.clone()],
             None => {
-                let drives = std::fs::read_dir("/Volumes").into_iter().flatten().flatten().map(|e| e.path());
-                drives.flat_map(|d| ["skyctl", "rustflare"].map(|n| d.join(n))).filter(|s| s.join("stacks").is_dir()).collect()
-            }
-        };
-        let mut days = vec![];
-        for s in sources {
-            for e in std::fs::read_dir(s.join("stacks")).into_iter().flatten().flatten() {
-                let d = e.file_name().to_string_lossy().to_string();
-                let shape = d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
-                if let Some(t) = shape.then(|| scan::find_target(&s, &d, None).ok()).flatten() {
-                    days.push((d, scan::stacks_in(&t).len()));
-                }
+                let all = space::drives().into_iter().flat_map(|d| DATA.map(|n| d.join(n)));
+                all.filter(|s| s.join("stacks").is_dir()).collect()
             }
         }
-        days
+    }
+
+    /// The data folder that a chosen folder stands for: itself, the one it is the `stacks` folder of, or the one on that drive.
+    pub fn data_folder(chosen: &Path) -> Result<PathBuf> {
+        let above = chosen.parent().filter(|_| chosen.file_name().is_some_and(|n| n == "stacks"));
+        let all = std::iter::once(chosen.to_path_buf()).chain(above.map(Path::to_path_buf)).chain(DATA.map(|n| chosen.join(n)));
+        all.into_iter()
+            .find(|p| p.join("stacks").is_dir())
+            .with_context(|| format!("{} has no folder \"stacks\" in it; choose the data folder that SkyCtl records to", chosen.display()))
+    }
+
+    /// The recorder's data folder for a day: the one of the settings, or the one on the connected drives with the most stacks of it.
+    pub fn source_for(&self, date: &str) -> Result<PathBuf> {
+        if let Some(s) = &self.source {
+            space::check_mounted(s)?;
+            return Ok(s.clone());
+        }
+        richest(self.sources(), date).with_context(|| {
+            format!(
+                "no connected drive has stacks of {date}; connect it, or name SkyCtl's data folder in the settings ({})",
+                Config::path().display()
+            )
+        })
+    }
+
+    /// The days with solar stacks, and how many each has. For a day on two drives it is the larger number: that drive is the one used.
+    pub fn recorded_days(&self) -> Vec<(String, usize)> {
+        let mut days = BTreeMap::new();
+        for s in self.sources() {
+            for (d, n) in days_of(&s) {
+                let most: &mut usize = days.entry(d).or_default();
+                *most = n.max(*most);
+            }
+        }
+        days.into_iter().collect()
     }
 
     pub fn imppg_program(&self) -> Option<PathBuf> {
-        program(&self.imppg, &["/Applications/ImPPG.app/Contents/MacOS/ImPPG"], "imppg")
+        program(&self.imppg, usual::IMPPG, "imppg")
     }
 
     pub fn pixinsight_program(&self) -> Option<PathBuf> {
-        program(&self.pixinsight, &["/Applications/PixInsight/PixInsight.app/Contents/MacOS/PixInsight"], "PixInsight")
+        program(&self.pixinsight, usual::PIXINSIGHT, "PixInsight")
+    }
+
+    /// The one of the settings, the one that came with the app, or an installed one.
+    pub fn ffmpeg_program(&self) -> Option<PathBuf> {
+        let own = Config::own_ffmpeg().filter(|_| self.ffmpeg.is_none());
+        own.or_else(|| program(&self.ffmpeg, usual::FFMPEG, "ffmpeg"))
+    }
+
+    /// The ffmpeg that was installed together with this program.
+    pub fn own_ffmpeg() -> Option<PathBuf> {
+        let beside = std::env::current_exe().ok()?.with_file_name(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX));
+        beside.is_file().then_some(beside)
     }
 
     pub fn session_dir(&self, date: &str) -> Result<PathBuf> {
-        let root = self
-            .sessions
-            .as_ref()
-            .with_context(|| format!("where should sessions go? Set  sessions = \"/Volumes/...\"  in {}", Config::path().display()))?;
+        let root = self.sessions.as_ref().with_context(|| {
+            format!(
+                "Where should the videos and their files go? Choose a folder in the settings, or write  sessions = \"...\"  in {}",
+                Config::path().display()
+            )
+        })?;
         Ok(root.join(&date.replace('-', "")[2..]))
     }
+}
+
+fn richest(sources: Vec<PathBuf>, date: &str) -> Option<PathBuf> {
+    let there = sources.into_iter().filter(|s| s.join("stacks").join(date).is_dir());
+    let count = |s: &PathBuf| scan::find_target(s, date, None).map_or(0, |t| scan::stacks_in(&t).len());
+    // of equal ones the first
+    there.map(|s| (count(&s), s)).reduce(|a, b| if b.0 > a.0 { b } else { a }).map(|x| x.1)
+}
+
+/// The days with solar stacks in a data folder, and how many each has.
+pub fn days_of(source: &Path) -> Vec<(String, usize)> {
+    let is_day = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+    let days = std::fs::read_dir(source.join("stacks")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string());
+    days.filter(|d| is_day(d)).filter_map(|d| scan::find_target(source, &d, None).ok().map(|t| (d, scan::stacks_in(&t).len()))).collect()
+}
+
+/// The free bytes of the disk that a folder is on.
+pub fn free(folder: &Path) -> Option<u64> {
+    fs4::available_space(folder).ok()
+}
+
+/// The file to start for a program: on a Mac, a program is a folder with it inside.
+pub fn executable(p: &Path) -> Option<PathBuf> {
+    if p.is_file() {
+        return Some(p.to_path_buf());
+    }
+    let inside = p.join("Contents/MacOS");
+    let own = p.file_stem().map(|n| inside.join(n)).filter(|f| f.is_file());
+    own.or_else(|| std::fs::read_dir(&inside).ok()?.flatten().map(|e| e.path()).find(|f| f.is_file()))
 }
 
 /// A program: the one named in the settings, else the first that exists in the usual places, else on the PATH.
 pub fn program(set: &Option<PathBuf>, usual: &[&str], on_path: &str) -> Option<PathBuf> {
     if let Some(p) = set {
-        return p.is_file().then(|| p.clone());
+        return executable(p);
     }
+    let name = format!("{on_path}{}", std::env::consts::EXE_SUFFIX);
     usual
         .iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
-        .or_else(|| std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(on_path)).find(|p| Path::is_file(p)))
+        .find_map(|p| executable(Path::new(p)))
+        .or_else(|| std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(|p| Path::is_file(p)))
 }
 
 #[cfg(test)]
@@ -116,6 +215,62 @@ mod tests {
         assert!(toml::from_str::<Config>("sesions = \"/x\"").is_err());
         let c: Config = toml::from_str("sessions = \"/x\"\n[rules]\norient = \"after\"\n").unwrap();
         assert_eq!(c.rules.orient, sunlapse_core::scan::Orient::After);
-        assert_eq!(c.session_dir("2026-12-22").unwrap(), PathBuf::from("/x/261222"));
+        assert_eq!(c.session_dir("2026-12-22").unwrap(), PathBuf::from("/x").join("261222"));
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sunlapse-config-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_setting_is_changed_and_the_rest_of_the_file_stays() {
+        let d = folder("change");
+        let f = d.join("new/config.toml");
+        assert_eq!(Config::change(&f, "sessions", Some("/a".into())).unwrap().sessions, Some("/a".into()));
+        std::fs::write(&f, "# mine\nsessions = \"/x\" # here\n\n[video]\nfps = 30.0\n").unwrap();
+        let c = Config::change(&f, "imppg", Some("/y".into())).unwrap();
+        assert_eq!((c.imppg, c.video.fps), (Some("/y".into()), 30.0));
+        let c = Config::change(&f, "sessions", None).unwrap();
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(c.sessions.is_none() && text.contains("imppg = \"/y\"") && text.contains("fps = 30.0"), "{text}");
+        std::fs::write(&f, "sesions = \"/x\"\n").unwrap();
+        assert!(Config::change(&f, "imppg", None).is_err(), "a file with a mistake is not written over");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_day_on_two_drives_is_taken_from_the_one_with_more_stacks() {
+        let d = folder("drives");
+        let day = "2026-12-22";
+        for (name, n) in [("a", 1), ("b", 3), ("c", 3)] {
+            let t = d.join(name).join("stacks").join(day).join("Sun");
+            std::fs::create_dir_all(&t).unwrap();
+            (0..n).for_each(|i| std::fs::write(t.join(format!("stack_burst_10000{i}_Sun_b{i}.fits")), "").unwrap());
+        }
+        let all = || ["a", "b", "c"].map(|n| d.join(n)).to_vec();
+        assert_eq!(days_of(&d.join("b")), [(day.to_string(), 3)]);
+        assert_eq!(richest(all(), day), Some(d.join("b")));
+        assert_eq!(richest(all(), "2026-12-23"), None);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_folder_is_understood() {
+        let d = folder("chosen");
+        let data = d.join("skyctl");
+        std::fs::create_dir_all(data.join("stacks")).unwrap();
+        for p in [&d, &data, &data.join("stacks")] {
+            assert_eq!(Config::data_folder(p).unwrap(), data);
+        }
+        assert!(Config::data_folder(&data.join("elsewhere")).is_err());
+        let app = d.join("Some.app/Contents/MacOS");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("Some"), "").unwrap();
+        assert_eq!(executable(&d.join("Some.app")), Some(app.join("Some")));
+        assert_eq!(executable(&d), None);
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

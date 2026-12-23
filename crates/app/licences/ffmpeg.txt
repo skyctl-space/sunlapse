@@ -1,0 +1,18 @@
+ffmpeg
+
+The SunLapse installers contain the program ffmpeg (https://ffmpeg.org), Copyright (c) 2000-2026 the FFmpeg developers. It is a separate
+program that SunLapse starts to make the video files. It was built with GPL parts, among them x264 and x265, and is under the GNU General
+Public License, version 3 (GPL-3.txt). SunLapse itself is under the MIT licence (SunLapse.txt).
+
+The builds are those of the Python package imageio-ffmpeg 0.8.2 (https://pypi.org/project/imageio-ffmpeg/0.8.2/), unchanged except for the
+file name and, on a Mac, the signature:
+
+  Mac, Apple silicon   ffmpeg 9.0
+  Mac, Intel           ffmpeg 9.0.2, built by https://evermeet.cx/ffmpeg/
+  Windows              ffmpeg 9.0.2 essentials, built by https://www.gyan.dev/ffmpeg/builds/
+
+"ffmpeg -version" tells how each was configured. The source code of ffmpeg is at https://ffmpeg.org/releases/ (ffmpeg-9.0.tar.xz and
+ffmpeg-9.0.2.tar.xz), that of x264 at https://code.videolan.org/videolan/x264, and that of x265 at
+https://bitbucket.org/multicoreware/x265_git. The builders name the versions of the other libraries on their pages.
+
+To use another ffmpeg, name it in the settings of SunLapse.

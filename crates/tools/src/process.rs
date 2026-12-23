@@ -1,6 +1,7 @@
 //! Starting another program, following what it prints, and ending it when the user stops the work.
 
 use anyhow::{bail, Context, Result};
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +19,15 @@ impl std::fmt::Display for Stopped {
 }
 
 impl std::error::Error for Stopped {}
+
+/// A program to start. On Windows it does not open a console window of its own.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000 /* CREATE_NO_WINDOW */);
+    c
+}
 
 pub fn go_on(stop: &AtomicBool) -> Result<()> {
     if stop.load(Ordering::Relaxed) {
@@ -78,7 +88,8 @@ pub fn run(cmd: &mut Command, stop: &AtomicBool, mut line: impl FnMut(&str)) -> 
     Ok(())
 }
 
-#[cfg(test)]
+// the stand-ins are shell scripts
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

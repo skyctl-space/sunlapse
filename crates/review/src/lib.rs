@@ -14,7 +14,8 @@ use std::time::Instant;
 use sunlapse_core::looks::{self, Program};
 use sunlapse_core::session::{Session, Stage, Step, Verdict};
 use sunlapse_core::space;
-use sunlapse_tools::{settings, Config, Event, Pipeline, Stopped};
+use sunlapse_tools::imppg::Imppg;
+use sunlapse_tools::{config, settings, Config, Event, Pipeline, Stopped};
 
 /// What a run is doing, for the window's progress line.
 #[derive(Clone, Default)]
@@ -67,7 +68,9 @@ struct Try {
 }
 
 pub struct Review {
-    config: Config,
+    config: Mutex<Config>,
+    /// Where the settings are kept.
+    file: PathBuf,
     work: Arc<Mutex<Work>>,
     stop: Arc<AtomicBool>,
     tried: Arc<Mutex<Try>>,
@@ -87,7 +90,10 @@ struct Change {
 
 /// A program and what to open in it.
 pub struct ToTune {
+    /// What to open; on a Mac the bundle.
     pub program: PathBuf,
+    /// Whether it opens a picture it is given. Otherwise the user opens it there.
+    pub takes_files: bool,
     pub picture: PathBuf,
     pub settings: Option<PathBuf>,
 }
@@ -130,7 +136,8 @@ fn size_of(p: &Path) -> Option<u64> {
 impl Review {
     pub fn new(config: Config) -> Review {
         Review {
-            config,
+            config: Mutex::new(config),
+            file: Config::path(),
             work: Arc::default(),
             stop: Arc::default(),
             tried: Arc::default(),
@@ -145,6 +152,8 @@ impl Review {
         let date = || a["date"].as_str().filter(|d| is_day(d)).context("which day? (YYYY-MM-DD)");
         let number = |k: &str| a[k].as_u64().map(|n| n as u32);
         match name {
+            "settings" => Ok(self.settings()),
+            "set" => self.set(a["key"].as_str().unwrap_or(""), &a["value"]),
             "sessions" => self.sessions(),
             "days" => self.days(),
             "session" => self.view(&*self.session(date()?)?),
@@ -231,8 +240,77 @@ impl Review {
         }
     }
 
+    fn config(&self) -> Config {
+        lock(&self.config).clone()
+    }
+
+    /// The settings a user has to make, what was found for each, and whether a video can be made with them.
+    fn settings(&self) -> Value {
+        let c = self.config();
+        let stacks: Vec<Value> = c
+            .sources()
+            .iter()
+            .map(|s| {
+                let days = config::days_of(s);
+                json!({ "path": s, "there": s.join("stacks").is_dir(), "days": days.len(), "last": days.iter().map(|d| &d.0).max() })
+            })
+            .collect();
+        let sessions = match &c.sessions {
+            None => "unset",
+            Some(p) if space::check_mounted(p).is_err() => "offline",
+            Some(p) if !c.allow_internal_disk && space::on_internal_disk(p).unwrap_or(false) => "internal",
+            Some(_) => "ok",
+        };
+        let imppg = c.imppg_program();
+        let sharpens = match &imppg {
+            None => "missing",
+            Some(p) if Imppg::new(Some(p.clone())).is_err() => "old",
+            Some(_) => "ok",
+        };
+        let (pixinsight, ffmpeg) = (c.pixinsight_program(), c.ffmpeg_program());
+        let there = |p: &Option<PathBuf>| if p.is_some() { "ok" } else { "missing" };
+        json!({
+            "file": self.file, "ready": sessions == "ok" && sharpens == "ok" && ffmpeg.is_some(),
+            "stacks": { "chosen": c.source, "found": stacks },
+            "sessions": { "path": c.sessions, "state": sessions, "free": c.sessions.as_ref().and_then(|p| config::free(p)) },
+            "imppg": { "chosen": c.imppg, "path": imppg, "state": sharpens },
+            "pixinsight": { "chosen": c.pixinsight, "path": pixinsight, "state": there(&pixinsight) },
+            "ffmpeg": { "chosen": c.ffmpeg, "path": ffmpeg, "state": there(&ffmpeg), "own": ffmpeg.is_some() && ffmpeg == Config::own_ffmpeg() },
+        })
+    }
+
+    /// Changes one setting (`null` goes back to what is found by itself) and writes it to the settings file.
+    fn set(&self, key: &str, value: &Value) -> Result<Value> {
+        ensure!(!lock(&self.work).running, "Wait until the video is made: it uses these settings");
+        self.end_try();
+        let path = |p: &Path| p.to_string_lossy().to_string().into();
+        let new = match (key, value) {
+            ("source" | "imppg" | "pixinsight" | "ffmpeg", Value::Null) => None,
+            ("allow_internal_disk", Value::Bool(b)) => Some((*b).into()),
+            (_, Value::String(p)) if Path::new(p).is_absolute() => {
+                let p = Path::new(p);
+                match key {
+                    "source" => Some(path(&Config::data_folder(p)?)),
+                    "sessions" => {
+                        ensure!(p.is_dir(), "there is no folder {}", p.display());
+                        Some(path(p))
+                    }
+                    "imppg" | "pixinsight" | "ffmpeg" => {
+                        config::executable(p).with_context(|| format!("{} is not a program", p.display()))?;
+                        Some(path(p))
+                    }
+                    _ => bail!("there is no setting \"{key}\""),
+                }
+            }
+            _ => bail!("\"{key}\" cannot be set to {value}"),
+        };
+        *lock(&self.config) = Config::change(&self.file, key, new)?;
+        *lock(&self.open) = None;
+        Ok(self.settings())
+    }
+
     fn dir(&self, date: &str) -> Result<PathBuf> {
-        self.config.session_dir(date)
+        self.config().session_dir(date)
     }
 
     /// Ends everything that was started, and waits a moment for it: the window is closing.
@@ -269,10 +347,10 @@ impl Review {
         let f = &s.frames[index(&s, frame)?];
         let which = Program::parse(program).with_context(|| format!("there is no program \"{program}\""))?;
         let found = match which {
-            Program::Imppg => self.config.imppg_program(),
-            Program::PixInsight => self.config.pixinsight_program(),
+            Program::Imppg => self.config().imppg_program(),
+            Program::PixInsight => self.config().pixinsight_program(),
         };
-        let p = found.with_context(|| format!("{program} was not found; name it in {}", Config::path().display()))?;
+        let p = found.with_context(|| format!("{program} was not found; choose it in the settings"))?;
         let picture = match which {
             Program::Imppg => s.path(Stage::Align, &f.name),
             Program::PixInsight => {
@@ -282,8 +360,9 @@ impl Review {
         ensure!(picture.is_file(), "this frame has no picture for it: it was left out, or the files were removed to free space");
         let settings = s.watched(which);
         // on a Mac it is the bundle that is opened
+        let takes_files = which == Program::PixInsight || Imppg::takes_files(&p);
         let bundle = p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf);
-        Ok(ToTune { program: bundle.unwrap_or(p), picture, settings })
+        Ok(ToTune { program: bundle.unwrap_or(p), takes_files, picture, settings })
     }
 
     fn session(&self, date: &str) -> Result<Arc<Session>> {
@@ -322,6 +401,10 @@ impl Review {
     }
 
     fn sessions(&self) -> Result<Value> {
+        // nothing is chosen yet: the window shows the settings
+        if self.config().sessions.is_none() {
+            return Ok(json!({ "days": [], "today": null }));
+        }
         let mut days: Vec<String> = self.made_days()?.into_iter().map(|s| s.date).collect();
         days.sort();
         days.reverse();
@@ -329,11 +412,7 @@ impl Review {
     }
 
     fn made_days(&self) -> Result<Vec<Session>> {
-        let root = self
-            .config
-            .sessions
-            .as_ref()
-            .with_context(|| format!("Where should sessions go? Set  sessions = \"/Volumes/...\"  in {}", Config::path().display()))?;
+        let Some(root) = &self.config().sessions else { return Ok(vec![]) };
         space::check_mounted(root)?;
         Ok(std::fs::read_dir(root)
             .into_iter()
@@ -352,7 +431,7 @@ impl Review {
             let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::videos(&s).0.is_file());
             days.insert(s.date.clone(), json!({ "session": true, "stacks": s.frames.len(), "video": video }));
         }
-        for (d, n) in self.config.recorded_days() {
+        for (d, n) in self.config().recorded_days() {
             days.entry(d).or_insert(json!({ "session": false, "stacks": n, "video": null }))["stacks"] = json!(n);
         }
         let days: Vec<Value> = days
@@ -408,6 +487,7 @@ impl Review {
         };
         let plan = s.plan();
         let again: f64 = [Stage::Blink, Stage::Align, Stage::Calibrate].into_iter().map(|t| s.seconds_each(t) * kept.len() as f64).sum();
+        let config = self.config();
         let videos = size_of(&small).unwrap_or(0) + size_of(&full).unwrap_or(0);
         Ok(json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
@@ -431,7 +511,7 @@ impl Review {
             "disk": { "stages": disk, "again": again, "videos": videos },
             "looks": {
                 "imppg": self.look(s, Program::Imppg, &video.looks), "pixinsight": self.look(s, Program::PixInsight, &video.looks),
-                "finished_with": s.finished_with, "imppg_there": self.config.imppg_program().is_some(), "pixinsight_there": self.config.pixinsight_program().is_some(),
+                "finished_with": s.finished_with, "imppg_there": config.imppg_program().is_some(), "pixinsight_there": config.pixinsight_program().is_some(),
             },
         }))
     }
@@ -485,7 +565,7 @@ impl Review {
             let mut t = lock(&self.tried);
             *t = Try { running: true, date: date.into(), frame: frame.into(), tries: t.tries, ..Try::default() };
         }
-        let (tried, turn, config, frame) = (self.tried.clone(), self.turn.clone(), self.config.clone(), frame.to_string());
+        let (tried, turn, config, frame) = (self.tried.clone(), self.turn.clone(), self.config(), frame.to_string());
         std::thread::spawn(move || {
             let _turn = lock(&turn);
             let events = |e: Event| {
@@ -515,7 +595,7 @@ impl Review {
             *w = Work { running: true, date: date.into(), runs: w.runs, ..Work::default() };
         }
         self.stop.store(false, Ordering::Relaxed);
-        let (work, stop, config, date) = (self.work.clone(), self.stop.clone(), self.config.clone(), date.to_string());
+        let (work, stop, config, date) = (self.work.clone(), self.stop.clone(), self.config(), date.to_string());
         std::thread::spawn(move || {
             let r = guarded(|| run(&config, &date, &dir, from, &work, &stop));
             let mut w = lock(&work);
@@ -585,7 +665,9 @@ mod tests {
         };
         let scan = Scan { frames: (0..4).map(frame).collect(), cuts: vec![], skipped: vec![] };
         Session::new(&root.join("261222"), "2026-12-22", &root, &root, Rules::default(), scan).save().unwrap();
-        (Review::new(Config { sessions: Some(root.clone()), allow_internal_disk: true, ..Config::default() }), root)
+        let mut r = Review::new(Config { sessions: Some(root.clone()), allow_internal_disk: true, ..Config::default() });
+        r.file = root.join("config.toml");
+        (r, root)
     }
 
     #[test]
@@ -599,6 +681,39 @@ mod tests {
         let old = json!([{ "frame": "stack_burst_100001_b1", "verdict": before["frames"][1]["verdict"] }]);
         let v = r.call("restore_verdicts", &json!({ "date": day, "verdicts": old })).unwrap();
         assert_eq!(v, before);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn settings_are_changed_from_the_window() {
+        let (r, root) = review("settings");
+        let set = |key: &str, value: Value| r.call("set", &json!({ "key": key, "value": value }));
+        assert_eq!(r.call("settings", &json!({})).unwrap()["sessions"]["state"], "ok");
+        std::fs::create_dir_all(root.join("drive/skyctl/stacks/2026-12-22/Sun")).unwrap();
+        std::fs::write(root.join("drive/skyctl/stacks/2026-12-22/Sun/stack_burst_1_b1.fits"), "").unwrap();
+        let v = set("source", json!(root.join("drive"))).unwrap();
+        assert_eq!(v["stacks"]["found"], json!([{ "path": root.join("drive/skyctl"), "there": true, "days": 1, "last": "2026-12-22" }]));
+        std::fs::write(root.join("old-imppg"), "no window").unwrap();
+        std::fs::write(root.join("new-imppg"), "it has --run-script").unwrap();
+        assert_eq!(set("imppg", json!(root.join("old-imppg"))).unwrap()["imppg"]["state"], "old");
+        assert_eq!(set("imppg", json!(root.join("new-imppg"))).unwrap()["imppg"]["state"], "ok");
+        for (key, value) in [
+            ("source", json!(root.join("261222"))),
+            ("sessions", json!(root.join("nowhere"))),
+            ("sessions", json!("relative")),
+            ("sessions", Value::Null),
+            ("imppg", json!(root.join("nothing"))),
+            ("rules", json!("x")),
+            ("allow_internal_disk", json!("yes")),
+        ] {
+            assert!(set(key, value.clone()).is_err(), "{key} {value}");
+        }
+        std::fs::create_dir(root.join("other")).unwrap();
+        set("sessions", json!(root.join("other"))).unwrap();
+        assert_eq!(r.call("sessions", &json!({})).unwrap()["days"], json!([]));
+        assert!(set("source", Value::Null).unwrap()["stacks"]["chosen"].is_null());
+        lock(&r.work).running = true;
+        assert!(set("source", Value::Null).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -4,7 +4,7 @@
 use crate::imppg::{self, Imppg};
 use crate::pixinsight::{self, PixInsight};
 use crate::process::go_on;
-use crate::{colour, config, render, Config, Stopped};
+use crate::{colour, render, Config, Stopped};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
@@ -458,8 +458,7 @@ impl Pipeline<'_> {
     }
 
     fn render(&self, s: &mut Session) -> Result<()> {
-        let ffmpeg =
-            config::program(&self.config.ffmpeg, &[], "ffmpeg").context("ffmpeg was not found; name it in the settings (ffmpeg = \"/...\")")?;
+        let ffmpeg = self.config.ffmpeg_program().context("ffmpeg was not found; install it, or name it in the settings (ffmpeg = \"...\")")?;
         let files: Vec<PathBuf> = s.kept().map(|f| s.path(Stage::Finish, &f.name)).collect();
         let (small, full) = Self::videos(s);
         render::render(&ffmpeg, &files, s.video.fps, &small, s.video.full.then_some(full.as_path()), self.stop, &|f| {

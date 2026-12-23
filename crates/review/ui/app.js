@@ -9,6 +9,8 @@ const STAGES = ['blink', 'align', 'calibrate', 'finish', 'render'], STAGE_OF = {
 const DOING = { blink: 'Sorting the stacks', align: 'Aligning', calibrate: 'Sharpening', finish: 'Colouring', render: 'Making the video' };
 const WHY = { bump: 'The mount moved', dark: 'Too dark', dim: 'Dim', patchy: 'Patchy', 'no limb': 'No solar edge' };
 const APPS = { imppg: 'ImPPG', pixinsight: 'PixInsight' };
+const MAC = /Mac/.test(navigator.platform), WIN = /^Win/.test(navigator.platform);
+const FILES = MAC ? 'the Finder' : WIN ? 'the Explorer' : 'the file manager', BIN = WIN ? 'Recycle Bin' : 'Trash', CMD = MAC ? 'Cmd' : 'Ctrl';
 const RECIPE = 'In PixInsight, drag the triangle of your finished process to the desktop, name the icon sunlapse, and use Process, Process Icons, Save. Then choose that file here.';
 
 let s = null;            // the session as the Rust side describes it
@@ -279,12 +281,14 @@ const newLook = attempt(async (name, args) => {
   await tryHere(); refresh();
 });
 const choose = attempt(async () => { const file = tauri ? await shell('choose_look') : prompt('Settings file'); if (file) await newLook('look', { file }); });
-const base = p => p.split('/').at(-1), folder = p => p.split('/').slice(-3, -1).join('/');
+const base = p => p.split(/[\\/]/).at(-1), folder = p => p.split(/[\\/]/).slice(-3, -1).join('/');
 const tune = attempt(async program => {
   if (playing) play(false);
   const f = s.frames[at], look = s.looks[program], own = look.file ? base(look.file) : '';
-  const running = await shell('tune', { date: s.date, frame: f.name, program });
-  hint = { program, text: program === 'imppg'
+  const { running, opened } = await shell('tune', { date: s.date, frame: f.name, program });
+  hint = { program, text: !opened
+    ? `This ${APPS[program]} cannot be given a file. It is started, and the picture of ${time(f.clock)} is shown in ${FILES}: open it with File, Open. Load ${own || 'your settings'} there too, save over that file when you are done, then press Reload.`
+    : program === 'imppg'
     ? `${time(f.clock)} is open in ImPPG. ${running ? `It was already running, so load ${own} there first.` : `It has the settings of ${own}.`} Save over that file when you are done, then press Reload.`
     : `${time(f.clock)} is open in PixInsight, sharpened with the settings above. ${look.versions.length ? 'Save the process icon to this file (Process, Process Icons, Save), then press Reload.' : RECIPE}` };
   setTab('look');
@@ -523,7 +527,7 @@ function look() {
     const parts = [el('div', { className: 'name' }, el('h2', { id: 'h-' + p, textContent: sharp ? 'Sharpening' : 'Colour' }), el('span', { className: 'soft', textContent: app }))];
     const own = v.file && (sharp || v.versions.length);
     if (own) parts.push(el('div', { className: 'file' }, el('div', { className: 'cut', title: v.file }, el('b', { textContent: base(v.file) }), ' ', el('span', { className: 'soft', textContent: folder(v.file) })),
-      el('button', { className: 'flat', textContent: 'Show', title: 'Show the file in the Finder', data: { id: p + 'show' }, onclick: attempt(() => shell('reveal', { date: s.date, what: p })) }),
+      el('button', { className: 'flat', textContent: 'Show', title: `Show the file in ${FILES}`, data: { id: p + 'show' }, onclick: attempt(() => shell('reveal', { date: s.date, what: p })) }),
       el('button', { className: 'flat', textContent: 'Choose…', data: { id: p + 'choose' }, onclick: choose })));
     // every version that was loaded: the newest ones as buttons, the older ones in a menu
     const versions = [...(sharp ? [] : [{ number: 0 }]), ...v.versions];
@@ -597,8 +601,8 @@ function disk() {
   const text = `This day uses ${gb(all + s.disk.videos)}. The videos and finished pictures are ${gb(rest)} of it.`;
   const free = attempt(async () => { asking = false; await change('drop', { stages: ['blink', 'align', 'calibrate'] }); edition++; disk(); });
   refill($('disk'), el('div', {}, el('p', { textContent: text }), can > 0 && !asking && el('button', { textContent: `Free ${gb(can)}…`, disabled: work.running, title: work.running ? 'The video that is being made needs these files' : '', onclick: () => { asking = true; disk(); } })),
-    can > 0 && el('p', { className: 'soft', textContent: `Tuning needs these files. They can be made again from the stacks, which takes ${about(s.disk.again)}. Space is free once the Trash is emptied.` }),
-    can > 0 && asking && el('div', {}, el('button', { className: 'pri', textContent: `Move ${gb(can)} to the Trash`, onclick: free }), el('button', { textContent: 'Keep them', onclick: () => { asking = false; disk(); } })));
+    can > 0 && el('p', { className: 'soft', textContent: `Tuning needs these files. They can be made again from the stacks, which takes ${about(s.disk.again)}. Space is free once the ${BIN} is emptied.` }),
+    can > 0 && asking && el('div', {}, el('button', { className: 'pri', textContent: `Move ${gb(can)} to the ${BIN}`, onclick: free }), el('button', { textContent: 'Keep them', onclick: () => { asking = false; disk(); } })));
 }
 menu($('video'), $('video-menu'), () => {
   const v = s.video, box = $('video-menu'), fresh = !s.next.stale, p = box.querySelector('p');
@@ -613,10 +617,64 @@ all('#video-menu button').forEach(b => (b.onclick = attempt(async () => {
 })));
 menu($('keys'), $('keys-menu'));
 
+// ---- the settings ------------------------------------------------------------------------------------------------------------------
+let set = null, before = '';
+const size = b => b >= 1e12 ? (b / 1e12).toFixed(1) + ' TB' : Math.round(b / 1e9) + ' GB';
+const pickPath = (what, title) => tauri ? shell('choose_path', { what, title }) : prompt(title);
+async function put(key, value) {
+  $('set-error').hidden = true;
+  try { set = await call('set', { key, value }); } catch (e) { $('set-error').hidden = false; $('set-error').textContent = big(String(e.message || e)) + '.'; }
+  settingRows();
+}
+function settingRows() {
+  const { stacks, sessions, imppg, pixinsight, ffmpeg } = set, setup = sessions.state === 'unset';
+  const ask = (key, what, title) => el('button', { textContent: 'Choose…', aria: { label: title }, data: { id: 'set ' + key }, onclick: async () => { const p = await pickPath(what, title); if (p) await put(key, p); } });
+  const clear = (key, text) => el('button', { textContent: text, data: { id: 'clear ' + key }, onclick: () => put(key, null) });
+  const help = () => el('button', { textContent: 'How to get it', data: { id: 'help' }, onclick: attempt(() => shell('open_help')) });
+  const path = (p, more) => el('p', { className: 'path' }, p, more && el('span', { className: 'soft num', textContent: ' ' + more }));
+  const row = (good, title, use, lines, ...buttons) => el('div', { className: 'set' }, icon(good ? 'check' : 'old', good ? 'soft' : 'amber'),
+    el('div', {}, el('h2', {}, title, el('span', { className: 'soft', textContent: use })), ...lines), el('div', { className: 'do' }, ...buttons.filter(Boolean)));
+  const say = (text, colour = 'soft') => el('p', { className: colour, textContent: text });
+  const there = stacks.found.filter(f => f.there);
+  const program = (key, v, name, title, use, bad) => row(v.state === 'ok', title, use, [v.path && path(v.path), ...bad], ask(key, 'program', `Choose ${name}`), v.chosen && clear(key, 'Find it again'), v.state !== 'ok' && key === 'imppg' && help());
+  refill($('set-rows'),
+    row(there.length, 'Stacks', ', recorded by SkyCtl', [...there.map(f => path(f.path, f.days ? `${count(f.days, 'day')}, the last ${day(f.last)}` : 'no solar days')),
+      stacks.chosen ? !there.length && say(`${stacks.chosen} is not there now. Connect its drive, or choose another folder.`, 'amber')
+        : there.length ? say('Every connected drive with a folder “skyctl” or “rustflare” is looked at. A day on two of them is taken from the one with more stacks.')
+          : say('No connected drive has them. Connect the one SkyCtl records on, or choose the folder with “stacks” in it.', 'amber')].filter(Boolean),
+      ask('source', 'folder', 'Choose SkyCtl’s data folder'), stacks.chosen && clear('source', 'Look at all drives')),
+    row(sessions.state === 'ok', 'Videos and working files', '', [sessions.path && path(sessions.path, sessions.free != null ? `${size(sessions.free)} free` : ''),
+      { ok: say('One folder for each day. A day of 400 stacks takes about 10 GB, most of which can be freed afterwards.'), unset: say('Choose a folder. A day of 400 stacks takes about 10 GB, so an external drive is best.', 'amber'),
+        offline: say('Its drive is not connected.', 'amber'), internal: say('This is on the computer’s own disk, which a few days would fill (10 GB each). Choose an external drive, or allow it.', 'amber') }[sessions.state]].filter(Boolean),
+      ask('sessions', 'folder', 'Choose where the videos and working files go'), sessions.state === 'internal' && el('button', { textContent: 'Use it anyway', data: { id: 'internal' }, onclick: () => put('allow_internal_disk', true) })),
+    program('imppg', imppg, 'ImPPG', 'ImPPG', ', sharpens the frames', { ok: [], missing: [say('It was not found, and no video can be made without it.', 'amber')], old: [say('This version only works with its window open. SunLapse needs one that has “--run-script”.', 'amber')] }[imppg.state]),
+    program('pixinsight', pixinsight, 'PixInsight', 'PixInsight', ', colours them', pixinsight.state === 'ok' ? [] : [say('It was not found. Until it is, the videos get a built-in orange.', 'amber')]),
+    ffmpeg.own ? row(true, 'ffmpeg', ', makes the video file', [say('Comes with SunLapse.')])
+      : program('ffmpeg', ffmpeg, 'ffmpeg', 'ffmpeg', ', makes the video file', ffmpeg.state === 'ok' ? [] : [say('It was not found, and no video can be made without it.', 'amber')]));
+  $('set-title').textContent = setup ? 'Set up SunLapse' : 'Settings';
+  $('set-text').textContent = setup ? 'It needs a folder for the videos, and the programs that make them.' : ''; $('set-text').hidden = !setup;
+  $('set-end').firstElementChild.textContent = `Kept in ${set.file}`; $('set-end').firstElementChild.title = set.file;
+}
+const settings = attempt(async () => {
+  if ($('settings').open) return;
+  shut(); if (playing) play(false);
+  set = await call('settings'); before = JSON.stringify(set); $('set-error').hidden = true;
+  settingRows(); $('settings').showModal();
+});
+$('settings').addEventListener('close', attempt(async () => {
+  const old = JSON.parse(before);
+  if (JSON.stringify(set) === before) return;
+  if (old.sessions.path !== set.sessions.path || old.sessions.state !== set.sessions.state) await begin(); else if (s) await reload(); else await starts();
+}));
+$('set-end').lastElementChild.onclick = () => $('settings').close();
+$('gear').onclick = $('start-settings').onclick = settings; $('gear').title = `Settings (${CMD}+,)`;
+$('video-menu').querySelector('[data-do=show]').textContent = MAC ? 'Show in Finder' : `Show in ${FILES}`;
+$('key-undo').textContent = CMD + '+Z'; $('key-settings').textContent = CMD + '+,';
+
 // ---- the whole window ----------------------------------------------------------------------------------------------------------
 function refresh() {
   head(); if (!s) return;
-  $('undo').disabled = !undo.length; $('undo').title = undo.length ? `Undo: ${undo.at(-1).text} (Cmd+Z)` : 'Nothing to undo';
+  $('undo').disabled = !undo.length; $('undo').title = undo.length ? `Undo: ${undo.at(-1).text} (${CMD}+Z)` : 'Nothing to undo';
   tools(); badge(); label(); timeline(); if (!playing) { list(); look(); show(); }
 }
 function take(v) {                                         // a new state of the same session, or another session
@@ -629,11 +687,16 @@ function take(v) {                                         // a new state of the
 function blank() { if (playing) play(false); s = null; undo = []; head(); starts(); }
 async function starts() {                                  // the window before a day is chosen, or while its stacks are read
   const text = $('start-text');
-  if (work.running) { text.textContent = `The stacks of ${day(work.date)} are being read. The day opens here as soon as they are.`; $('start-days').replaceChildren(); return; }
+  if (work.running) { text.textContent = `The stacks of ${day(work.date)} are being read. The day opens here as soon as they are.`; $('start-days').replaceChildren(); $('start-settings').hidden = true; return; }
   text.textContent = 'The days that SkyCtl recorded, on the drives that are connected now.';
   const rows = await dayRows(pickDay).catch(e => { fail(e); return []; });
   if (s || work.running) return;
-  if (!rows.length) text.textContent = 'No connected drive has stacks. Connect the one SkyCtl records on, then open this list again above.';
+  const c = await call('settings').catch(() => null);
+  if (s || work.running) return;
+  $('start-settings').hidden = !c || c.ready && rows.length > 0;
+  if (c?.sessions.state === 'unset') text.textContent = 'First choose where the videos and their files go.';
+  else if (c && !c.ready) text.textContent = 'Something is missing before a video can be made. The settings show what.';
+  else if (!rows.length) text.textContent = 'No connected drive has stacks. Connect the one SkyCtl records on, then open this list again above, or choose its folder in the settings.';
   $('start-days').replaceChildren(...rows);
 }
 async function open(date) {
@@ -725,6 +788,8 @@ addEventListener('focus', watch); addEventListener('blur', () => hold(false));
 addEventListener('keyup', e => { if (e.key.toLowerCase() === 'b') hold(false); });
 addEventListener('keydown', e => {
   const key = e.key.toLowerCase(), on = e.target, typing = on.tagName === 'SELECT' || on.tagName === 'INPUT' && on !== line;
+  if ($('settings').open) return;
+  if ((e.metaKey || e.ctrlKey) && key === ',') { e.preventDefault(); return settings(); }
   if (key === 'escape') { if (opened) shut(true); else if (!$('error').hidden) $('error').hidden = true; else if (s) { from = null; toast(); refresh(); } return; }
   if (!s || typing) return;
   if ((e.metaKey || e.ctrlKey) && key === 'z') { e.preventDefault(); return back(); }
@@ -751,7 +816,11 @@ addEventListener('keydown', e => {
 });
 new ResizeObserver(() => { if (s) { paint(); timeline(); current = null; list(); } }).observe($('viewer'));
 setTab(tab);
-(async () => {
-  try { const l = await call('sessions'); if (l.days.length) await open(l.days[0]); else blank(); } catch (e) { blank(); fail(e); }
-  await poll();
-})();
+async function begin(first) {                                   // the latest day, or what is needed before there is one
+  try {
+    const l = await call('sessions');
+    if (l.days.length) return await open(l.days[0]);
+    blank(); if (first && !(await call('settings')).ready) await settings();
+  } catch (e) { blank(); fail(e); }
+}
+begin(true).then(poll);
