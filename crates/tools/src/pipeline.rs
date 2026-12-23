@@ -1,6 +1,7 @@
 //! From stacks to video without a question. Every choice has a default and leaves a reason in the session.
 
 use crate::develop::{self, Job};
+use crate::export::{self, Export};
 use crate::process::go_on;
 use crate::{render, Config};
 use anyhow::{bail, ensure, Context, Result};
@@ -320,18 +321,30 @@ impl Pipeline<'_> {
         r
     }
 
-    /// The videos of a session: 1080p, and the full picture.
-    pub fn videos(s: &Session) -> (PathBuf, PathBuf) {
-        (s.dir.join(format!("SunLapse {}.mov", s.date)), s.dir.join(format!("SunLapse {} full.mov", s.date)))
+    /// The video of a session. Versions before 1.0 also made a small one, and could leave this one out: then it is that one.
+    pub fn video(s: &Session) -> PathBuf {
+        let [full, small] = [" full", ""].map(|x| s.dir.join(format!("SunLapse {}{x}.mov", s.date)));
+        if !full.is_file() && small.is_file() {
+            return small;
+        }
+        full
+    }
+
+    /// Makes a copy of the finished video, cut and sized for where it is shown.
+    pub fn export(&self, s: &Session, how: &Export, to: &Path) -> Result<()> {
+        let frames = s.in_video.as_ref().map_or(1, |v| v.frames.len());
+        export::export(&self.ffmpeg()?, &Self::video(s), how, to, frames, self.stop, &|f| (self.events)(Event::Progress(Stage::Render, f)))
+    }
+
+    fn ffmpeg(&self) -> Result<PathBuf> {
+        self.config.ffmpeg_program().context("ffmpeg was not found; install it, or name it in the settings (ffmpeg = \"...\")")
     }
 
     fn render(&self, s: &mut Session) -> Result<()> {
-        let ffmpeg = self.config.ffmpeg_program().context("ffmpeg was not found; install it, or name it in the settings (ffmpeg = \"...\")")?;
+        let ffmpeg = self.ffmpeg()?;
         let files: Vec<PathBuf> = s.kept().map(|f| s.path(Stage::Finish, &f.name)).collect();
-        let (small, full) = Self::videos(s);
-        render::render(&ffmpeg, &files, s.video.fps, &small, s.video.full.then_some(full.as_path()), self.stop, &|f| {
-            (self.events)(Event::Progress(Stage::Render, f))
-        })?;
+        let to = s.dir.join(format!("SunLapse {} full.mov", s.date));
+        render::render(&ffmpeg, &files, s.video.fps, &to, self.stop, &|f| (self.events)(Event::Progress(Stage::Render, f)))?;
         s.set_done(Stage::Render, self.names(s));
         s.in_video = Some(InVideo {
             calibrate: s.wanted(Stage::Calibrate),

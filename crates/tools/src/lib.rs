@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod develop;
+pub mod export;
 pub mod pipeline;
 pub mod process;
 pub mod render;

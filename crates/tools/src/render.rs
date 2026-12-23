@@ -1,9 +1,11 @@
-//! The videos, with ffmpeg: 1080p H.264 for sharing and, if wanted, the full picture in HEVC.
+//! The video of a day, with ffmpeg: every pixel of the finished pictures, in HEVC with 10 bits.
 
 use crate::process;
 use anyhow::{ensure, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+
+pub(crate) const TAGS: [&str; 9] = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-an"];
 
 /// One line of ffmpeg's list of pictures; a quote in a name is closed, escaped and opened again.
 fn list(files: &[PathBuf], fps: f64) -> String {
@@ -14,46 +16,39 @@ fn list(files: &[PathBuf], fps: f64) -> String {
     s
 }
 
-pub fn render(
-    ffmpeg: &Path,
-    files: &[PathBuf],
-    fps: f64,
-    small: &Path,
-    full: Option<&Path>,
-    stop: &AtomicBool,
-    progress: &dyn Fn(f64),
-) -> Result<()> {
+/// The name of a video while it is made.
+pub(crate) fn part(p: &Path) -> PathBuf {
+    p.with_file_name(format!(".{}", p.file_name().unwrap_or_default().to_string_lossy()))
+}
+
+/// Only a finished video replaces the last one.
+pub(crate) fn put_in_place(made: Result<()>, to: &Path) -> Result<()> {
+    let r = made.and_then(|_| Ok(std::fs::rename(part(to), to)?));
+    if r.is_err() {
+        let _ = std::fs::remove_file(part(to));
+    }
+    r
+}
+
+pub fn render(ffmpeg: &Path, files: &[PathBuf], fps: f64, to: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
     ensure!(!files.is_empty(), "there are no pictures to make a video of");
     ensure!((1.0..=240.0).contains(&fps), "{fps} pictures per second is not usable");
-    let l = small.with_extension("ffconcat");
+    let l = to.with_extension("ffconcat");
     std::fs::write(&l, list(files, fps))?;
-    let part = |p: &Path| p.with_file_name(format!(".{}", p.file_name().unwrap_or_default().to_string_lossy()));
-    let colors = "out_color_matrix=bt709:out_range=tv";
     let mut c = process::command(ffmpeg);
     c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-f", "concat", "-safe", "0", "-i"]).arg(&l);
-    let tags = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-an"];
-    let rate = format!("fps={fps}");
-    c.args(["-map", "0:v", "-vf", &format!("{rate},scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos:{colors},pad=1920:1080:-1:-1,setsar=1,format=yuv420p")]);
-    c.args(["-c:v", "libx264", "-preset", "slow", "-crf", "16"]).args(tags).arg(part(small));
-    if let Some(f) = full {
-        c.args(["-map", "0:v", "-vf", &format!("{rate},crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=flags=lanczos:{colors},setsar=1,format=yuv420p10le")]);
-        c.args(["-c:v", "libx265", "-preset", "medium", "-crf", "15", "-tag:v", "hvc1", "-x265-params", "log-level=error"]).args(tags).arg(part(f));
-    }
+    c.args([
+        "-vf",
+        &format!("fps={fps},crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=flags=lanczos:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p10le"),
+    ]);
+    c.args(["-c:v", "libx265", "-preset", "medium", "-crf", "15", "-tag:v", "hvc1", "-x265-params", "log-level=error"]).args(TAGS).arg(part(to));
     let r = process::run(&mut c, stop, |line| {
         if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
             progress((n / files.len() as f64).min(1.0));
         }
     });
     let _ = std::fs::remove_file(l);
-    if r.is_err() {
-        [Some(small), full].into_iter().flatten().for_each(|p| _ = std::fs::remove_file(part(p)));
-    }
-    r?;
-    // only a finished video replaces the last one
-    for p in [Some(small), full].into_iter().flatten() {
-        std::fs::rename(part(p), p)?;
-    }
-    Ok(())
+    put_in_place(r, to)
 }
 
 #[cfg(test)]

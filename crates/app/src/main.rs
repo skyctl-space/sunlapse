@@ -6,12 +6,22 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use sunlapse_review::Review;
-use sunlapse_tools::Config;
+use sunlapse_tools::{export::MARKS, Config};
 use tauri::http::{Request, Response};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-const HELP: &str = "https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md";
+/// The pages that the window can open in the browser, and no others.
+const PAGES: [(&str, &str); 8] = [
+    ("project", "https://github.com/skyctl-space/sunlapse"),
+    ("walkthrough", "https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md"),
+    ("guide", "https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md"),
+    ("install", "https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md"),
+    ("issues", "https://github.com/skyctl-space/sunlapse/issues"),
+    ("sponsor", "https://github.com/sponsors/ddompe"),
+    ("skyctl", "https://github.com/skyctl-space/skyctl"),
+    ("imppg", "https://github.com/GreatAttractor/imppg"),
+];
 
 /// The review, or why there is none: a mistake in the settings is shown in the window. It is made at the first call and not before the
 /// window opens, because macOS may stop the program there to ask whether it may read an external drive.
@@ -45,10 +55,35 @@ fn choose_path(app: tauri::AppHandle, what: &str, title: &str) -> Option<String>
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
-/// Opens the installation guide in the browser.
 #[tauri::command(async)]
-fn open_help() -> Result<(), String> {
-    hand_over(Path::new(HELP), false)
+fn choose_watermark(app: tauri::AppHandle) -> Option<String> {
+    let ends = MARKS.map(|m| m.0);
+    let f = app.dialog().file().set_title("Choose a watermark").add_filter("Pictures", &ends).blocking_pick_file()?;
+    Some(f.into_path().ok()?.to_string_lossy().to_string())
+}
+
+/// Asks where an exported video goes. It begins in the folder used last, or in that of the day.
+#[tauri::command(async)]
+fn choose_export(
+    app: tauri::AppHandle,
+    r: State<Shared>,
+    date: &str,
+    width: u32,
+    height: u32,
+    folder: Option<&str>,
+) -> Result<Option<String>, String> {
+    let (own, name) = review(&r)?.export_name(date, width, height).map_err(|e| format!("{e:#}"))?;
+    let folder = folder.map(Path::new).filter(|f| f.is_dir()).unwrap_or(&own);
+    let d = app.dialog().file().set_title("Export the video").set_directory(folder).set_file_name(name);
+    let f = d.add_filter("Video", &["mp4", "mov"]).blocking_save_file();
+    Ok(f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string()))
+}
+
+/// Opens one of our pages in the browser.
+#[tauri::command(async)]
+fn open_page(page: &str) -> Result<(), String> {
+    let p = PAGES.iter().find(|p| p.0 == page).ok_or("there is no such page")?;
+    hand_over(Path::new(p.1), false)
 }
 
 /// Gives a file to the program that opens such files, or shows it in the file manager.
@@ -74,42 +109,80 @@ fn hand_over(file: &Path, show: bool) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn open_video(r: State<Shared>, date: &str, full: bool) -> Result<(), String> {
-    hand_over(&review(&r)?.video(date, full).map_err(|e| format!("{e:#}"))?, false)
+fn open_video(r: State<Shared>, date: &str, exported: bool) -> Result<(), String> {
+    let r = review(&r)?;
+    hand_over(&if exported { r.exported() } else { r.video(date) }.map_err(|e| format!("{e:#}"))?, false)
 }
 
-/// Shows the video or the settings in use in the file manager.
+/// Shows the video, the one exported last or the settings in use in the file manager.
 #[tauri::command(async)]
 fn reveal(r: State<Shared>, date: &str, what: &str) -> Result<(), String> {
     let r = review(&r)?;
-    let f = if what == "video" { r.video(date, false) } else { r.settings_file(date, what) };
+    let f = match what {
+        "video" => r.video(date),
+        "exported" => r.exported(),
+        _ => r.settings_file(date, what),
+    };
     hand_over(&f.map_err(|e| format!("{e:#}"))?, true)
 }
 
-/// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`
-fn picture(r: &Shared, q: &Request<Vec<u8>>) -> Result<Vec<u8>, String> {
-    let path = q.uri().path().trim_matches('/').to_string();
-    let [date, frame, show, key] = path.split('/').collect::<Vec<_>>()[..] else { return Err("which picture?".into()) };
-    review(r)?.picture_at(date, frame, show, key, q.uri().query().unwrap_or("")).map_err(|e| format!("{e:#}"))
+/// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`, or `frame://localhost/watermark?FILE`
+fn picture(r: &Shared, q: &Request<Vec<u8>>) -> Result<(&'static str, Vec<u8>), String> {
+    review(r)?.at(q.uri().path(), q.uri().query().unwrap_or("")).map_err(|e| format!("{e:#}"))
+}
+
+/// The usual menu of a Mac, with our own window about the program, the settings and the help in it.
+#[cfg(target_os = "macos")]
+fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, HELP_SUBMENU_ID};
+    let m = Menu::default(app)?;
+    let item = |id: &str, text: &str, key: Option<&str>| MenuItem::with_id(app, id, text, true, key);
+    if let Some(own) = m.items()?.first().and_then(|i| i.as_submenu()) {
+        own.remove_at(0)?;
+        own.insert(&item("about", "About SunLapse", None)?, 0)?;
+        own.insert(&PredefinedMenuItem::separator(app)?, 1)?;
+        own.insert(&item("settings", "Settings…", Some("CmdOrCtrl+,"))?, 2)?;
+    }
+    if let Some(help) = m.get(HELP_SUBMENU_ID).as_ref().and_then(|i| i.as_submenu()) {
+        help.append(&item("tour", "Show Me Around", None)?)?;
+        help.append(&item("walkthrough", "Your First Timelapse", None)?)?;
+        help.append(&item("guide", "SunLapse Guide", None)?)?;
+        help.append(&PredefinedMenuItem::separator(app)?)?;
+        help.append(&item("project", "SunLapse on GitHub", None)?)?;
+        help.append(&item("issues", "Report a Problem", None)?)?;
+        help.append(&item("sponsor", "Sponsor SunLapse", None)?)?;
+    }
+    Ok(m)
 }
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let app = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let app = app.menu(menu).on_menu_event(|app, e| {
+        let id = e.id().as_ref();
+        if let ("about" | "settings" | "tour", Some(w)) = (id, app.get_webview_window("main")) {
+            let _ = w.eval(format!("fromMenu('{id}')"));
+        } else if PAGES.iter().any(|p| p.0 == id) {
+            let _ = open_page(id);
+        }
+    });
+    app.plugin(tauri_plugin_dialog::init())
+        // the window opens again where it was, and as large
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Shared::default())
         .register_asynchronous_uri_scheme_protocol("frame", |c, q, answer| {
             let r = c.app_handle().state::<Shared>().inner().clone();
             // decoding takes a while; the window must not wait for it
             tauri::async_runtime::spawn_blocking(move || {
                 let (code, kind, body) = match picture(&r, &q) {
-                    Ok(b) => (200, "image/jpeg", b),
+                    Ok((kind, b)) => (200, kind, b),
                     Err(e) => (404, "text/plain; charset=utf-8", e.into_bytes()),
                 };
                 let b = Response::builder().status(code).header("Content-Type", kind).header("Access-Control-Allow-Origin", "*");
                 answer.respond(b.body(body).expect("a valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, open_help, open_video, reveal])
+        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, choose_watermark, choose_export, open_page, open_video, reveal])
         .build(tauri::generate_context!())
         .expect("the window could not be opened")
         .run(|app, e| {

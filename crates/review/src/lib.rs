@@ -2,6 +2,7 @@
 
 mod live;
 pub mod picture;
+mod state;
 
 use anyhow::{bail, ensure, Context, Result};
 use live::Live;
@@ -17,6 +18,7 @@ use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::session::{Session, Stage, Step, Verdict};
 use sunlapse_core::space;
 use sunlapse_develop::{Color, Kind, Sharpening, Tone};
+use sunlapse_tools::export::{self, Export};
 use sunlapse_tools::{config, Config, Event, Pipeline, Stopped};
 
 /// What a run is doing, for the window's progress line.
@@ -25,6 +27,8 @@ struct Work {
     running: bool,
     /// Only the stacks are read, so that the day can be adjusted; nothing is made of it yet.
     opening: bool,
+    /// The finished video is copied to this file, in another size.
+    export: Option<PathBuf>,
     /// The last run was ended by the user.
     stopped: bool,
     date: String,
@@ -44,6 +48,10 @@ struct Work {
 impl Work {
     /// Seconds to the end: this stage by its own speed as soon as that is known, the later ones by their usual speed.
     fn left(&self) -> Option<f64> {
+        if self.export.is_some() {
+            let gone = self.since?.elapsed().as_secs_f64();
+            return (gone > 2.0 && self.part > 0.02).then(|| gone * (1.0 - self.part) / self.part);
+        }
         let at = self.plan.iter().position(|p| Some(p.stage) == self.stage)?;
         let (later, gone) = (self.plan[at + 1..].iter().map(|p| p.seconds).sum::<f64>(), self.since?.elapsed().as_secs_f64());
         let measured = gone > 8.0 && self.part > 0.01;
@@ -53,10 +61,19 @@ impl Work {
     fn json(&self) -> Value {
         let step = self.plan.iter().position(|p| Some(p.stage) == self.stage).map(|n| n + 1);
         json!({
-            "running": self.running, "opening": self.opening, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
+            "running": self.running, "opening": self.opening, "export": self.export, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
             "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "color": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
         })
     }
+}
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The version as people say it: "1.0 beta 1" for 1.0.0-beta.1.
+fn version_name(v: &str) -> String {
+    let (number, more) = v.split_once('-').unwrap_or((v, ""));
+    let number = number.strip_suffix(".0").unwrap_or(number);
+    format!("{number} {}", more.replace('.', " ")).trim_end().into()
 }
 
 pub struct Review {
@@ -68,6 +85,8 @@ pub struct Review {
     live: Live,
     /// The session last used, so that a picture does not need `session.json` to be read again.
     open: Mutex<Option<Arc<Session>>>,
+    /// The video exported last, to play it or to show where it is.
+    exported: Arc<Mutex<Option<PathBuf>>>,
 }
 
 #[derive(Deserialize)]
@@ -124,6 +143,7 @@ impl Review {
             stop: Arc::default(),
             live: Live::default(),
             open: Mutex::default(),
+            exported: Arc::default(),
         }
     }
 
@@ -220,6 +240,14 @@ impl Review {
             "run" => self.run(date()?, a["from"].as_str(), false),
             // a new day: its stacks are read and judged, and then it waits for its adjustments
             "prepare" => self.run(date()?, None, true),
+            // a copy of the finished video for showing it somewhere
+            "export" => {
+                let how: Export = serde_json::from_value(a["how"].clone())?;
+                self.export(date()?, how, Path::new(a["to"].as_str().context("where should the video go?")?))
+            }
+            // what the window looked like, for the next time
+            "remember" => state::remember(&self.file, a["changes"].as_object()),
+            "about" => Ok(json!({ "version": VERSION, "name": version_name(VERSION) })),
             "stop" => {
                 self.stop.store(true, Ordering::Relaxed);
                 Ok(json!({}))
@@ -302,12 +330,57 @@ impl Review {
     }
 
     /// The finished video of a day, to open it in a player.
-    pub fn video(&self, date: &str, full: bool) -> Result<PathBuf> {
+    pub fn video(&self, date: &str) -> Result<PathBuf> {
         ensure!(is_day(date), "which day?");
-        let (small, large) = Pipeline::videos(&*self.session(date)?);
-        let v = if full { large } else { small };
+        let v = Pipeline::video(&*self.session(date)?);
         ensure!(v.is_file(), "there is no video yet");
         Ok(v)
+    }
+
+    /// The video that was exported last.
+    pub fn exported(&self) -> Result<PathBuf> {
+        lock(&self.exported).clone().filter(|f| f.is_file()).context("the exported video is not there any more")
+    }
+
+    /// The name to begin with for an exported video, and the folder of the day.
+    pub fn export_name(&self, date: &str, width: u32, height: u32) -> Result<(PathBuf, String)> {
+        ensure!(is_day(date), "which day?");
+        Ok((self.dir(date)?, format!("SunLapse {date} {width}x{height}.mp4")))
+    }
+
+    /// A picture that the user chose as the watermark, as it is in its file: the kind and the content. `file` is the part of an address.
+    pub fn watermark(&self, file: &str) -> Result<(&'static str, Vec<u8>)> {
+        let file = PathBuf::from(unescape(file));
+        let kind = export::mark_type(&file)?;
+        ensure!(size_of(&file).with_context(|| format!("the watermark {} is not there", file.display()))? < 50_000_000, "the watermark is too large");
+        Ok((kind, std::fs::read(&file)?))
+    }
+
+    fn export(&self, date: &str, how: Export, to: &Path) -> Result<Value> {
+        how.check()?;
+        let good = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4") || e.eq_ignore_ascii_case("mov"));
+        // what was typed may have a dot in it, so an end is added and not replaced
+        let to = if good { to.to_path_buf() } else { PathBuf::from(format!("{}.mp4", to.display())) };
+        ensure!(to.is_absolute() && to.parent().is_some_and(Path::is_dir), "there is no such folder to export to");
+        self.video(date)?;
+        let s = self.session(date)?;
+        let (config, exported) = (self.config(), self.exported.clone());
+        let start = Work { export: Some(to.clone()), date: date.into(), ..Work::default() };
+        self.start(start, move |work, stop| {
+            let frames = s.in_video.as_ref().map_or(0, |v| v.frames.len());
+            {
+                let mut w = lock(work);
+                (w.frames, w.since) = (frames, Some(Instant::now()));
+            }
+            let events = |e: Event| {
+                if let Event::Progress(_, x) = e {
+                    lock(work).part = x;
+                }
+            };
+            Pipeline { config: &config, events: &events, stop }.export(&s, &how, &to)?;
+            *lock(&exported) = Some(to);
+            Ok(())
+        })
     }
 
     /// The file of the settings in use, to show it in the Finder.
@@ -341,8 +414,17 @@ impl Review {
         }
     }
 
+    /// Everything that the window asks for by an address, besides its own files: the kind and the content.
+    pub fn at(&self, path: &str, how: &str) -> Result<(&'static str, Vec<u8>)> {
+        match path.trim_matches('/').split('/').collect::<Vec<_>>()[..] {
+            ["watermark"] => self.watermark(how),
+            [date, frame, show, key] => Ok(("image/jpeg", self.picture_at(date, frame, show, key, how)?)),
+            _ => bail!("which picture?"),
+        }
+    }
+
     /// The same from the words of an address: `thumb`, `full` and `contrast` may follow the question mark.
-    pub fn picture_at(&self, date: &str, frame: &str, show: &str, key: &str, how: &str) -> Result<Vec<u8>> {
+    fn picture_at(&self, date: &str, frame: &str, show: &str, key: &str, how: &str) -> Result<Vec<u8>> {
         let has = |w: &str| how.split('&').any(|x| x == w);
         let size = if has("thumb") {
             Size::Thumb
@@ -382,7 +464,7 @@ impl Review {
     fn days(&self) -> Result<Value> {
         let mut days: BTreeMap<String, Value> = BTreeMap::new();
         for s in self.made_days()? {
-            let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::videos(&s).0.is_file());
+            let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::video(&s).is_file());
             days.insert(s.date.clone(), json!({ "session": true, "stacks": s.frames.len(), "video": video }));
         }
         for (d, n) in self.config().recorded_days() {
@@ -431,8 +513,8 @@ impl Review {
             .into_iter()
             .map(|t| json!({ "stage": t.to_string(), "folder": t.folder(), "bytes": bytes(t) }))
             .collect();
-        let (small, full) = Pipeline::videos(s);
-        let made = s.in_video.as_ref().filter(|_| small.is_file());
+        let file = Pipeline::video(s);
+        let made = s.in_video.as_ref().filter(|_| file.is_file());
         let kept: HashSet<&String> = s.kept().map(|f| &f.name).collect();
         let used = s.looks.used();
         let differs = |p: Kind, t: Stage, was: &str| match (s.looks.number(p, &video.looks), s.looks.number(p, &used)) {
@@ -441,7 +523,7 @@ impl Review {
         };
         let plan = s.plan();
         let again: f64 = [Stage::Blink, Stage::Align, Stage::Calibrate].into_iter().map(|t| s.seconds_each(t) * kept.len() as f64).sum();
-        let videos = size_of(&small).unwrap_or(0) + size_of(&full).unwrap_or(0);
+        let videos: u64 = names_in(&s.dir).iter().filter(|n| n.starts_with("SunLapse ")).filter_map(|n| size_of(&s.dir.join(n))).sum();
         Ok(json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).map(|c| &c.after).collect::<Vec<_>>(),
@@ -452,7 +534,7 @@ impl Review {
                 "video": made.map(|v| json!({ "calibrated": v.calibrate, "processed": v.finish })),
             },
             "also": also,
-            "video": made.map(|v| json!({ "at": v.at, "small": size_of(&small), "full": size_of(&full) })),
+            "video": made.map(|v| json!({ "at": v.at, "size": size_of(&file), "seconds": v.frames.len() as f64 / s.video.fps })),
             "next": {
                 "stale": s.first_stale().map(|t| t.to_string()),
                 "sharpening": made.is_some() && differs(Kind::Sharpening, Stage::Calibrate, &video.calibrate),
@@ -514,16 +596,22 @@ impl Review {
     /// Starts a run in the background; `work` tells how it goes.
     fn run(&self, date: &str, from: Option<&str>, only_open: bool) -> Result<Value> {
         let from = from.map(stage).transpose()?;
-        let dir = self.dir(date)?;
+        let (dir, config, day) = (self.dir(date)?, self.config(), date.to_string());
+        let start = Work { opening: only_open, date: date.into(), ..Work::default() };
+        self.start(start, move |work, stop| run(&config, &day, &dir, from, only_open, work, stop))
+    }
+
+    /// Does something long in the background. There is one at a time.
+    fn start(&self, how: Work, job: impl FnOnce(&Mutex<Work>, &AtomicBool) -> Result<()> + Send + 'static) -> Result<Value> {
         {
             let mut w = lock(&self.work);
             ensure!(!w.running, "a video is already being made");
-            *w = Work { running: true, opening: only_open, date: date.into(), runs: w.runs, ..Work::default() };
+            *w = Work { running: true, runs: w.runs, ..how };
         }
         self.stop.store(false, Ordering::Relaxed);
-        let (work, stop, config, date) = (self.work.clone(), self.stop.clone(), self.config(), date.to_string());
+        let (work, stop) = (self.work.clone(), self.stop.clone());
         std::thread::spawn(move || {
-            let r = guarded(|| run(&config, &date, &dir, from, only_open, &work, &stop));
+            let r = guarded(|| job(&work, &stop));
             let mut w = lock(&work);
             let stopped = r.as_ref().is_err_and(|e| e.is::<Stopped>());
             (w.stopped, w.error) = (stopped, r.err().filter(|_| !stopped).map(|e| format!("{e:#}")));
@@ -642,6 +730,37 @@ mod tests {
         lock(&r.work).running = true;
         assert!(set("source", Value::Null).is_err());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_window_is_found_again_as_it_was() {
+        let (r, root) = review("state");
+        let remember = |v: Value| r.call("remember", &json!({ "changes": v })).unwrap();
+        assert_eq!(remember(json!({ "tab": "color", "export": { "width": 1080 } })), json!({ "tab": "color", "export": { "width": 1080 } }));
+        assert_eq!(remember(json!({ "tab": "frames", "export": null })), json!({ "tab": "frames" }));
+        assert_eq!(r.call("remember", &json!({})).unwrap(), json!({ "tab": "frames" }));
+        // a damaged file is the same as none
+        std::fs::write(root.join("state.json"), "{").unwrap();
+        assert_eq!(r.call("remember", &json!({})).unwrap(), json!({}));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_export_needs_a_video_and_a_place() {
+        let (r, root) = review("export");
+        let export = |to: PathBuf| r.call("export", &json!({ "date": "2026-12-22", "how": Export::default(), "to": to })).map_err(|e| e.to_string());
+        assert_eq!(export(root.join("a.mp4")).unwrap_err(), "there is no video yet");
+        assert_eq!(export("a.mp4".into()).unwrap_err(), "there is no such folder to export to");
+        assert_eq!(export(root.join("nowhere/a.mp4")).unwrap_err(), "there is no such folder to export to");
+        assert!(r.exported().is_err() && r.watermark("/etc/hosts").is_err() && r.watermark("%2Fnowhere%2Fa.png").is_err());
+        std::fs::write(root.join("a b.png"), "x").unwrap();
+        assert_eq!(r.at("/watermark", &format!("{}/a%20b.png", root.display())).unwrap(), ("image/png", b"x".to_vec()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn versions_have_names() {
+        assert_eq!((version_name("1.0.0-beta.1"), version_name("1.2.3"), version_name("1.1.0")), ("1.0 beta 1".into(), "1.2.3".into(), "1.1".into()));
     }
 
     #[test]

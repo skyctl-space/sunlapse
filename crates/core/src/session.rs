@@ -139,13 +139,11 @@ pub struct Light {
 #[serde(default)]
 pub struct Video {
     pub fps: f64,
-    /// Also a video of the full picture size, in HEVC.
-    pub full: bool,
 }
 
 impl Default for Video {
     fn default() -> Video {
-        Video { fps: 24.0, full: true }
+        Video { fps: 24.0 }
     }
 }
 
@@ -421,7 +419,8 @@ impl Session {
             Stage::Render => {
                 parts.push(self.wanted(Stage::Finish).into_bytes());
                 parts.extend(frames.iter().map(|f| f.clone().into_bytes()));
-                parts.push(format!("{} {}", self.video.fps, self.video.full).into_bytes());
+                // the second word is from when the full video could be left out; it keeps the videos made since up to date
+                parts.push(format!("{} true", self.video.fps).into_bytes());
             }
         }
         fingerprint(parts.iter().map(Vec::as_slice))

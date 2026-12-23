@@ -40,8 +40,8 @@ fn answer(r: &Review, url: &str, body: &str) -> (u16, &'static str, Vec<u8>) {
             Ok(v) => (200, "application/json", v.to_string().into_bytes()),
             Err(e) => (400, "text/plain; charset=utf-8", format!("{e:#}").into_bytes()),
         },
-        ["frame", date, frame, show, key] => match r.picture_at(date, frame, show, key, url.split_once('?').map_or("", |u| u.1)) {
-            Ok(b) => (200, "image/jpeg", b),
+        ["frame", rest @ ..] => match r.at(&rest.join("/"), url.split_once('?').map_or("", |u| u.1)) {
+            Ok((kind, b)) => (200, kind, b),
             Err(e) => (404, "text/plain; charset=utf-8", format!("{e:#}").into_bytes()),
         },
         [file] => {
@@ -49,6 +49,7 @@ fn answer(r: &Review, url: &str, body: &str) -> (u16, &'static str, Vec<u8>) {
             let kind = match name.rsplit('.').next() {
                 Some("js") => "text/javascript",
                 Some("css") => "text/css",
+                Some("png") => "image/png",
                 _ => "text/html; charset=utf-8",
             };
             let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");

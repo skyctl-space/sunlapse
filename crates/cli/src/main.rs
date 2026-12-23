@@ -12,6 +12,7 @@ use sunlapse_core::scan::Orient;
 use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::space;
 use sunlapse_develop::Kind;
+use sunlapse_tools::export::{Export, Mark};
 use sunlapse_tools::{Config, Event, Pipeline};
 
 #[derive(Parser)]
@@ -130,6 +131,34 @@ enum Command {
         #[arg(long)]
         color: Option<u32>,
     },
+    /// Make a copy of the finished video in another size, with a watermark if wanted
+    Export {
+        #[command(flatten)]
+        day: Day,
+        /// The new file (default: next to the video, named by its size)
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Its size in pixels
+        #[arg(long, default_value = "1920x1080", value_parser = size)]
+        size: (u32, u32),
+        /// 1 fills the frame with as much of the picture as possible, 2 with half of that; less than 1 leaves black bars
+        #[arg(long, default_value_t = 1.0)]
+        zoom: f64,
+        /// The middle of the frame on the picture, from 0,0 (left, top) to 1,1
+        #[arg(long, default_value = "0.5,0.5", value_parser = place)]
+        center: (f64, f64),
+        /// A PNG, JPEG or WebP picture to lay over the video
+        #[arg(long)]
+        watermark: Option<PathBuf>,
+        /// Where the watermark goes, from 0,0 (left, top) to 1,1
+        #[arg(long, default_value = "1,1", value_parser = place)]
+        watermark_at: (f64, f64),
+        /// The width of the watermark, as a part of the video's
+        #[arg(long, default_value_t = 0.15)]
+        watermark_size: f64,
+        #[arg(long, default_value_t = 0.8)]
+        watermark_opacity: f64,
+    },
     /// Move files of finished stages to the Trash (default: all but the pictures of the video)
     Drop {
         #[command(flatten)]
@@ -169,6 +198,20 @@ fn session_dir(c: &Config, d: &Day) -> Result<(String, PathBuf)> {
         .with_context(|| format!("\"{date}\" is not a day like 2026-12-22"))?;
     let dir = d.session.clone().map_or_else(|| c.session_dir(&date), Ok)?;
     Ok((date, dir))
+}
+
+/// Two values with a sign between them.
+fn two<T: std::str::FromStr>(s: &str, sign: char) -> Option<(T, T)> {
+    let (a, b) = s.split_once(sign)?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+fn size(s: &str) -> Result<(u32, u32), String> {
+    two(s, 'x').ok_or_else(|| "a size is written like 1080x1920".into())
+}
+
+fn place(s: &str) -> Result<(f64, f64), String> {
+    two(s, ',').ok_or_else(|| "a place is written like 0.5,0.5".into())
 }
 
 /// The file is looked at again later, from another folder.
@@ -284,6 +327,25 @@ fn real_main() -> Result<()> {
             look(&s);
             next(&s);
         }
+        Command::Export { day, to, size: (width, height), zoom, center: (x, y), watermark, watermark_at, watermark_size, watermark_opacity } => {
+            let s = Session::load(&session_dir(&config, &day)?.1)?;
+            let mark = watermark.map(|f| absolute(&f)).transpose()?.map(|file| Mark {
+                file,
+                size: watermark_size,
+                x: watermark_at.0,
+                y: watermark_at.1,
+                opacity: watermark_opacity,
+                ..Mark::default()
+            });
+            let to = to.unwrap_or_else(|| s.dir.join(format!("SunLapse {} {width}x{height}.mp4", s.date)));
+            if s.first_stale().is_some() {
+                println!("The latest changes are not in the video; this exports it as it is.");
+            }
+            let r = p.export(&s, &Export { width, height, zoom, x, y, mark }, &to);
+            printer.end(&mut printer.state.lock().unwrap());
+            r?;
+            println!("{}", to.display());
+        }
         Command::Drop { day, stage, dry_run } => {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
             let stages: Vec<Stage> =
@@ -367,7 +429,7 @@ fn report(s: &Session, all: bool) {
         .collect();
     println!("on disk: {}", if used.is_empty() { "only the video".into() } else { used.join(", ") });
     match s.first_stale() {
-        None => println!("video: {}", Pipeline::videos(s).0.display()),
+        None => println!("video: {}", Pipeline::video(s).display()),
         Some(_) => next(s),
     }
 }
