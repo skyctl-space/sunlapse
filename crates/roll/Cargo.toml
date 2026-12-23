@@ -1,0 +1,11 @@
+[package]
+name = "disc-roll"
+description = "Measures how much the picture of a whole solar disc is turned from frame to frame, as with an alt-azimuth mount"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = "1"

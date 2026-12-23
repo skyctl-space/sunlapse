@@ -68,7 +68,14 @@ pub struct Frame {
     pub disc: Option<Disc>,
     pub segment: usize,
     pub rotate: bool,
+    /// By how many degrees the field has turned since the first frame, clockwise as it is seen, besides `rotate`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub roll: f64,
     pub verdict: Verdict,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -185,6 +192,9 @@ pub struct Session {
     pub done: Vec<Done>,
     #[serde(default)]
     pub in_video: Option<InVideo>,
+    /// The size of the aligned pictures that are there. Sessions of earlier versions do not have it.
+    #[serde(default)]
+    pub aligned: Option<Size>,
     /// Seconds that a frame took in each stage the last time.
     #[serde(default)]
     pub pace: BTreeMap<String, f64>,
@@ -236,6 +246,7 @@ impl Session {
             skipped: scan.skipped,
             done: vec![],
             in_video: None,
+            aligned: None,
             pace: BTreeMap::new(),
             dir: dir.into(),
         }
@@ -269,7 +280,7 @@ impl Session {
     pub fn save_work(&self) -> Result<()> {
         Session::update(&self.dir, |d| {
             d.done = self.done.clone();
-            (d.in_video, d.pace) = (self.in_video.clone(), self.pace.clone());
+            (d.in_video, d.aligned, d.pace) = (self.in_video.clone(), self.aligned, self.pace.clone());
             Ok(())
         })?;
         Ok(())
@@ -413,6 +424,9 @@ impl Session {
                 }
                 for f in self.frames.iter().filter(|f| frames.contains(&f.name)) {
                     parts.push(format!("{} {} {:.6e}", f.name, f.rotate, self.light.gain(&f.quality)).into_bytes());
+                    if stage == Stage::Align && self.turns() {
+                        parts.push(format!("turned {:.3}", f.roll).into_bytes());
+                    }
                 }
             }
             Stage::Calibrate | Stage::Finish => return self.wanted(stage),
@@ -510,8 +524,29 @@ impl Session {
     /// The picture size after alignment for the kept frames, and for those of the last alignment.
     pub fn crop(&self) -> (Size, Option<Size>) {
         let size = self.frames.first().map_or(Size { w: 0, h: 0 }, |f| f.size);
-        let of = |keep: &dyn Fn(&Frame) -> bool| crop::common(size, &crate::scan::points(self.frames.iter().enumerate().filter(|(_, f)| keep(f))));
-        (of(&|f| f.verdict.keep), self.done(Stage::Align).map(|d| of(&|f| d.frames.contains(&f.name))))
+        let of = |keep: &dyn Fn(&Frame) -> bool| {
+            let frames = || self.frames.iter().enumerate().filter(|(_, f)| keep(f));
+            if self.turns() {
+                self.turned(frames()).size
+            } else {
+                crop::common(size, &crate::scan::points(frames()))
+            }
+        };
+        let then = self.done(Stage::Align).map(|d| self.aligned.unwrap_or_else(|| of(&|f| d.frames.contains(&f.name))));
+        (of(&|f| f.verdict.keep), then)
+    }
+
+    /// Whether the alignment also turns the pictures back.
+    pub fn turns(&self) -> bool {
+        crate::scan::turns(&self.frames, self.rules.derotate)
+    }
+
+    /// How these frames lie on each other when they are turned back.
+    pub fn turned<'a>(&'a self, frames: impl Iterator<Item = (usize, &'a Frame)>) -> crop::Turned {
+        let points = crate::scan::points(frames);
+        let r = points.first().and_then(|p| self.frames[p.index].disc).map_or(0.0, |d| d.r);
+        let all: Vec<_> = points.into_iter().map(|p| (p, self.frames[p.index].roll)).collect();
+        crop::turned(self.frames.first().map_or(crop::Size { w: 0, h: 0 }, |f| f.size), r, &all)
     }
 
     /// How much larger the picture would be if it was aligned again without the frames discarded since.
@@ -614,6 +649,7 @@ mod tests {
             disc: Some(Disc { x: 500.0 + i as f64, y: 700.0, r: 600.0, fitted: true }),
             segment: 0,
             rotate: false,
+            roll: 0.0,
             verdict: Verdict::keep(),
         }
     }

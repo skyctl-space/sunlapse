@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 use sunlapse_core::looks::{self, Settings};
+use sunlapse_core::scan::{self, Derotate};
 use sunlapse_core::session::{Session, Stage, Step, Verdict};
 use sunlapse_core::space;
 use sunlapse_develop::{Color, Kind, Sharpening, Tone};
@@ -171,6 +172,15 @@ impl Review {
                 self.change(date()?, |s| {
                     let at = old.iter().map(|c| index(s, &c.frame)).collect::<Result<Vec<_>>>()?;
                     at.into_iter().zip(old).for_each(|(i, c)| s.frames[i].verdict = c.verdict);
+                    Ok(())
+                })
+            }
+            // whether the pictures of an alt-azimuth mount are turned back
+            "derotate" => {
+                let on = a["on"].as_bool().context("on or off?")?;
+                self.change(date()?, |s| {
+                    ensure!(!on || scan::span(&s.frames) > 0.0, "no turning field was measured on this day");
+                    s.rules.derotate = if on { Derotate::On } else { Derotate::Off };
                     Ok(())
                 })
             }
@@ -528,6 +538,7 @@ impl Review {
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).map(|c| &c.after).collect::<Vec<_>>(),
             "size": { "now": now, "aligned": then, "stack": s.frames.first().map(|f| f.size) }, "realign_gain": s.realign_gain(),
+            "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns() },
             "sharpest": s.by_sharpness(), "tune_on": s.to_tune_on(),
             "keys": {
                 "new": { "calibrated": s.wanted(Stage::Calibrate), "processed": s.wanted(Stage::Finish) },
@@ -539,6 +550,7 @@ impl Review {
                 "stale": s.first_stale().map(|t| t.to_string()),
                 "sharpening": made.is_some() && differs(Kind::Sharpening, Stage::Calibrate, &video.calibrate),
                 "color": made.is_some() && differs(Kind::Color, Stage::Finish, &video.finish),
+                "field": s.done(Stage::Align).is_some() && scan::span(&s.frames) > 0.0 && !s.is_current_for(Stage::Align),
                 "left_out": video.frames.iter().filter(|f| !kept.contains(f)).count(),
                 "taken_back": if made.is_some() { kept.iter().filter(|f| !video.frames.contains(**f)).count() } else { 0 },
                 "seconds": plan.iter().map(|p| p.seconds).sum::<f64>(),
@@ -678,6 +690,7 @@ mod tests {
             disc: None,
             segment: 0,
             rotate: false,
+            roll: 0.0,
             verdict: if i == 1 { Verdict::auto("dark: level 10 %".into()) } else { Verdict::keep() },
         };
         let scan = Scan { frames: (0..4).map(frame).collect(), cuts: vec![], skipped: vec![] };

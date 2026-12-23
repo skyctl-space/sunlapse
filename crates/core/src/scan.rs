@@ -24,6 +24,17 @@ pub enum Orient {
     Off,
 }
 
+/// Whether the pictures of a whole disc are turned back, as an alt-azimuth mount needs it (ADR 0016).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Derotate {
+    /// When the field was seen to turn.
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 /// What aligned the frames. Now it is always the limb fit; version 0.1 could also use ImPPG.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -41,6 +52,7 @@ pub struct Rules {
     pub orient: Orient,
     /// Turn every frame from this local time (HHMMSS) on, instead of looking for the flip.
     pub rotate_after: Option<String>,
+    pub derotate: Derotate,
     /// Grades that are discarded; the others are only marked.
     pub discard: Vec<String>,
     /// The most frames dropped for the crop (a fraction of all), and the least area a dropped group has to gain.
@@ -54,6 +66,7 @@ impl Default for Rules {
             aligner: Aligner::Limb,
             orient: Orient::Before,
             rotate_after: None,
+            derotate: Derotate::Auto,
             discard: ["dark", "dim", "patchy"].map(String::from).to_vec(),
             crop_budget: 0.01,
             crop_min_gain: 0.05,
@@ -103,6 +116,30 @@ struct Read {
     edge: Vec<(f64, f64)>,
     near: Option<Circle>,
     free_radius: Option<f64>,
+    /// A small copy when the whole disc is in the picture, to see how the field turns.
+    small: Option<Reduced>,
+}
+
+/// A picture made smaller by averaging `k` x `k` pixels.
+struct Reduced {
+    k: usize,
+    w: usize,
+    h: usize,
+    data: Vec<f32>,
+}
+
+impl Reduced {
+    fn new(w: usize, h: usize, d: &[f32], k: usize) -> Reduced {
+        let (sw, sh) = (w / k, h / k);
+        let mean = |i: usize| (0..k).map(|y| d[(i / sw * k + y) * w + i % sw * k..][..k].iter().sum::<f32>()).sum::<f32>() / (k * k) as f32;
+        Reduced { k, w: sw, h: sh, data: (0..sw * sh).map(mean).collect() }
+    }
+
+    /// The features of the disc at this place of the large picture.
+    fn disc(&self, d: Disc) -> disc_roll::Disc {
+        let at = |v: f64| (v - (self.k - 1) as f64 / 2.0) / self.k as f64;
+        disc_roll::Disc::new(self.w, self.h, &self.data, at(d.x), at(d.y), d.r / self.k as f64)
+    }
 }
 
 /// The part of the recorder's notes file that matters here.
@@ -146,13 +183,20 @@ fn read_one(source: &Path, path: &Path) -> Result<Read> {
             as f64
             / 1000.0;
     let kept = card("KEPTBRIT").and_then(|v| v.parse().ok());
-    let measure = measure::from_cards(&cards).or_else(|| measure::measure(w, h, &data, kept, false));
+    let mut measure = measure::from_cards(&cards).or_else(|| measure::measure(w, h, &data, kept, false));
     let peak = data.iter().copied().filter(|v| v.is_finite()).fold(0.0f32, f32::max);
     let n = notes(source, path);
     let disc = fit_disc(w, h, &data, peak, n.disc).or(n.disc);
     let near = disc.map(|d| Circle { x: d.x, y: d.y, r: d.r });
     let edge = near.map(|c| limb_align::edge(w, h, &data, c)).unwrap_or_default();
     let free_radius = near.and_then(|c| limb_align::fit(&edge, c, None)).map(|f| f.circle.r);
+    let whole = near.filter(|c| crop::room(Size { w: w as u32, h: h as u32 }, c.x, c.y) > c.r * 0.99);
+    // guessed from a whole disc, a band along the tiles' edge is mostly the Sun's own structure moving over that place; the recorder's own
+    // number for the band still counts
+    if let Some(m) = measure.as_mut().filter(|_| whole.is_some()) {
+        m.border_img = None;
+    }
+    let small = whole.map(|c| Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1)));
     let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let clock = name.split('_').find(|p| p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit())).unwrap_or("").to_string();
     Ok(Read {
@@ -171,6 +215,7 @@ fn read_one(source: &Path, path: &Path) -> Result<Read> {
             disc: disc.map(|d| Disc { fitted: false, ..d }),
             segment: 0,
             rotate: false,
+            roll: 0.0,
             verdict: Verdict::keep(),
             name,
         },
@@ -181,6 +226,7 @@ fn read_one(source: &Path, path: &Path) -> Result<Read> {
         edge,
         near,
         free_radius,
+        small,
     })
 }
 
@@ -249,6 +295,7 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     grade(&mut reads, rules);
     fit_limbs(&mut reads);
     let cuts = orientation(&mut reads, rules)?;
+    field_rotation(&mut reads);
     let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
     drop_bumps(&mut frames, rules);
     Ok(Scan { frames, cuts, skipped })
@@ -343,6 +390,32 @@ fn orientation(reads: &mut [Read], rules: &Rules) -> Result<Vec<Cut>> {
     Ok(cuts)
 }
 
+/// Measures how the field turns, on days that show the whole disc. It comes on top of the half turn after a meridian flip.
+fn field_rotation(reads: &mut [Read]) {
+    if reads.iter().filter(|r| r.small.is_some()).count() * 2 < reads.len() {
+        return;
+    }
+    let frames: Vec<disc_roll::Frame> = reads
+        .par_iter()
+        .map(|r| {
+            let f = &r.frame;
+            let good = f.verdict.keep && matches!(f.quality.grade.as_str(), "good" | "");
+            let disc = r.small.as_ref().zip(f.disc.filter(|d| d.fitted)).map(|(s, d)| s.disc(d));
+            disc_roll::Frame { time: f.time, quality: if good { f.quality.sharp } else { -1.0 }, disc }
+        })
+        .collect();
+    let Some(m) = disc_roll::measure(&frames).filter(|m| m.noise < 1.0) else { return };
+    let turned: Vec<f64> = reads.iter().map(|r| if r.frame.rotate { 180.0 } else { 0.0 }).collect();
+    // what was turned by half a circle has that much less to go
+    let first = m.angles[0] - turned[0];
+    let mut last = 0.0;
+    for ((r, a), t) in reads.iter_mut().zip(&m.angles).zip(&turned) {
+        let a = a - t - first;
+        last += (a - last + 180.0).rem_euclid(360.0) - 180.0;
+        r.frame.roll = (last * 1e4).round() / 1e4;
+    }
+}
+
 /// The disc's centres of the chosen frames in the session's orientation.
 pub fn points<'a>(frames: impl Iterator<Item = (usize, &'a Frame)>) -> Vec<Point> {
     frames
@@ -358,12 +431,47 @@ fn drop_bumps(frames: &mut [Frame], rules: &Rules) {
     let kept: Vec<_> = frames.iter().enumerate().filter(|(_, f)| f.verdict.keep).collect();
     let budget = (kept.len() as f64 * rules.crop_budget).ceil() as usize;
     let pts = points(kept.into_iter());
+    if turns(frames, rules.derotate) {
+        return drop_cut(frames, &pts, budget, rules.crop_min_gain);
+    }
     for d in crop::worst(frames[0].size, &pts, budget, rules.crop_min_gain) {
         for i in &d.indices {
             let with = if d.indices.len() > 1 { format!(" together with {} more", d.indices.len() - 1) } else { String::new() };
             frames[*i].verdict =
                 Verdict::auto(format!("bump: dropping it{with} enlarges the picture by {:.0} % to {} x {}", d.gain * 100.0, d.after.w, d.after.h));
         }
+    }
+}
+
+/// How far the field turned over the day, in degrees.
+pub fn span(frames: &[Frame]) -> f64 {
+    let (lo, hi) = frames.iter().fold((0.0f64, 0.0f64), |a, f| (a.0.min(f.roll), a.1.max(f.roll)));
+    hi - lo
+}
+
+/// Less than this is not turned back by itself: it is hardly seen, and a day with only a few spots cannot be measured better.
+const WORTH: f64 = 1.0;
+
+pub fn turns(frames: &[Frame], how: Derotate) -> bool {
+    match how {
+        Derotate::Off => false,
+        Derotate::On => span(frames) > 0.0,
+        Derotate::Auto => span(frames) >= WORTH,
+    }
+}
+
+/// With a turning field, the frame in which the disc is closest to an edge decides how much sky all of them have.
+fn drop_cut(frames: &mut [Frame], pts: &[Point], budget: usize, min_gain: f64) {
+    let mut room: Vec<(f64, usize)> = pts.iter().map(|p| (crop::room(frames[p.index].size, p.x, p.y).max(1.0), p.index)).collect();
+    room.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let gain = |k: usize| (room[k].0 / room[0].0).powi(2) - 1.0;
+    let best = (1..=budget.min(room.len().saturating_sub(2)))
+        .filter(|k| gain(*k) >= min_gain)
+        .max_by(|a, b| (gain(*a) / *a as f64).total_cmp(&(gain(*b) / *b as f64)));
+    let Some(k) = best else { return };
+    let size = 2 * room[k].0 as u32;
+    for (_, i) in &room[..k] {
+        frames[*i].verdict = Verdict::auto(format!("bump: dropping it enlarges the picture by {:.0} % to {size} x {size}", gain(k) * 100.0));
     }
 }
 

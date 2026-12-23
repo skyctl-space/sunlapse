@@ -1,0 +1,27 @@
+# 15. A run makes the full video; a smaller copy is an extra step
+
+- Status: Accepted
+- Date: 2026-12-23
+
+## Context
+
+A run made two videos: the full picture in HEVC, and a copy of 1920 x 1080 with the middle cut out. The part that is worth showing is seldom exactly in the middle, a phone wants a tall picture, and somebody who only looks at the day needs neither.
+
+## Decision
+
+**A run makes one video,** `SunLapse DATE full.mov`, with every pixel of the aligned frames.
+
+**Exporting is a step of its own, after it, and optional.** It has a size, a part of the picture that is chosen by dragging a frame over it, and a watermark: a picture file, with its size, place and strength. What is exported is a file wherever the user wants it, H.264 in MP4. It is not part of the day: nothing becomes out of date when it is changed, and SunLapse does not follow what becomes of the file.
+
+**The copy is made from the video,** not from the pictures. It works after the pictures were deleted, and takes seconds.
+
+**The choices are remembered for the next day,** with the rest of the window's state, not in the day.
+
+## Alternatives considered
+
+- **Exporting in every run, with the last choices:** it takes time and makes files that nobody asked for.
+- **Exporting from the finished pictures:** no loss from encoding twice, but the first encoding is good enough that no difference was seen.
+
+## Consequences
+
+Copies of 1920 x 1080 from earlier versions stay in the day's folder and are not brought up to date.

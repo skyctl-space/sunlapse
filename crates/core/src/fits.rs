@@ -111,6 +111,37 @@ pub fn write_window(source: &Path, target: &Path, x: f64, y: f64, ow: usize, oh:
     write(target, &cards, ow, oh, &out, &[format!("aligned on the limb, moved by {:.2} {:.2}", -x, -y)])
 }
 
+/// Copies a picture turned back by `angle` degrees around the disc's middle, seen from the top.
+pub fn write_turned(source: &Path, target: &Path, middle: (f64, f64), angle: f64, t: &crate::crop::Turned) -> Result<()> {
+    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    let Parsed { cards, w, h, bottom_up, pixels } = parse(&bytes).with_context(|| source.display().to_string())?;
+    let (ow, oh) = (t.size.w as usize, t.size.h as usize);
+    // with the bottom row first everything is seen in a mirror, also the way it turns
+    let (y, a, top) = if bottom_up { (h as f64 - 1.0 - middle.1, -angle, 1.0 - t.corner.1 - oh as f64) } else { (middle.1, angle, t.corner.1) };
+    let mut out = limb_align::turned(w, h, &pixels, (middle.0, y), a, (t.corner.0, top), (ow, oh));
+    if let Some(r) = t.round {
+        even_sky(&mut out, ow, (t.corner.0, top), r);
+    }
+    write(target, &cards, ow, oh, &out, &[format!("aligned on the limb and turned by {:.3} degrees", -angle)])
+}
+
+/// Beyond the radius there are corners that not every frame has. They get the brightness that the sky has there, without a visible edge.
+fn even_sky(d: &mut [f32], w: usize, corner: (f64, f64), radius: f64) {
+    let fade = 0.05 * radius;
+    let far = |i: usize| (corner.0 + (i % w) as f64).hypot(corner.1 + (i / w) as f64);
+    let mut ring: Vec<f32> = (0..d.len()).filter(|i| (radius - fade..radius).contains(&far(*i))).map(|i| d[i]).collect();
+    if ring.is_empty() {
+        return;
+    }
+    let mid = ring.len() / 2;
+    let sky = *ring.select_nth_unstable_by(mid, f32::total_cmp).1;
+    for (i, v) in d.iter_mut().enumerate() {
+        let k = ((radius - far(i)) / fade).clamp(0.0, 1.0) as f32;
+        let k = k * k * (3.0 - 2.0 * k);
+        *v = *v * k + sky * (1.0 - k);
+    }
+}
+
 /// Makes the sharpened copy of an aligned picture: `f` gets the pixels (0 to 1) and the width, and what it returns is written with 16 bits.
 pub fn write_sharpened(source: &Path, target: &Path, f: impl FnOnce(&[f32], usize) -> Vec<f32>) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;

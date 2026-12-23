@@ -208,6 +208,41 @@ pub fn window(w: usize, h: usize, d: &[f32], x: f64, y: f64, ow: usize, oh: usiz
     out
 }
 
+/// The `ow` x `oh` pixels around the point `middle`, turned back by `angle` degrees (clockwise as it is seen): the first one lies at `corner`
+/// from the middle, in the picture that is made. Resampled once, like `window`.
+pub fn turned(w: usize, h: usize, d: &[f32], middle: (f64, f64), angle: f64, corner: (f64, f64), (ow, oh): (usize, usize)) -> Vec<f32> {
+    assert_eq!(d.len(), w * h);
+    const PARTS: usize = 512;
+    let table: Vec<[f32; 6]> = (0..=PARTS).map(|i| lanczos(i as f64 / PARTS as f64)).collect();
+    let (s, c) = angle.to_radians().sin_cos();
+    let mut out = vec![0f32; ow * oh];
+    for (j, line) in out.chunks_exact_mut(ow).enumerate() {
+        let y = corner.1 + j as f64;
+        for (i, v) in line.iter_mut().enumerate() {
+            let x = corner.0 + i as f64;
+            let (px, py) = (middle.0 + c * x - s * y, middle.1 + s * x + c * y);
+            let (ix, iy) = (px.floor(), py.floor());
+            let (kx, ky) = (&table[((px - ix) * PARTS as f64).round() as usize], &table[((py - iy) * PARTS as f64).round() as usize]);
+            let (ix, iy) = (ix as isize, iy as isize);
+            let (mut sum, mut lo, mut hi) = (0.0, f32::MAX, f32::MIN);
+            for (n, ky) in ky.iter().enumerate() {
+                let row = (iy + n as isize - 2).clamp(0, h as isize - 1) as usize * w;
+                let mut part = 0.0;
+                for (m, kx) in kx.iter().enumerate() {
+                    let p = d[row + (ix + m as isize - 2).clamp(0, w as isize - 1) as usize];
+                    part += kx * p;
+                    if (1..5).contains(&n) && (1..5).contains(&m) {
+                        (lo, hi) = (lo.min(p), hi.max(p));
+                    }
+                }
+                sum += ky * part;
+            }
+            *v = sum.clamp(lo, hi);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,6 +304,21 @@ mod tests {
         let r = fit(&edge(W, H, &sun(c), guess), guess, None).unwrap().circle;
         let q = fit(&edge(W - 20, H - 20, &o, guess), guess, Some(r.r)).unwrap().circle;
         assert!((r.x - q.x - 10.4).abs() < 0.05 && (r.y - q.y - 4.7).abs() < 0.05, "{r:?} {q:?}");
+    }
+
+    #[test]
+    fn a_turned_picture_is_turned_back() {
+        // a place at the angle a from the middle is seen at a + 30
+        let at = |i: usize| ((i % W) as f64 - 400.3, (i / W) as f64 - 350.6);
+        let mark = |x: f64, y: f64| ((-((x - 120.0).powi(2) + (y + 40.0).powi(2)) / 200.0).exp()) as f32;
+        let (s, c) = 30f64.to_radians().sin_cos();
+        let seen: Vec<f32> = (0..W * H).map(at).map(|(x, y)| mark(c * x + s * y, -s * x + c * y)).collect();
+        let o = turned(W, H, &seen, (400.3, 350.6), 30.0, (-200.0, -150.0), (400, 300));
+        let worst = o.iter().enumerate().map(|(i, v)| (v - mark((i % 400) as f64 - 200.0, (i / 400) as f64 - 150.0)).abs()).fold(0.0, f32::max);
+        assert!(worst < 0.005, "{worst}");
+        // without an angle it is the same as a move
+        let (a, b) = (turned(W, H, &seen, (400.25, 350.5), 0.0, (-100.0, -100.0), (200, 200)), window(W, H, &seen, 300.25, 250.5, 200, 200));
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 0.002));
     }
 
     #[test]

@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use sunlapse_core::crop::Size;
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
-use sunlapse_core::session::{InVideo, Session, Stage, TRIES};
+use sunlapse_core::session::{Frame, InVideo, Session, Stage, TRIES};
 use sunlapse_core::{fits, scan, space};
 use sunlapse_develop::{Color, Kind, Sharpening};
 
@@ -257,10 +258,13 @@ impl Pipeline<'_> {
                 Ok(())
             })?;
         }
-        if let Err(e) = self.align_on_limb(s, &part) {
-            let _ = std::fs::remove_dir_all(&part);
-            return Err(e);
-        }
+        let size = match self.align_on_limb(s, &part) {
+            Ok(size) => size,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&part);
+                return Err(e);
+            }
+        };
         s.clear(Stage::Align)?;
         s.save_work()?; // from here on the old alignment is gone
         for f in s.kept() {
@@ -270,29 +274,43 @@ impl Pipeline<'_> {
         let _ = std::fs::remove_dir_all(&part);
         let _ = std::fs::remove_dir_all(s.dir.join(TRIES));
         s.set_done(Stage::Align, self.names(s));
+        s.aligned = Some(size);
         Ok(())
     }
 
-    fn align_on_limb(&self, s: &Session, out: &Path) -> Result<()> {
+    fn align_on_limb(&self, s: &Session, out: &Path) -> Result<Size> {
         // a frame that was brought back although its limb was not found
         let lost: Vec<String> = s.kept().filter(|f| !f.disc.is_some_and(|d| d.fitted)).map(|f| f.clock.clone()).collect();
         ensure!(lost.is_empty(), "the Sun's edge was not found in {}: leave these frames out", lost.join(", "));
         let frames: Vec<_> = s.kept().enumerate().collect();
         let centres = scan::points(frames.iter().copied());
+        let done = AtomicUsize::new(0);
+        let one = |f: &Frame, write: &dyn Fn(&Path, &Path) -> Result<()>| {
+            go_on(self.stop)?;
+            write(&s.path(Stage::Blink, &f.name), &out.join(Stage::Align.file(&f.name)))?;
+            (self.events)(Event::Progress(Stage::Align, (done.fetch_add(1, Ordering::Relaxed) + 1) as f64 / frames.len() as f64));
+            anyhow::Ok(())
+        };
+        if s.turns() {
+            let t = s.turned(s.frames.iter().enumerate().filter(|(_, f)| f.verdict.keep));
+            ensure!(
+                t.size.w >= 64 && t.size.h >= 64,
+                "the frames share only {} x {} pixels; leave out the ones where the Sun was elsewhere",
+                t.size.w,
+                t.size.h
+            );
+            frames.par_iter().zip(&centres).try_for_each(|((_, f), c)| one(f, &|from, to| fits::write_turned(from, to, (c.x, c.y), f.roll, &t)))?;
+            self.note(format!("the field turned by {:.1} degrees, which is taken back; picture {} x {}", scan::span(&s.frames), t.size.w, t.size.h));
+            return Ok(t.size);
+        }
         let first = centres.first().context("no frames to align")?;
         let moves: Vec<(f64, f64)> = centres.iter().map(|c| (first.x - c.x, first.y - c.y)).collect();
         let size = frames[0].1.size;
         let (left, top, w, h) = limb_align::common(size.w as usize, size.h as usize, &moves);
         ensure!(w >= 64 && h >= 64, "the frames share only {w} x {h} pixels; discard the ones where the Sun was elsewhere (sunlapse status)");
-        let done = AtomicUsize::new(0);
-        frames.par_iter().zip(&moves).try_for_each(|((_, f), m)| {
-            go_on(self.stop)?;
-            fits::write_window(&s.path(Stage::Blink, &f.name), &out.join(Stage::Align.file(&f.name)), left - m.0, top - m.1, w, h)?;
-            (self.events)(Event::Progress(Stage::Align, (done.fetch_add(1, Ordering::Relaxed) + 1) as f64 / frames.len() as f64));
-            anyhow::Ok(())
-        })?;
+        frames.par_iter().zip(&moves).try_for_each(|((_, f), m)| one(f, &|from, to| fits::write_window(from, to, left - m.0, top - m.1, w, h)))?;
         self.note(format!("picture after alignment: {w} x {h}"));
-        Ok(())
+        Ok(Size { w: w as u32, h: h as u32 })
     }
 
     fn note_left_out(&self, what: &str, left_out: &[String]) {
@@ -363,9 +381,8 @@ mod tests {
     use super::*;
     use crate::Stopped;
     use std::os::unix::fs::PermissionsExt;
-    use sunlapse_core::crop::Size;
     use sunlapse_core::scan::{Rules, Scan};
-    use sunlapse_core::session::{Frame, Quality, Verdict};
+    use sunlapse_core::session::{Quality, Verdict};
 
     /// Stands in for ffmpeg: writes the videos.
     const FFMPEG: &str = "#!/bin/sh\nfor a; do case \"$a\" in *.mov) echo x > \"$a\";; esac; done";
@@ -403,6 +420,7 @@ mod tests {
             disc: None,
             segment: 0,
             rotate: false,
+            roll: 0.0,
             verdict: Verdict::keep(),
         };
         let scan = Scan { frames: (0..40).map(frame).collect(), cuts: vec![], skipped: vec![] };

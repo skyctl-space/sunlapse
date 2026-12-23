@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
 use sunlapse_core::looks;
-use sunlapse_core::scan::Orient;
+use sunlapse_core::scan::{span, Derotate, Orient};
 use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::space;
 use sunlapse_develop::Kind;
@@ -29,6 +29,16 @@ struct Day {
     /// The session's folder (default: YYMMDD in the sessions folder of the settings)
     #[arg(long)]
     session: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DerotateArg {
+    /// When the field was seen to turn
+    Auto,
+    /// Always, if a turn was measured
+    On,
+    /// Leave the pictures as recorded
+    Off,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -80,6 +90,9 @@ enum Command {
         /// Turn every frame from this local time on (HHMMSS) instead of looking for the flip
         #[arg(long)]
         rotate_after: Option<String>,
+        /// Turn the pictures of an alt-azimuth mount back: when the field was seen to turn, always, or never
+        #[arg(long)]
+        derotate: Option<DerotateArg>,
         /// Do this stage and the later ones again, even if nothing changed
         #[arg(long)]
         from: Option<StageArg>,
@@ -267,7 +280,7 @@ fn real_main() -> Result<()> {
     let events = |e: Event| printer.event(e);
     let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
-        Command::Run { day, source, target, orient, rotate_after, from, fps } => {
+        Command::Run { day, source, target, orient, rotate_after, derotate, from, fps } => {
             let (date, dir) = session_dir(&config, &day)?;
             let mut with = config.clone();
             let orient = orient.map(|o| match o {
@@ -290,6 +303,13 @@ fn real_main() -> Result<()> {
             let mut s = Pipeline { config: &with, events: &events, stop: &NEVER }.open(&date, &dir, source.as_deref(), target.as_deref())?;
             if !fresh && change(&mut s.rules) {
                 p.rescan(&mut s)?;
+            }
+            if let Some(d) = derotate {
+                s.rules.derotate = match d {
+                    DerotateArg::Auto => Derotate::Auto,
+                    DerotateArg::On => Derotate::On,
+                    DerotateArg::Off => Derotate::Off,
+                };
             }
             if let Some(f) = fps {
                 s.video.fps = f;
@@ -407,6 +427,13 @@ fn report(s: &Session, all: bool) {
             None => "NOT CLEAR, taken as no flip: check this one",
         };
         println!("  {} to {}: {what} (match {:.2} as it is, {:.2} turned)", c.before, c.after, c.same, c.turned);
+    }
+    let field = span(&s.frames);
+    if field > 0.0 {
+        println!(
+            "the field turned by {field:.1} degrees over the day{}",
+            if s.turns() { ", which is taken back" } else { "; this is left as it is" }
+        );
     }
     let (crop, _) = s.crop();
     println!("picture after alignment: about {} x {}", crop.w, crop.h);

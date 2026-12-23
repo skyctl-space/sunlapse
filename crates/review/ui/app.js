@@ -298,6 +298,13 @@ const decide = attempt(async (frames, keep) => {
   toast(text + (keep && smaller() ? `. The whole picture gets smaller, ${pixels(s.size.now)}` : ''));
   refresh();
 });
+const derotate = attempt(async () => {
+  if (playing) play(false);
+  const on = !s.field.back, text = on ? 'Every frame will be turned back' : 'The frames will stay as recorded';
+  await change('derotate', { on });
+  undo.push({ text, run: () => change('derotate', { on: !on }) });
+  toast(text); refresh();
+});
 function toss() {
   if (playing) return play(false);                         // the eye is later than the video: stop first, then choose the frame
   const f = selected(); decide(f, !f.some(i => s.frames[i].verdict.keep));
@@ -356,6 +363,7 @@ function news() {                                          // what is decided bu
   const n = s.next, p = [];
   if (n.sharpening) p.push('new sharpening');
   if (n.color) p.push('new color');
+  if (n.field) p.push(s.field.back ? 'the field turned back' : 'the field left turning');
   if (n.left_out) p.push(count(n.left_out, 'frame') + ' left out');
   if (n.taken_back) p.push(n.taken_back + ' taken back');
   return p.length ? p.join(', ') : n.stale ? 'some changes' : '';
@@ -528,7 +536,13 @@ function list() {
   $('n-out').textContent = `${out} out`;
   $('size-line').firstElementChild.replaceChildren(el('span', { className: 'num', textContent: `Picture ${pixels(z.aligned || z.now)}. ` }),
     smaller() ? `With the frames taken back it gets smaller, ${pixels(z.now)}, for the whole video.` : 'Every kept frame fills it.');
-  $('realign').hidden = gain < 1 || !z.aligned || work.running; $('realign').textContent = `Align again for ${gain} % more picture`;
+  const turning = s.field.turned >= 1 || s.field.back;
+  $('field').hidden = $('derotate').hidden = !turning; $('derotate').disabled = work.running;
+  if (turning) {
+    $('field').textContent = `The camera’s view turned by ${s.field.turned}° over the day, as with an alt-azimuth mount. ${s.field.back ? 'Every frame is turned back.' : 'The frames stay as recorded.'}`;
+    $('derotate').textContent = s.field.back ? 'Let it turn, as recorded' : 'Turn every frame back';
+  }
+  $('realign').hidden = s.next.field || gain < 1 || !z.aligned || work.running; $('realign').textContent = `Align again for ${gain} % more picture`;
   $('realign').title = 'Makes every frame again, ' + about(s.disk.again);
 }
 
@@ -936,7 +950,7 @@ all('#size button').forEach(b => (b.onclick = () => b.dataset.by ? closer(+b.dat
 $('play').onclick = () => play(!playing);
 $('toss').onclick = toss; $('undo').onclick = $('toast').lastElementChild.onclick = back;
 $('unselect').onclick = () => { from = null; refresh(); };
-$('run').onclick = () => run(s.date); $('realign').onclick = () => run(s.date, 'align');
+$('run').onclick = () => run(s.date); $('derotate').onclick = derotate; $('realign').onclick = () => run(s.date, 'align');
 $('stop').onclick = attempt(async () => { stopping = true; head(); await call('stop'); });
 $('revert').onclick = () => newLook('use', { sharpening: s.looks.sharpening.video, color: s.looks.color.video }, 'the settings of the video');
 $('error').lastElementChild.onclick = () => ($('error').hidden = true);

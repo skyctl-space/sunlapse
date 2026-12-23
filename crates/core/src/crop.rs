@@ -37,6 +37,43 @@ pub fn common(frame: Size, pts: &[Point]) -> Size {
     Size { w: left(frame.w, spread(|p| p.x)), h: left(frame.h, spread(|p| p.y)) }
 }
 
+/// The picture that is left when the frames are turned around the disc's middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    pub size: Size,
+    /// The first pixel, from the disc's middle.
+    pub corner: (f64, f64),
+    /// Only what is within this distance of the middle is in every frame. Beyond it there is nothing but sky, and that is made even.
+    pub round: Option<f64>,
+}
+
+/// How far the disc's middle is from the nearest edge of the frame.
+pub fn room(frame: Size, x: f64, y: f64) -> f64 {
+    x.min(frame.w as f64 - 1.0 - x).min(y).min(frame.h as f64 - 1.0 - y)
+}
+
+/// `pts` has the disc's middle and the angle of every frame, `r` the disc's radius. While the frames are turned by a few degrees only, the
+/// part that all of them have is a rectangle that is wide enough. With more it would cut the disc: then it is the circle that they share.
+pub fn turned(frame: Size, r: f64, pts: &[(Point, f64)]) -> Turned {
+    let half: Vec<(f64, f64, f64, f64)> = pts
+        .iter()
+        .map(|(p, a)| {
+            let (s, c) = a.to_radians().sin_cos();
+            (p.x.min(frame.w as f64 - 1.0 - p.x), p.y.min(frame.h as f64 - 1.0 - p.y), s.abs().max(1e-9), c.abs().max(1e-9))
+        })
+        .collect();
+    let circle = pts.iter().map(|(p, _)| room(frame, p.x, p.y)).fold(f64::MAX, f64::min).clamp(0.0, 1e5);
+    let high = |a: f64| half.iter().map(|(x, y, s, c)| ((x - a * c) / s).min((y - a * s) / c)).fold(f64::MAX, f64::min).max(0.0);
+    let area = |a: &f64| a * high(*a);
+    let best = (1..400).map(|i| i as f64 / 400.0 * frame.w as f64 / 2.0).max_by(|a, b| area(a).total_cmp(&area(b))).unwrap_or(0.0);
+    let (a, b) = (best.floor(), high(best).floor());
+    if a.min(b) >= circle.min(1.12 * r) - 1.0 && a * b >= 0.9 * circle * circle {
+        return Turned { size: Size { w: 2 * a as u32, h: 2 * b as u32 }, corner: (0.5 - a, 0.5 - b), round: None };
+    }
+    let c = circle.floor();
+    Turned { size: Size { w: 2 * c as u32, h: 2 * c as u32 }, corner: (0.5 - c, 0.5 - c), round: Some(c - 1.0) }
+}
+
 /// Frames worth dropping for the crop, with the area gained by each group, as a fraction of the area before it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drop {
@@ -88,6 +125,21 @@ pub fn worst(frame: Size, pts: &[Point], budget: usize, min_gain: f64) -> Vec<Dr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turning_field_keeps_the_whole_disc() {
+        let f = Size { w: 1900, h: 1400 };
+        let day = |span: f64| (0..50).map(|i| (Point { index: i, x: 950.0, y: 700.0 }, span * i as f64 / 49.0)).collect::<Vec<_>>();
+        let (few, many) = (turned(f, 560.0, &day(2.0)), turned(f, 560.0, &day(140.0)));
+        assert!(few.round.is_none() && few.size.w > 1700 && few.size.h > 1290, "{few:?}");
+        assert!(many.round.is_some() && many.size.w == many.size.h && many.size.w > 1390, "{many:?}");
+        // every pixel of the rectangle is in every frame
+        for (_, a) in day(2.0) {
+            let (s, c) = a.to_radians().sin_cos();
+            let (x, y) = few.corner;
+            assert!((c * x).abs() + (s * y).abs() <= 950.0 && (s * x).abs() + (c * y).abs() <= 700.0);
+        }
+    }
 
     const FRAME: Size = Size { w: 1000, h: 800 };
 
