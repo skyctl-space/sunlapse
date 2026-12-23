@@ -188,7 +188,18 @@ fn main() {
                 answer.respond(b.body(body).expect("a valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, choose_logo, choose_export, open_page, open_video, reveal, update::look_for_update, update::update])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            choose_look,
+            choose_path,
+            choose_logo,
+            choose_export,
+            open_page,
+            open_video,
+            reveal,
+            update::look_for_update,
+            update::update
+        ])
         .build(tauri::generate_context!())
         .expect("the window could not be opened")
         .run(|app, e| {
