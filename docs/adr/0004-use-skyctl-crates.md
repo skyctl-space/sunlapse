@@ -1,6 +1,6 @@
 # 4. Read and grade stacks with SkyCtl's own crates
 
-- Status: Accepted
+- Status: Accepted; amended by [0012](0012-releases.md): the stack code is a copy that is compared with SkyCtl's
 - Date: 2026-12-22
 
 ## Context

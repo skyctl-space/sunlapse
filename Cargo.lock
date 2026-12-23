@@ -3220,8 +3220,8 @@ dependencies = [
  "serde",
  "serde_json",
  "skyctl-core",
- "skyctl-stack",
  "skyctl-tracking",
+ "sunlapse-stacks",
  "trash",
 ]
 
@@ -3234,10 +3234,19 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
- "skyctl-stack",
  "sunlapse-core",
+ "sunlapse-stacks",
  "sunlapse-tools",
  "tiny_http",
+]
+
+[[package]]
+name = "sunlapse-stacks"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "skyctl-stack",
 ]
 
 [[package]]
@@ -3252,9 +3261,10 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
- "skyctl-stack",
  "sunlapse-core",
+ "sunlapse-stacks",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]

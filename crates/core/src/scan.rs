@@ -7,9 +7,9 @@ use anyhow::{ensure, Context, Result};
 use limb_align::Circle;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use skyctl_stack::measure::{self, GradeInput, Measure};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use sunlapse_stacks::measure::{self, GradeInput, Measure};
 
 /// Which orientation the whole day gets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,7 +137,7 @@ fn fit_disc(w: usize, h: usize, data: &[f32], peak: f32, noted: Option<Disc>) ->
 }
 
 fn read_one(source: &Path, path: &Path) -> Result<Read> {
-    let (w, h, data, cards) = skyctl_stack::fits::read_with_cards(path).map_err(anyhow::Error::msg)?;
+    let (w, h, data, cards) = sunlapse_stacks::fits::read_with_cards(path).map_err(anyhow::Error::msg)?;
     let card = |k: &str| cards.iter().find(|c| c.0 == k).map(|c| c.1.as_str());
     ensure!(card("NAXIS") != Some("3"), "a colour stack; only monochrome ones are supported");
     let obs = card("DATE-OBS").context("no DATE-OBS in the header")?.to_string();
@@ -297,7 +297,7 @@ fn fit_limbs(reads: &mut [Read]) {
 }
 
 fn small(f: &Frame) -> Result<Small> {
-    let (w, h, d) = skyctl_stack::fits::read(&f.source).map_err(anyhow::Error::msg)?;
+    let (w, h, d) = sunlapse_stacks::fits::read(&f.source).map_err(anyhow::Error::msg)?;
     Ok(Small::new(w, h, &d))
 }
 

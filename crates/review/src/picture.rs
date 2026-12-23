@@ -178,7 +178,7 @@ struct Grey {
 impl Grey {
     /// Read and averaged down. ImPPG's files do not say that their first row is the bottom one, hence `flip`.
     fn fits(p: &Path, flip: bool, turn: bool, small: bool) -> Result<Grey> {
-        let (w, h, v) = skyctl_stack::fits::read(p).map_err(anyhow::Error::msg)?;
+        let (w, h, v) = sunlapse_stacks::fits::read(p).map_err(anyhow::Error::msg)?;
         let k = if small { w.div_ceil(WIDTH).max(1) } else { 1 };
         let (ow, oh) = (w / k, h / k);
         let mut out = Vec::with_capacity(ow * oh);

@@ -1,0 +1,16 @@
+[package]
+name = "sunlapse-stacks"
+description = "Reads SkyCtl's stacks and grades them, on every platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+# the original, to check that the grades are still the same; it does not build on Windows
+[target.'cfg(unix)'.dev-dependencies]
+skyctl-stack.workspace = true
+serde_json.workspace = true

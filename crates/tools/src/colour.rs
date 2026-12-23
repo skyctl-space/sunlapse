@@ -45,7 +45,7 @@ pub fn write_jpeg(target: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<()> {
 }
 
 fn colour_one(from: &Path, to: &Path, table: &[[u8; 3]]) -> Result<()> {
-    let (w, h, v) = skyctl_stack::fits::read(from).map_err(anyhow::Error::msg)?;
+    let (w, h, v) = sunlapse_stacks::fits::read(from).map_err(anyhow::Error::msg)?;
     // ImPPG writes no ROWORDER, and such a FITS picture has its first row at the bottom (PixInsight shows it that way too)
     let rgb: Vec<u8> = v.chunks_exact(w).rev().flatten().flat_map(|p| table[((p / 65535.0).clamp(0.0, 1.0) * 4095.0) as usize]).collect();
     write_jpeg(to, w, h, &rgb)

@@ -3,6 +3,7 @@ name = "sunlapse"
 description = "From a day of solar stacks to a timelapse, with one command"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 

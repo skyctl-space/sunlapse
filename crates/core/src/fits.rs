@@ -1,5 +1,5 @@
 //! Writing the `blinked` and `aligned` copies of a stack with its header kept.
-//! Reading pixels for measuring is `skyctl_stack::fits`; this module works in file order, so row order never matters.
+//! Reading pixels for measuring is `sunlapse_stacks::fits`; this module works in file order, so row order never matters.
 
 use anyhow::{bail, ensure, Context, Result};
 use std::path::Path;
@@ -115,7 +115,7 @@ mod tests {
         let p = dir.join("a.fits");
         let data: Vec<f32> = (0..12).map(|v| v as f32 * 100.0).collect();
         let extra = [("GAIN".to_string(), "71".to_string(), "camera gain".to_string())];
-        skyctl_stack::fits::write(&p, 4, 3, &data, true, &extra).unwrap();
+        sunlapse_stacks::fits::write(&p, 4, 3, &data, true, &extra).unwrap();
         p
     }
 
@@ -130,8 +130,8 @@ mod tests {
         let d = tmp("rot");
         let (src, dst) = (sample(&d), d.join("b.fits"));
         write_prepared(&src, &dst, true, 0.001).unwrap();
-        let (w, h, a) = skyctl_stack::fits::read(&src).unwrap();
-        let (w2, h2, mut b, cards) = skyctl_stack::fits::read_with_cards(&dst).unwrap();
+        let (w, h, a) = sunlapse_stacks::fits::read(&src).unwrap();
+        let (w2, h2, mut b, cards) = sunlapse_stacks::fits::read_with_cards(&dst).unwrap();
         assert_eq!((w, h), (w2, h2));
         rotate180(&mut b);
         for (x, y) in a.iter().zip(&b) {
@@ -149,7 +149,7 @@ mod tests {
         write_prepared(&src, &plain, false, 0.0005).unwrap();
         write_prepared(&plain, &one, true, 1.0).unwrap();
         write_prepared(&one, &two, true, 1.0).unwrap();
-        assert_eq!(skyctl_stack::fits::read(&plain).unwrap(), skyctl_stack::fits::read(&two).unwrap());
+        assert_eq!(sunlapse_stacks::fits::read(&plain).unwrap(), sunlapse_stacks::fits::read(&two).unwrap());
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -159,8 +159,8 @@ mod tests {
         let (src, one, two) = (sample(&d), d.join("1.fits"), d.join("2.fits"));
         write_prepared(&src, &one, false, 0.0005).unwrap();
         write_window(&one, &two, 1.0, 0.0, 2, 2).unwrap();
-        let (_, _, a) = skyctl_stack::fits::read(&one).unwrap();
-        let (w, h, b) = skyctl_stack::fits::read(&two).unwrap();
+        let (_, _, a) = sunlapse_stacks::fits::read(&one).unwrap();
+        let (w, h, b) = sunlapse_stacks::fits::read(&two).unwrap();
         assert_eq!((w, h), (2, 2));
         for (i, v) in [a[1], a[2], a[5], a[6]].iter().enumerate() {
             assert!((v - b[i]).abs() < 1e-6, "{a:?} {b:?}");

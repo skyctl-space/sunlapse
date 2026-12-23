@@ -3,6 +3,7 @@ name = "sunlapse-review"
 description = "What the sunlapse review window shows and does, without the window"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
@@ -10,7 +11,7 @@ repository.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-skyctl-stack.workspace = true
+sunlapse-stacks.workspace = true
 sunlapse-core.workspace = true
 sunlapse-tools.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
