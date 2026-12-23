@@ -308,7 +308,7 @@ mod tests {
             Path::new("/src"),
             Path::new("/src/s"),
             Rules::default(),
-            Scan { frames: vec![], cuts: vec![], skipped: vec![] },
+            Scan { frames: vec![], cuts: vec![], skipped: vec![], pictures: None },
         )
     }
 

@@ -2,13 +2,13 @@
 
 From a day of stacks to a video you can send to somebody, in about twenty minutes. The app has a short tour of its window as well: *Help*, *Show me around*.
 
-You need SunLapse ([install it](install.md)) and a drive with a day that [SkyCtl](https://github.com/skyctl-space/skyctl) recorded and stacked.
+You need SunLapse ([install it](install.md)) and a day of stacks: from [SkyCtl](https://github.com/skyctl-space/skyctl), or a folder of FITS, TIFF or PNG files from any other program.
 
 ## 1. Choose the day
 
 Connect the drive and open SunLapse. The first time, it asks where the videos and working files should go. Choose a folder with room for about 10 GB a day.
 
-Then choose the day. Its stacks are read, which can take a few minutes from a slow drive. Nothing is made yet, and your stacks are never changed.
+Then choose the day. If your stacks are not from SkyCtl, press **Open a folder of stacks…** and choose the folder they are in; [more about that](guide.md#stacks-of-other-programs). The stacks are read, which can take a few minutes from a slow drive. Nothing is made yet, and your stacks are never changed.
 
 When it is done, SunLapse has already decided a few things: dark, cloudy and patchy frames are out, and the frames after the meridian flip are the same way up as the others. If you have an alt-azimuth mount and the whole Sun in the picture, the turning over the day is taken back too.
 

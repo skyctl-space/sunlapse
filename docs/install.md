@@ -1,6 +1,6 @@
 # Installing SunLapse
 
-You need SunLapse, and stacks recorded by [SkyCtl](https://github.com/skyctl-space/skyctl). Everything else is inside.
+You need SunLapse, and a day of solar stacks, from [SkyCtl](https://github.com/skyctl-space/skyctl) or any other stacking program. Everything else is inside.
 
 You also need space: a day of 400 stacks takes about 10 GB, most of which can be freed when the video is good. An external drive is best.
 
@@ -31,14 +31,14 @@ SunLapse opens with its settings and shows for each part what it found:
 
 ![The settings, with a check mark for each part that was found](images/settings.jpg)
 
-- **Stacks:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If yours are somewhere else, choose the folder that has `stacks` in it.
+- **Stacks:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If yours are somewhere else, choose the folder that has `stacks` in it. If you do not use SkyCtl, leave this as it is, and [open the folder](guide.md#stacks-of-other-programs) with your stacks later.
 - **Videos and working files:** choose a folder. SunLapse makes one folder for each day in it. It asks before it uses the computer's own disk.
 
-Press *Done* and choose a day. [Your first timelapse](walkthrough.md) goes on from there. Later, the settings are behind the gear, or Cmd + , (Ctrl + , on Windows).
+Press *Done* and choose a day, or *Open a folder of stacks…*. [Your first timelapse](walkthrough.md) goes on from there. Later, the settings are behind the gear, or Cmd + , (Ctrl + , on Windows).
 
-### How the stacks have to be laid out
+### How SkyCtl's stacks are laid out
 
-SkyCtl does this by itself. If you copy stacks to another drive, keep the folders:
+SkyCtl does this by itself. If you copy its stacks to another drive, keep the folders:
 
 ```
 skyctl/                                       the data folder

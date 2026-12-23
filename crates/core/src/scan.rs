@@ -1,7 +1,9 @@
-//! Reading a day of SkyCtl stacks and deciding, without asking, which frames to use and which way up they go.
+//! Reading a day of stacks and deciding, without asking, which frames to use and which way up they go.
 
 use crate::crop::{self, Point, Size};
+use crate::folder::{self, Pictures, Sort};
 use crate::orient::{self, Small, Verdict as Match};
+use crate::picture;
 use crate::session::{Disc, Frame, Quality, Verdict};
 use anyhow::{ensure, Context, Result};
 use limb_align::Circle;
@@ -58,6 +60,12 @@ pub struct Rules {
     /// The most frames dropped for the crop (a fraction of all), and the least area a dropped group has to gain.
     pub crop_budget: f64,
     pub crop_min_gain: f64,
+    /// For a folder of pictures: what the order comes from, instead of the best that all of them have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort: Option<Sort>,
+    /// The minutes between two pictures that do not tell their time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<f64>,
 }
 
 impl Default for Rules {
@@ -70,6 +78,8 @@ impl Default for Rules {
             discard: ["dark", "dim", "patchy"].map(String::from).to_vec(),
             crop_budget: 0.01,
             crop_min_gain: 0.05,
+            sort: None,
+            minutes: None,
         }
     }
 }
@@ -108,6 +118,8 @@ pub fn stacks_in(dir: &Path) -> Vec<PathBuf> {
 /// What is read from one stack and its notes, before anything is decided.
 struct Read {
     frame: Frame,
+    /// When it was recorded, by its header.
+    header: Option<f64>,
     measure: Option<Measure>,
     exposure_us: Option<f64>,
     gain: Option<f64>,
@@ -173,19 +185,24 @@ fn fit_disc(w: usize, h: usize, data: &[f32], peak: f32, noted: Option<Disc>) ->
     (near && fit.rms < 6.0).then_some(Disc { x: fit.pos.x, y: fit.pos.y, r: fit.radius, fitted: true })
 }
 
-fn read_one(source: &Path, path: &Path) -> Result<Read> {
-    let (w, h, data, cards) = sunlapse_stacks::fits::read_with_cards(path).map_err(anyhow::Error::msg)?;
+/// The least side of a picture that can be judged and aligned.
+const LEAST: usize = 200;
+
+/// `loose`: a picture from any program, in any folder.
+fn read_one(source: &Path, path: &Path, loose: bool) -> Result<Read> {
+    let (w, h, data) = picture::read(path)?;
+    ensure!(w.min(h) >= LEAST, "only {w} x {h} pixels");
+    let cards = picture::cards(path);
     let card = |k: &str| cards.iter().find(|c| c.0 == k).map(|c| c.1.as_str());
-    ensure!(card("NAXIS") != Some("3"), "a color stack; only monochrome ones are supported");
-    let obs = card("DATE-OBS").context("no DATE-OBS in the header")?.to_string();
-    let time =
-        chrono::NaiveDateTime::parse_from_str(&obs, "%Y-%m-%dT%H:%M:%S%.f").with_context(|| format!("DATE-OBS {obs}"))?.and_utc().timestamp_millis()
-            as f64
-            / 1000.0;
+    let obs = card("DATE-OBS").unwrap_or("").to_string();
+    let header = folder::header_time(&cards);
+    ensure!(loose || header.is_some(), "no DATE-OBS in the header");
     let kept = card("KEPTBRIT").and_then(|v| v.parse().ok());
-    let mut measure = measure::from_cards(&cards).or_else(|| measure::measure(w, h, &data, kept, false));
+    let told = measure::from_cards(&cards);
+    let guess = loose && told.is_none();
+    let mut measure = told.or_else(|| measure::measure(w, h, &data, kept, false));
     let peak = data.iter().copied().filter(|v| v.is_finite()).fold(0.0f32, f32::max);
-    let n = notes(source, path);
+    let n = if loose { Notes::default() } else { notes(source, path) };
     let disc = fit_disc(w, h, &data, peak, n.disc).or(n.disc);
     let near = disc.map(|d| Circle { x: d.x, y: d.y, r: d.r });
     let edge = near.map(|c| limb_align::edge(w, h, &data, c)).unwrap_or_default();
@@ -196,6 +213,10 @@ fn read_one(source: &Path, path: &Path) -> Result<Read> {
     if let Some(m) = measure.as_mut().filter(|_| whole.is_some()) {
         m.border_img = None;
     }
+    // these look for the tiles of SkyCtl's stacker, which pictures of other programs do not have
+    if let Some(m) = measure.as_mut().filter(|_| guess) {
+        (m.border_img, m.quilt_img) = (None, None);
+    }
     let small = whole.map(|c| Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1)));
     let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let clock = name.split('_').find(|p| p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit())).unwrap_or("").to_string();
@@ -204,7 +225,7 @@ fn read_one(source: &Path, path: &Path) -> Result<Read> {
             clock,
             source: path.to_path_buf(),
             obs,
-            time,
+            time: header.unwrap_or(0.0),
             size: Size { w: w as u32, h: h as u32 },
             quality: Quality {
                 level: measure.map_or(0.0, |m| m.level),
@@ -219,6 +240,7 @@ fn read_one(source: &Path, path: &Path) -> Result<Read> {
             verdict: Verdict::keep(),
             name,
         },
+        header,
         measure,
         exposure_us: card("EXPTIME").and_then(|v| v.parse::<f64>().ok()).map(|s| s * 1e6),
         gain: card("GAIN").and_then(|v| v.parse().ok()),
@@ -247,11 +269,57 @@ pub struct Scan {
     pub cuts: Vec<Cut>,
     /// Files that could not be used, with the reason.
     pub skipped: Vec<(String, String)>,
+    /// How they were put in order, when they are a folder of pictures and not a day of SkyCtl's.
+    pub pictures: Option<Pictures>,
+}
+
+/// The files that `scan` looks at, and those that it leaves out by their names. SkyCtl's data folder is `source`; a folder of pictures is
+/// its own.
+pub fn files(source: &Path, dir: &Path) -> (Vec<PathBuf>, Vec<(String, String)>) {
+    if source == dir {
+        folder::list(dir)
+    } else {
+        (stacks_in(dir), vec![])
+    }
+}
+
+/// Puts the pictures of a folder in the order of their recording, as far as that can be told, and gives each a time and a short name.
+fn arrange(reads: &mut [Read], dir: &Path, rules: &Rules) -> Pictures {
+    let names: Vec<&str> = reads.iter().map(|r| r.frame.name.as_str()).collect();
+    let header = folder::usable(&reads.iter().map(|r| r.header).collect::<Vec<_>>());
+    let clocks = folder::times_in(&names, dir);
+    let changed = |r: &Read| r.frame.source.metadata().and_then(|m| m.modified()).ok()?.duration_since(std::time::UNIX_EPOCH).ok();
+    let mut can = vec![];
+    can.extend(header.is_some().then_some(Sort::Header));
+    can.extend(clocks.is_some().then_some(Sort::Clock));
+    can.extend([Sort::Name, Sort::File]);
+    let by = rules.sort.filter(|s| can.contains(s)).unwrap_or(can[0]);
+    let (times, dated) = match (by, header, &clocks) {
+        (Sort::Header, Some(t), _) => (t, true),
+        (Sort::Clock, _, Some((t, dated))) => (t.clone(), *dated),
+        (Sort::File, ..) => (reads.iter().map(|r| changed(r).map_or(0.0, |t| t.as_secs_f64())).collect(), false),
+        _ => (vec![0.0; reads.len()], false),
+    };
+    // the time in a name is that of the clock on the wall; the one in a header is not
+    let wall: Vec<f64> = clocks.map_or_else(|| times.clone(), |c| c.0);
+    for (r, (t, w)) in reads.iter_mut().zip(times.iter().zip(&wall)) {
+        (r.frame.time, r.frame.clock) = (*t, folder::clock(*w));
+    }
+    reads.sort_by(|a, b| a.frame.time.total_cmp(&b.frame.time).then_with(|| folder::natural(&a.frame.name, &b.frame.name)));
+    if !by.has_times() {
+        let step = 60.0 * rules.minutes.unwrap_or(1.0);
+        for (i, r) in reads.iter_mut().enumerate() {
+            (r.frame.time, r.frame.clock) = (i as f64 * step, (i + 1).to_string());
+        }
+    }
+    let day = reads.first().filter(|_| dated).and_then(|r| folder::day(r.frame.time));
+    Pictures { by, can, day }
 }
 
 /// Reads and judges every stack of a folder. `progress` gets the number of files read so far, and says whether to go on.
 pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, usize) -> bool + Sync)) -> Result<Scan> {
-    let files = stacks_in(dir);
+    let loose = source == dir;
+    let (files, left_out) = files(source, dir);
     ensure!(!files.is_empty(), "no stacks in {}", dir.display());
     let (done, stopped) = (AtomicUsize::new(0), AtomicBool::new(false));
     let results: Vec<_> = files
@@ -260,7 +328,7 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
             if stopped.load(Ordering::Relaxed) {
                 return Err((String::new(), String::new()));
             }
-            let r = read_one(source, p);
+            let r = read_one(source, p, loose);
             if !progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len()) {
                 stopped.store(true, Ordering::Relaxed);
             }
@@ -268,14 +336,14 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
         })
         .collect();
     ensure!(!stopped.load(Ordering::Relaxed), "stopped");
-    let (mut reads, mut skipped) = (vec![], vec![]);
+    let (mut reads, mut skipped) = (vec![], left_out);
     for r in results {
         match r {
             Ok(r) => reads.push(r),
             Err(e) => skipped.push(e),
         }
     }
-    ensure!(!reads.is_empty(), "none of the {} stacks could be read; the first one: {}", files.len(), skipped[0].1);
+    ensure!(!reads.is_empty(), "none of the {} stacks could be read; the last one: {}", files.len(), skipped.last().map_or("", |s| &s.1));
     // a frame of another size cannot be aligned with the rest: the most common size is the session's
     let usual = {
         let mut sizes: Vec<_> = reads.iter().map(|r| (r.frame.size.w, r.frame.size.h)).collect();
@@ -291,14 +359,20 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
         }
         same
     });
-    reads.sort_by(|a, b| a.frame.time.total_cmp(&b.frame.time));
+    let pictures = loose.then(|| arrange(&mut reads, dir, rules));
+    if !loose {
+        reads.sort_by(|a, b| a.frame.time.total_cmp(&b.frame.time));
+    }
     grade(&mut reads, rules);
     fit_limbs(&mut reads);
     let cuts = orientation(&mut reads, rules)?;
-    field_rotation(&mut reads);
+    // without times, the Sun's own rotation cannot be told from the field's
+    if pictures.as_ref().is_none_or(|p| p.by.has_times()) || rules.minutes.is_some() {
+        field_rotation(&mut reads);
+    }
     let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
     drop_bumps(&mut frames, rules);
-    Ok(Scan { frames, cuts, skipped })
+    Ok(Scan { frames, cuts, skipped, pictures })
 }
 
 fn grade(reads: &mut [Read], rules: &Rules) {
@@ -344,7 +418,7 @@ fn fit_limbs(reads: &mut [Read]) {
 }
 
 fn small(f: &Frame) -> Result<Small> {
-    let (w, h, d) = sunlapse_stacks::fits::read(&f.source).map_err(anyhow::Error::msg)?;
+    let (w, h, d) = picture::read(&f.source)?;
     Ok(Small::new(w, h, &d))
 }
 
@@ -381,13 +455,21 @@ fn orientation(reads: &mut [Read], rules: &Rules) -> Result<Vec<Cut>> {
     for r in reads.iter_mut() {
         let t = match (&rules.rotate_after, rules.orient) {
             (_, Orient::Off) => false,
-            (Some(at), _) => r.frame.clock.as_str() >= at.as_str() && !r.already_turned,
+            (Some(at), _) => is_from(&r.frame.clock, at) && !r.already_turned,
             (None, Orient::Before) => turned[r.frame.segment],
             (None, Orient::After) => turned[r.frame.segment] != turned[segs.len() - 1],
         };
         r.frame.rotate = t;
     }
     Ok(cuts)
+}
+
+/// Whether a frame is at or after a time, or a number when the frames have those.
+fn is_from(clock: &str, at: &str) -> bool {
+    match (clock.len() == 6, clock.parse::<u32>(), at.parse::<u32>()) {
+        (false, Ok(c), Ok(a)) => c >= a,
+        _ => clock >= at,
+    }
 }
 
 /// Measures how the field turns, on days that show the whole disc. It comes on top of the half turn after a meridian flip.
@@ -443,6 +525,11 @@ fn drop_bumps(frames: &mut [Frame], rules: &Rules) {
     }
 }
 
+/// Whether most frames show the whole disc.
+pub fn is_whole(frames: &[Frame]) -> bool {
+    frames.iter().filter(|f| f.disc.is_some_and(|d| crop::room(f.size, d.x, d.y) > d.r * 0.99)).count() * 2 > frames.len()
+}
+
 /// How far the field turned over the day, in degrees.
 pub fn span(frames: &[Frame]) -> f64 {
     let (lo, hi) = frames.iter().fold((0.0f64, 0.0f64), |a, f| (a.0.min(f.roll), a.1.max(f.roll)));
@@ -484,5 +571,10 @@ mod tests {
         assert_eq!(really_dark("dark", "noise 7.6 times this folder's median (nearly black)", 1.0).0, "noisy");
         assert_eq!(really_dark("dark", "level 20 % of this folder's median", 0.2).0, "dark");
         assert_eq!(really_dark("patchy", "x", 1.0), ("patchy", "x".into()));
+    }
+
+    #[test]
+    fn a_frame_is_after_a_time_or_a_number() {
+        assert!(is_from("120000", "1149") && !is_from("093000", "1149") && is_from("12", "9") && !is_from("9", "12"));
     }
 }

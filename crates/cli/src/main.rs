@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
+use sunlapse_core::folder::{is_day, is_name, Sort};
 use sunlapse_core::looks;
 use sunlapse_core::scan::{span, Derotate, Orient};
 use sunlapse_core::session::{Session, Stage};
@@ -24,7 +25,7 @@ struct Cli {
 
 #[derive(Args)]
 struct Day {
-    /// The day, YYYY-MM-DD (default: today)
+    /// The day, YYYY-MM-DD, or the name of one that was made from a folder of pictures (default: today)
     date: Option<String>,
     /// The session's folder (default: YYMMDD in the sessions folder of the settings)
     #[arg(long)]
@@ -39,6 +40,29 @@ enum DerotateArg {
     On,
     /// Leave the pictures as recorded
     Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SortArg {
+    /// The time in the headers
+    Header,
+    /// A time in the names
+    Clock,
+    /// The names, with numbers counted as numbers
+    Name,
+    /// The dates of the files
+    File,
+}
+
+impl From<SortArg> for Sort {
+    fn from(s: SortArg) -> Sort {
+        match s {
+            SortArg::Header => Sort::Header,
+            SortArg::Clock => Sort::Clock,
+            SortArg::Name => Sort::Name,
+            SortArg::File => Sort::File,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -78,6 +102,15 @@ enum Command {
     Run {
         #[command(flatten)]
         day: Day,
+        /// A folder with FITS, TIFF or PNG pictures of any stacking program, instead of a day of SkyCtl's
+        #[arg(long, conflicts_with_all = ["date", "source", "target"])]
+        folder: Option<PathBuf>,
+        /// What the order of these pictures comes from (default: the best that all of them have)
+        #[arg(long)]
+        sort: Option<SortArg>,
+        /// The minutes between two pictures, when they do not tell their time
+        #[arg(long)]
+        minutes: Option<f64>,
         /// SkyCtl's data folder (default: the connected drive that has that day)
         #[arg(long)]
         source: Option<PathBuf>,
@@ -205,11 +238,10 @@ fn main() {
 
 fn session_dir(c: &Config, d: &Day) -> Result<(String, PathBuf)> {
     let date = d.date.clone().unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
-    chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
-        .ok()
-        .filter(|_| date.len() == 10)
-        .with_context(|| format!("\"{date}\" is not a day like 2026-12-22"))?;
+    let wrong = || format!("\"{date}\" is not a day like 2026-12-22, and no folder of pictures was opened under this name");
+    anyhow::ensure!(is_day(&date) || is_name(&date), wrong());
     let dir = d.session.clone().map_or_else(|| c.session_dir(&date), Ok)?;
+    anyhow::ensure!(is_day(&date) || Session::exists(&dir), wrong());
     Ok((date, dir))
 }
 
@@ -225,6 +257,14 @@ fn size(s: &str) -> Result<(u32, u32), String> {
 
 fn place(s: &str) -> Result<(f64, f64), String> {
     two(s, ',').ok_or_else(|| "a place is written like 0.5,0.5".into())
+}
+
+/// A name as it has to be typed.
+fn typed(name: &str) -> String {
+    if name.contains(|c: char| !c.is_ascii_alphanumeric() && !"-_.".contains(c)) {
+        return format!("\"{name}\"");
+    }
+    name.into()
 }
 
 /// The file is looked at again later, from another folder.
@@ -280,8 +320,16 @@ fn real_main() -> Result<()> {
     let events = |e: Event| printer.event(e);
     let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
-        Command::Run { day, source, target, orient, rotate_after, derotate, from, fps } => {
-            let (date, dir) = session_dir(&config, &day)?;
+        Command::Run { day, folder, sort, minutes, source, target, orient, rotate_after, derotate, from, fps } => {
+            let folder = folder.map(|f| absolute(&f)).transpose()?;
+            let (date, dir) = match &folder {
+                Some(f) => {
+                    let name = config.name_for(f)?;
+                    let dir = day.session.clone().map_or_else(|| config.session_dir(&name), Ok)?;
+                    (name, dir)
+                }
+                None => session_dir(&config, &day)?,
+            };
             let mut with = config.clone();
             let orient = orient.map(|o| match o {
                 OrientArg::Before => Orient::Before,
@@ -296,11 +344,17 @@ fn real_main() -> Result<()> {
                 if rotate_after.is_some() {
                     r.rotate_after = rotate_after.clone();
                 }
+                r.sort = sort.map(Sort::from).or(r.sort);
+                r.minutes = minutes.or(r.minutes);
                 *r != old
             };
             change(&mut with.rules);
             let fresh = !Session::exists(&dir);
-            let mut s = Pipeline { config: &with, events: &events, stop: &NEVER }.open(&date, &dir, source.as_deref(), target.as_deref())?;
+            let first = Pipeline { config: &with, events: &events, stop: &NEVER };
+            let mut s = match &folder {
+                Some(f) => first.open_folder(&date, &dir, f)?,
+                None => first.open(&date, &dir, source.as_deref(), target.as_deref())?,
+            };
             if !fresh && change(&mut s.rules) {
                 p.rescan(&mut s)?;
             }
@@ -400,7 +454,7 @@ fn decide(s: &mut Session, what: &[String], keep: bool, reason: &str) -> Result<
             g * 100.0,
             now.w,
             now.h,
-            s.date
+            typed(&s.date)
         );
     }
     next(s);
@@ -409,13 +463,25 @@ fn decide(s: &mut Session, what: &[String], keep: bool, reason: &str) -> Result<
 
 fn next(s: &Session) {
     if let Some(st) = s.first_stale() {
-        println!("Next: sunlapse run {} (starts at \"{st}\")", s.date);
+        println!("Next: sunlapse run {} (starts at \"{st}\")", typed(&s.date));
     }
 }
 
 fn report(s: &Session, all: bool) {
     println!("\n{}  {}", s.date, s.dir.display());
     println!("{} of {} frames kept", s.kept().count(), s.frames.len());
+    if let Some(p) = &s.pictures {
+        println!(
+            "pictures of {}, sorted by {}",
+            s.stacks.display(),
+            match p.by {
+                Sort::Header => "the time in their headers",
+                Sort::Clock => "the time in their names",
+                Sort::Name => "their names; they have no times, so they are numbered",
+                Sort::File => "the dates of the files; they are numbered",
+            }
+        );
+    }
     let turned: Vec<_> = s.frames.iter().filter(|f| f.rotate).collect();
     if let (Some(a), Some(b)) = (turned.first(), turned.last()) {
         println!("{} frames turned by 180 degrees, {} to {}", turned.len(), a.clock, b.clock);

@@ -4,7 +4,7 @@ const openPage = page => shell('open_page', { page });
 all('[data-page]').forEach(b => (b.onclick = attempt(() => { shut(); return openPage(b.dataset.page); })));
 
 const TOUR = [
-  ['#day', 'Choose a day', 'Every day that SkyCtl recorded on a connected drive is in this list. A new day is measured first, then it opens on a sharp frame.'],
+  ['#day', 'Choose a day', 'Every day that SkyCtl recorded on a connected drive is in this list, and below it you open a folder with the stacks of another program. A new day is measured first, then it opens on a sharp frame.'],
   ['#viewer', 'Look closely', () => `${MAC ? 'Pinch on the trackpad' : 'Turn the wheel with Ctrl held'} to zoom, and ${MAC ? 'move with two fingers or drag' : 'drag'} to look around. A double click shows every pixel, and again the whole picture.`],
   ['aside', 'Adjust the picture', 'What you change here is seen at once, on this frame alone. The sharp frames at the top are good ones to adjust on. Color has its own tab.', 'sharpening'],
   ['#time', 'Leave out bad frames', 'Clouds and shaken frames are left out already, in red. Look at the yellow ones with N, and leave out or take back any frame with X. No picture is ever deleted by that.', 'frames'],

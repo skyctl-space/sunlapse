@@ -2,6 +2,7 @@
 //! from, so a change re-runs only what depends on it.
 
 use crate::crop::{self, Size};
+use crate::folder::Pictures;
 use crate::looks::{self, Looks, Used};
 use crate::scan::{Cut, Rules};
 use anyhow::{bail, ensure, Context, Result};
@@ -58,7 +59,7 @@ impl Verdict {
 pub struct Frame {
     /// The stack's file name without its extension.
     pub name: String,
-    /// The local time in the file name, HHMMSS: how frames are named to people.
+    /// The local time in the file name, HHMMSS: how frames are named to people. Pictures without times have their number, from 1.
     pub clock: String,
     pub source: PathBuf,
     pub obs: String,
@@ -178,8 +179,9 @@ pub struct Step {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Session {
     pub version: u32,
+    /// The day, YYYY-MM-DD, or the name of the day that a folder of pictures is (see `folder::is_name`).
     pub date: String,
-    /// The recorder's data folder and the folder of this session's stacks in it.
+    /// The recorder's data folder and the folder of this session's stacks in it. For a folder of pictures both are that folder.
     pub source: PathBuf,
     pub stacks: PathBuf,
     pub rules: Rules,
@@ -189,6 +191,8 @@ pub struct Session {
     pub frames: Vec<Frame>,
     pub cuts: Vec<Cut>,
     pub skipped: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Pictures>,
     pub done: Vec<Done>,
     #[serde(default)]
     pub in_video: Option<InVideo>,
@@ -244,6 +248,7 @@ impl Session {
             frames: scan.frames,
             cuts: scan.cuts,
             skipped: scan.skipped,
+            pictures: scan.pictures,
             done: vec![],
             in_video: None,
             aligned: None,
@@ -316,8 +321,20 @@ impl Session {
         }
         self.cuts = scan.cuts;
         self.skipped = scan.skipped;
+        self.pictures = scan.pictures;
         let even = self.light.even;
         self.light = Light { even, ..Light::of(&self.frames) };
+    }
+
+    /// Whether the frames have numbers, because the pictures do not tell when they were taken.
+    pub fn is_numbered(&self) -> bool {
+        self.pictures.as_ref().is_some_and(|p| !p.by.has_times())
+    }
+
+    /// Whether there are files that no run has seen yet.
+    pub fn has_new_stacks(&self) -> bool {
+        let (files, left_out) = crate::scan::files(&self.source, &self.stacks);
+        files.len() + left_out.len() > self.frames.len() + self.skipped.len()
     }
 
     pub fn path(&self, stage: Stage, frame: &str) -> PathBuf {
@@ -557,11 +574,16 @@ impl Session {
         }
     }
 
-    /// Finds frames by local time (`134159`), a range of times (`134159-135100`) or a part of the file name (`b193`).
+    /// Finds frames by local time (`134159`), a range of times (`134159-135100`) or a part of the file name (`b193`). Frames without times
+    /// are found by their number.
     pub fn find(&self, what: &str) -> Result<Vec<usize>> {
         let is_clock = |s: &str| (4..=6).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
         let pick = |f: &dyn Fn(&Frame) -> bool| self.frames.iter().enumerate().filter(|(_, x)| f(x)).map(|(i, _)| i).collect::<Vec<_>>();
+        let number = |s: &str| s.parse::<u32>().ok().filter(|_| self.is_numbered());
+        let within = |a: u32, b: u32| pick(&|f| f.clock.parse().is_ok_and(|n: u32| (a..=b).contains(&n)));
         let hit = match what.split_once('-') {
+            None if number(what).is_some() => number(what).map_or(vec![], |n| within(n, n)),
+            Some((a, b)) if number(a).is_some() && number(b).is_some() => number(a).zip(number(b)).map_or(vec![], |(a, b)| within(a, b)),
             Some((a, b)) if is_clock(a) && is_clock(b) => {
                 let (a, b) = (format!("{a:0<6}"), format!("{b:9<6}"));
                 ensure!(a <= b, "the range {what} ends before it starts");
@@ -610,7 +632,10 @@ impl Session {
     /// stacks are never touched. `session.json`, the looks and the videos stay, so the session can be built again.
     pub fn drop_files(&mut self, stages: &[Stage]) -> Result<(usize, u64)> {
         let files: Vec<PathBuf> = stages.iter().flat_map(|s| self.files(*s)).collect();
-        ensure!(files.iter().all(|f| f.starts_with(&self.dir) && !f.starts_with(&self.source)), "refusing to remove files outside the session");
+        ensure!(
+            files.iter().all(|f| f.starts_with(&self.dir) && (self.pictures.is_some() || !f.starts_with(&self.source))),
+            "refusing to remove files outside the session"
+        );
         let bytes = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
         let _ = std::fs::remove_dir_all(self.dir.join(TRIES));
         if !files.is_empty() {
@@ -658,7 +683,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sunlapse-s-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let scan = Scan { frames: (0..6).map(frame).collect(), cuts: vec![], skipped: vec![] };
+        let scan = Scan { frames: (0..6).map(frame).collect(), cuts: vec![], skipped: vec![], pictures: None };
         Session::new(&dir, "2026-01-01", Path::new("/src"), Path::new("/src/stacks"), Rules::default(), scan)
     }
 
@@ -811,7 +836,7 @@ mod tests {
         s.decide(&[1], false, "smudge");
         let mut again: Vec<Frame> = (0..8).map(frame).collect();
         again[4].verdict = Verdict::auto("dim".into());
-        s.rescan(Scan { frames: again, cuts: vec![], skipped: vec![] });
+        s.rescan(Scan { frames: again, cuts: vec![], skipped: vec![], pictures: None });
         assert_eq!(s.frames.len(), 8);
         assert!(!s.frames[1].verdict.keep && s.frames[1].verdict.by_user);
         assert!(!s.frames[4].verdict.keep);

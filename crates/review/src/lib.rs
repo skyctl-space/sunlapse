@@ -14,9 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
+use sunlapse_core::folder::{is_day, is_name, Sort};
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::{self, Derotate};
-use sunlapse_core::session::{Session, Stage, Step, Verdict};
+use sunlapse_core::session::{self, Session, Stage, Step, Verdict};
 use sunlapse_core::space;
 use sunlapse_develop::{Color, Kind, Sharpening, Tone};
 use sunlapse_tools::export::{self, Export};
@@ -104,8 +105,9 @@ fn kind(name: &str) -> Result<Kind> {
     looks::KINDS.into_iter().find(|k| looks::name(*k) == name).with_context(|| format!("there are no settings called \"{name}\""))
 }
 
-fn is_day(d: &str) -> bool {
-    d.len() == 10 && chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
+/// Whether a session can have this name: a day, or a folder of pictures.
+fn is_known(d: &str) -> bool {
+    is_day(d) || is_name(d)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -150,7 +152,7 @@ impl Review {
 
     /// Every call of the window. An error is a sentence to show.
     pub fn call(&self, name: &str, a: &Value) -> Result<Value> {
-        let date = || a["date"].as_str().filter(|d| is_day(d)).context("which day? (YYYY-MM-DD)");
+        let date = || a["date"].as_str().filter(|d| is_known(d)).context("which day? (YYYY-MM-DD, or the name of a folder)");
         let number = |k: &str| a[k].as_u64().map(|n| n as u32);
         match name {
             "settings" => Ok(self.settings()),
@@ -247,9 +249,26 @@ impl Review {
                     Ok(())
                 })
             }
-            "run" => self.run(date()?, a["from"].as_str(), false),
+            "run" => self.run(date()?, a["from"].as_str(), false, None),
             // a new day: its stacks are read and judged, and then it waits for its adjustments
-            "prepare" => self.run(date()?, None, true),
+            "prepare" => self.run(date()?, None, true, None),
+            // the same for a folder of pictures; one that is known already is only named
+            "folder" => {
+                let folder = PathBuf::from(a["folder"].as_str().context("which folder?")?);
+                let name = self.config().name_for(&folder)?;
+                let known = Session::exists(&self.dir(&name)?);
+                if !known {
+                    self.run(&name, None, true, Some(folder))?;
+                }
+                Ok(json!({ "date": name, "session": known }))
+            }
+            // another order of the pictures of a folder, or the time between them
+            "order" => {
+                let by: Option<Sort> = serde_json::from_value(a["by"].clone())?;
+                let minutes = a["minutes"].as_f64();
+                ensure!(minutes.is_none_or(|m| (0.01..=1440.0).contains(&m)), "the time between two pictures is 0.01 to 1440 minutes");
+                self.order(date()?, by, minutes)
+            }
             // a copy of the finished video for showing it somewhere
             "export" => {
                 let how: Export = serde_json::from_value(a["how"].clone())?;
@@ -345,7 +364,7 @@ impl Review {
 
     /// The finished video of a day, to open it in a player.
     pub fn video(&self, date: &str) -> Result<PathBuf> {
-        ensure!(is_day(date), "which day?");
+        ensure!(is_known(date), "which day?");
         let v = Pipeline::video(&*self.session(date)?);
         ensure!(v.is_file(), "there is no video yet");
         Ok(v)
@@ -358,7 +377,7 @@ impl Review {
 
     /// The name to begin with for an exported video, and the folder of the day.
     pub fn export_name(&self, date: &str, width: u32, height: u32) -> Result<(PathBuf, String)> {
-        ensure!(is_day(date), "which day?");
+        ensure!(is_known(date), "which day?");
         Ok((self.dir(date)?, format!("SunLapse {date} {width}x{height}.mp4")))
     }
 
@@ -399,7 +418,7 @@ impl Review {
 
     /// The file of the settings in use, to show it in the Finder.
     pub fn settings_file(&self, date: &str, what: &str) -> Result<PathBuf> {
-        ensure!(is_day(date), "which day?");
+        ensure!(is_known(date), "which day?");
         Ok(self.session(date)?.look_file(kind(what)?).context("these settings have no file")?.0)
     }
 
@@ -413,7 +432,7 @@ impl Review {
 
     /// A picture of a frame. `key` tells with which settings it was made (see `view`).
     pub fn picture(&self, date: &str, frame: &str, show: &str, key: &str, size: Size, contrast: bool) -> Result<Vec<u8>> {
-        ensure!(is_day(date), "which day?");
+        ensure!(is_known(date), "which day?");
         ensure!(key == "-" || key.bytes().all(|b| b.is_ascii_hexdigit()), "which settings?");
         if show == "live" {
             return self.live.picture(key);
@@ -432,7 +451,7 @@ impl Review {
     pub fn at(&self, path: &str, how: &str) -> Result<(&'static str, Vec<u8>)> {
         match path.trim_matches('/').split('/').collect::<Vec<_>>()[..] {
             ["logo"] => self.logo(how),
-            [date, frame, show, key] => Ok(("image/jpeg", self.picture_at(date, frame, show, key, how)?)),
+            [date, frame, show, key] => Ok(("image/jpeg", self.picture_at(&unescape(date), frame, show, key, how)?)),
             _ => bail!("which picture?"),
         }
     }
@@ -455,9 +474,9 @@ impl Review {
         if self.config().sessions.is_none() {
             return Ok(json!({ "days": [], "today": null }));
         }
-        let mut days: Vec<String> = self.made_days()?.into_iter().map(|s| s.date).collect();
+        let mut days: Vec<(String, String)> = self.made_days()?.into_iter().map(|s| (day_of(&s), s.date)).collect();
         days.sort();
-        days.reverse();
+        let days: Vec<String> = days.into_iter().rev().map(|d| d.1).collect();
         Ok(json!({ "days": days, "today": chrono::Local::now().format("%Y-%m-%d").to_string() }))
     }
 
@@ -479,11 +498,15 @@ impl Review {
         let mut days: BTreeMap<String, Value> = BTreeMap::new();
         for s in self.made_days()? {
             let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::video(&s).is_file());
-            days.insert(s.date.clone(), json!({ "session": true, "stacks": s.frames.len(), "video": video }));
+            let folder = s.pictures.as_ref().map(|_| &s.stacks);
+            days.insert(s.date.clone(), json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "day": day_of(&s) }));
         }
         for (d, n) in self.config().recorded_days() {
-            days.entry(d).or_insert(json!({ "session": false, "stacks": n, "video": null }))["stacks"] = json!(n);
+            let new = json!({ "session": false, "stacks": n, "video": null, "folder": null, "day": d });
+            days.entry(d).or_insert(new)["stacks"] = json!(n);
         }
+        let mut days: Vec<(String, Value)> = days.into_iter().collect();
+        days.sort_by_key(|(name, v)| (v["day"].as_str().unwrap_or("").to_string(), name.clone()));
         let days: Vec<Value> = days
             .into_iter()
             .rev()
@@ -540,7 +563,11 @@ impl Review {
         let videos: u64 = names_in(&s.dir).iter().filter(|n| n.starts_with("SunLapse ")).filter_map(|n| size_of(&s.dir.join(n))).sum();
         Ok(json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
-            "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).map(|c| &c.after).collect::<Vec<_>>(),
+            "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).filter_map(|c| first_after(s, &c.after)).collect::<Vec<_>>(),
+            "skipped": s.skipped,
+            "pictures": s.pictures.as_ref().map(|p| json!({
+                "folder": s.stacks, "by": p.by, "can": p.can, "chosen": s.rules.sort, "minutes": s.rules.minutes, "numbered": s.is_numbered(), "whole": scan::is_whole(&s.frames),
+            })),
             "size": { "now": now, "aligned": then, "stack": s.frames.first().map(|f| f.size) }, "realign_gain": s.realign_gain(),
             "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns() },
             "sharpest": s.by_sharpness(), "tune_on": s.to_tune_on(),
@@ -610,11 +637,32 @@ impl Review {
     }
 
     /// Starts a run in the background; `work` tells how it goes.
-    fn run(&self, date: &str, from: Option<&str>, only_open: bool) -> Result<Value> {
+    fn run(&self, date: &str, from: Option<&str>, only_open: bool, folder: Option<PathBuf>) -> Result<Value> {
         let from = from.map(stage).transpose()?;
         let (dir, config, day) = (self.dir(date)?, self.config(), date.to_string());
         let start = Work { opening: only_open, date: date.into(), ..Work::default() };
-        self.start(start, move |work, stop| run(&config, &day, &dir, from, only_open, work, stop))
+        self.start(start, move |work, stop| {
+            let events = events(work);
+            let p = Pipeline { config: &config, events: &events, stop };
+            let s = match &folder {
+                Some(f) => p.open_folder(&day, &dir, f)?,
+                None => p.open(&day, &dir, None, None)?,
+            };
+            if only_open {
+                return Ok(());
+            }
+            run(&p, s, from, work)
+        })
+    }
+
+    /// Reads the pictures of a folder again in another order: which way up they go depends on it.
+    fn order(&self, date: &str, by: Option<Sort>, minutes: Option<f64>) -> Result<Value> {
+        let (mut s, config) = ((*self.session(date)?).clone(), self.config());
+        let can = s.pictures.as_ref().context("the frames of this day have their times")?.can.clone();
+        ensure!(by.is_none_or(|b| can.contains(&b)), "not all of the pictures have that");
+        (s.rules.sort, s.rules.minutes) = (by, minutes);
+        let start = Work { opening: true, date: date.into(), ..Work::default() };
+        self.start(start, move |work, stop| Pipeline { config: &config, events: &events(work), stop }.rescan(&mut s))
     }
 
     /// Does something long in the background. There is one at a time.
@@ -643,20 +691,35 @@ fn guarded(f: impl FnOnce() -> Result<()>) -> Result<()> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(anyhow::anyhow!("SunLapse failed unexpectedly")))
 }
 
-fn run(config: &Config, date: &str, dir: &Path, from: Option<Stage>, only_open: bool, work: &Mutex<Work>, stop: &AtomicBool) -> Result<()> {
-    let events = |e: Event| {
+/// The day that a session is listed under: that of its first picture, or the one when it was last changed.
+fn day_of(s: &Session) -> String {
+    if is_day(&s.date) {
+        return s.date.clone();
+    }
+    let changed = || s.dir.join(session::FILE).metadata().and_then(|m| m.modified()).ok();
+    let day = s.pictures.as_ref().and_then(|p| p.day.clone());
+    day.or_else(|| changed().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string())).unwrap_or_default()
+}
+
+/// The first frame after a cut: the one that was compared is a sharp one a little later.
+fn first_after<'a>(s: &'a Session, compared: &str) -> Option<&'a String> {
+    let segment = s.frames.iter().find(|f| f.clock == compared)?.segment;
+    s.frames.iter().find(|f| f.segment == segment).map(|f| &f.clock)
+}
+
+/// Writes down how far the work is.
+fn events(work: &Mutex<Work>) -> impl Fn(Event) + Sync + '_ {
+    move |e: Event| {
         let mut w = lock(work);
         match e {
             Event::Start(s, n) => (w.stage, w.part, w.frames, w.since) = (Some(s), 0.0, n, Some(Instant::now())),
             Event::Progress(s, x) => (w.stage, w.part) = (Some(s), x),
             Event::Note(n) => w.notes.push(n),
         }
-    };
-    let p = Pipeline { config, events: &events, stop };
-    let mut s = p.open(date, dir, None, None)?;
-    if only_open {
-        return Ok(());
     }
+}
+
+fn run(p: &Pipeline, mut s: Session, from: Option<Stage>, work: &Mutex<Work>) -> Result<()> {
     if let Some(from) = from {
         Stage::ALL.into_iter().filter(|x| *x >= from).for_each(|x| s.forget(x));
         s.save_work()?;
@@ -697,7 +760,7 @@ mod tests {
             roll: 0.0,
             verdict: if i == 1 { Verdict::auto("dark: level 10 %".into()) } else { Verdict::keep() },
         };
-        let scan = Scan { frames: (0..4).map(frame).collect(), cuts: vec![], skipped: vec![] };
+        let scan = Scan { frames: (0..4).map(frame).collect(), cuts: vec![], skipped: vec![], pictures: None };
         Session::new(&root.join("261222"), "2026-12-22", &root, &root, Rules::default(), scan).save().unwrap();
         let mut r = Review::new(Config { sessions: Some(root.clone()), allow_internal_disk: true, ..Config::default() });
         r.file = root.join("config.toml");
@@ -772,6 +835,51 @@ mod tests {
         assert!(r.exported().is_err() && r.logo("/etc/hosts").is_err() && r.logo("%2Fnowhere%2Fa.png").is_err());
         std::fs::write(root.join("a b.png"), "x").unwrap();
         assert_eq!(r.at("/logo", &format!("{}/a%20b.png", root.display())).unwrap(), ("image/png", b"x".to_vec()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_of_pictures_is_a_day_of_its_own() {
+        let (r, root) = review("folder");
+        let pictures = root.join("elsewhere/2026-12-20/AS_P25");
+        std::fs::create_dir_all(&pictures).unwrap();
+        let open = |p: &Path| r.call("folder", &json!({ "folder": p }));
+        let wait = || {
+            while r.is_working() {
+                std::thread::sleep(std::time::Duration::from_millis(5))
+            }
+        };
+        assert!(open(&pictures).unwrap_err().to_string().contains("no FITS, TIFF or PNG"));
+        assert!(open(&root.join("261222")).unwrap_err().to_string().contains("made by SunLapse"));
+        // a disc with some structure, large enough to be judged
+        for (i, clock) in ["14_55_18", "14_56_03", "14_57_10"].iter().enumerate() {
+            let sun = |k: u32| {
+                let (x, y) = ((k % 400) as f64 - 200.0 - i as f64, (k / 400) as f64 - 190.0);
+                if x.hypot(y) < 150.0 {
+                    30000.0 + 4000.0 * (x / 7.0).sin() * (y / 9.0).cos()
+                } else {
+                    300.0
+                }
+            };
+            let v: Vec<u16> = (0..400 * 380).map(|k| sun(k) as u16).collect();
+            image::ImageBuffer::<image::Luma<u16>, _>::from_raw(400, 380, v).unwrap().save(pictures.join(format!("{clock}_ap9.png"))).unwrap();
+        }
+        assert_eq!(open(&pictures).unwrap(), json!({ "date": "2026-12-20 AS_P25", "session": false }));
+        wait();
+        assert_eq!(lock(&r.work).error, None);
+        let v = r.call("session", &json!({ "date": "2026-12-20 AS_P25" })).unwrap();
+        assert_eq!((&v["frames"][1]["clock"], &v["pictures"]["by"], &v["pictures"]["numbered"]), (&json!("145603"), &json!("clock"), &json!(false)));
+        assert!(r.at("/2026-12-20%20AS_P25/14_55_18_ap9/stack/-", "thumb").is_ok());
+        assert_eq!(open(&pictures).unwrap()["session"], json!(true));
+        let days = r.call("days", &json!({})).unwrap();
+        assert_eq!((&days[0]["date"], &days[1]["date"], &days[1]["day"]), (&json!("2026-12-22"), &json!("2026-12-20 AS_P25"), &json!("2026-12-20")));
+        let order = |date: &str, a: Value| r.call("order", &json!({ "date": date, "by": a["by"], "minutes": a["minutes"] }));
+        assert!(order("2026-12-20 AS_P25", json!({ "by": "header" })).is_err() && order("2026-12-22", json!({ "by": "name" })).is_err());
+        assert!(order("2026-12-20 AS_P25", json!({ "by": "name", "minutes": -1 })).is_err());
+        order("2026-12-20 AS_P25", json!({ "by": "name", "minutes": 2 })).unwrap();
+        wait();
+        let v = r.call("session", &json!({ "date": "2026-12-20 AS_P25" })).unwrap();
+        assert_eq!((&v["frames"][1]["clock"], &v["pictures"]["minutes"], &v["pictures"]["chosen"]), (&json!("2"), &json!(2.0), &json!("name")));
         std::fs::remove_dir_all(root).unwrap();
     }
 

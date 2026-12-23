@@ -73,8 +73,9 @@
     </div>
     <div id="start">
       <h1>Make a timelapse of a day</h1>
-      <p id="start-text">The days that SkyCtl recorded, on the drives that are connected now.</p>
+      <p id="start-text"></p>
       <div id="start-days"></div>
+      <button id="start-folder" title="FITS, TIFF or PNG, from any stacking program" hidden>Open a folder of stacks…</button>
       <button id="start-settings" hidden>Open the settings</button>
       <p id="start-help">New to SunLapse? <button class="link" data-page="walkthrough">Your first timelapse, step by step</button></p>
     </div>
@@ -90,6 +91,8 @@
     <div id="frames" role="tabpanel" aria-labelledby="tab-frames">
       <div id="list"></div>
       <div id="size-line" class="soft"><p></p><button id="realign" hidden></button>
+        <div id="order" hidden><label>Sorted by <select id="order-by"></select></label><p id="order-note"></p>
+          <label id="order-time">Minutes between two pictures <input id="order-minutes" type="number" min="0.01" max="1440" step="any" placeholder="?"></label></div>
         <p id="field" hidden></p><button id="derotate" hidden></button></div>
     </div>
     <div id="adjust" role="tabpanel">
@@ -118,7 +121,7 @@
     <span class="gap"></span><span>Drag to move, Shift+drag to select</span>  </div>
 </footer>
 
-<div id="day-menu" class="pop" hidden><h3>Days on the drive</h3><div id="days"></div><div id="disk"></div></div>
+<div id="day-menu" class="pop" hidden><h3>Days</h3><div id="days"></div><button class="row" id="open-folder"><span>Open a folder of stacks…</span></button><div id="disk"></div></div>
 <div id="video-menu" class="pop" hidden>
   <p></p>
   <button class="row" data-do="full"><span>Play</span><span class="soft num"></span></button>
@@ -157,7 +160,7 @@
   <p id="about-version" class="soft"></p>
   <p>From a day of solar stacks to a timelapse.</p>
   <div class="links"><button data-page="project">Project on GitHub</button><button data-page="issues">Report a problem</button><button data-page="sponsor"><span class="heart" aria-hidden="true">♥</span> Sponsor</button></div>
-  <p class="soft small">The sharpening is inspired by <button class="link" data-page="imppg">ImPPG</button> by Filip Szczerek. SunLapse does not need it and has none of its code. The stacks come from <button class="link" data-page="skyctl">SkyCtl</button>. Videos are made with ffmpeg (GPL). SunLapse is free software under the MIT license.</p>
+  <p class="soft small">The sharpening is inspired by <button class="link" data-page="imppg">ImPPG</button> by Filip Szczerek. SunLapse does not need it and has none of its code. It was made for the stacks of <button class="link" data-page="skyctl">SkyCtl</button>, and takes those of other programs. Videos are made with ffmpeg (GPL). SunLapse is free software under the MIT license.</p>
   <p id="about-newer" class="soft" role="status"></p>
   <div class="links"><button id="about-update">Look for a new version</button><button id="about-close" class="pri">Close</button></div>
 </dialog>

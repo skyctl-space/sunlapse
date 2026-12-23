@@ -147,11 +147,8 @@ impl Picture<'_> {
             _ => 1.0,
         };
         let turned = self.show == Show::Stack && self.frame.rotate;
-        let read = if self.show == Show::Stage(Stage::Calibrate) {
-            sunlapse_core::fits::read_sharpened(p)?
-        } else {
-            sunlapse_stacks::fits::read(p).map_err(anyhow::Error::msg)?
-        };
+        let read =
+            if self.show == Show::Stage(Stage::Calibrate) { sunlapse_core::fits::read_sharpened(p)? } else { sunlapse_core::picture::read(p)? };
         Ok(Grey::new(read, turned, small).into_rgb(self.contrast, top))
     }
 }

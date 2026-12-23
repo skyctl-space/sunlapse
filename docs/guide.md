@@ -31,7 +31,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 
 Choose it from the button with the date. The first time, its stacks are read, which can take a few minutes from a slow drive, and the day opens on one of its sharpest frames. Nothing is made yet: [adjust](#adjusting) the sharpening and the color, look at a few other frames, and press *Make video*. 400 frames take about five minutes on a recent Mac.
 
-On the command line, `sunlapse run 2026-12-22` does it at once, with the adjustments of the day before.
+On the command line, `sunlapse run 2026-12-22` does it at once, with the adjustments of the day you worked on last.
 
 The session's folder then holds:
 
@@ -47,9 +47,42 @@ The session's folder then holds:
 
 If it is interrupted, it goes on with the first frame that is not finished.
 
+### Stacks of other programs
+
+*Open a folder of stacks…*, in the list of days, takes a folder with the stacks of one day. It then stands in the list with the others, under the folder's name.
+
+- **Files:** FITS, TIFF or PNG with 8, 16 or 32 bits, all in the folder itself. Folders inside it are not looked at.
+- **Monochrome.** A picture with three equal color planes counts as that. Pictures of a color camera are not used, because the color of the video is made here.
+- **The edge of the Sun has to be in the picture,** because the frames are aligned on it. Close-ups of the surface do not work yet.
+- **Not sharpened,** if you have the choice, because that is done here. AutoStakkert's `_conv` copies are passed over when the plain ones are there too.
+
+At the bottom of the *Frames* tab, *Files not used* lists what was passed over, and why.
+
+**The order** is above the list, and can be changed there:
+
+| Sorted by | |
+|---|---|
+| time in the headers | `DATE-OBS` in FITS files. The best, taken when all have it |
+| time in the names | such as `2026-12-22-1455_3` or `14_55_18`, taken when all have it |
+| name | numbers count as numbers, so `sun_2` is before `sun_10` |
+| date of the files | never taken by itself: copying can give all files a new date |
+
+Sorted by name or by the files' dates, nothing is known about the time, so the frames are called *No. 1*, *No. 2* and so on, and count as evenly spaced. The meridian flip is found all the same. To take back the turning of the field of an [alt-azimuth mount](#alt-azimuth-mounts), fill in the minutes between two pictures.
+
+On the command line:
+
+```
+sunlapse run --folder "/Volumes/My Drive/2026-12-22/AS_P25"                        # the first time
+sunlapse run --folder "/Volumes/My Drive/Sun" --sort name --minutes 1.5            # header, clock, name or file
+sunlapse run "2026-12-22 AS_P25"                                                   # later, by its name
+sunlapse discard "Sun" --frame 12-20                                               # numbered frames
+```
+
+> This was not tried on files of many programs yet. If yours are not read, or in a wrong order, please [tell](https://github.com/skyctl-space/sunlapse/issues) which program wrote them, and one of the names.
+
 ### What is decided for you
 
-- Dark, dim and patchy frames are left out. Soft and noisy ones are kept, and marked.
+- Dark, dim and patchy frames are left out. Soft and noisy ones are kept, and marked. (Patchy ones are only looked for in SkyCtl's stacks.)
 - A few frames are left out when the mount was bumped and keeping them would make the common picture much smaller.
 - Frames after the meridian flip are turned by 180 degrees.
 - If the whole Sun is in the picture and it turns over the day, every frame is [turned back](#alt-azimuth-mounts).
@@ -145,7 +178,7 @@ Drag a point, or click on a free place to add one. A double click or Delete remo
 
 *In the video*, *Split* with a line to drag, and *New* compare the frame with the video's. Hold B to see the video's for a moment.
 
-The settings of each video are kept with a number; click on it to use them again. *Go back to the video's settings* undoes all that is new. A new day starts with the settings of the last one.
+The settings of each video are kept with a number; click on it to use them again. *Go back to the video's settings* undoes all that is new. A new day starts with the settings of the day you worked on last.
 
 ### Bringing settings along
 

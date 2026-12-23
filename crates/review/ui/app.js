@@ -53,9 +53,11 @@ function keep(key, value) {
 }
 
 // ---- words ----------------------------------------------------------------------------------------------------------------------
-const time = c => `${c.slice(0, 2)}:${c.slice(2, 4)}:${c.slice(4)}`;
+const time = c => c.length === 6 ? `${c.slice(0, 2)}:${c.slice(2, 4)}:${c.slice(4)}` : `No. ${c}`; // pictures without times are numbered
 const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const day = (d, year) => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) });
+/** A day by its date, or by the name of the folder it was made from. */
+const called = (d, year) => /^\d{4}-\d\d-\d\d$/.test(d) ? day(d, year) : d;
 function when(t, words) {
   const d = new Date(t * 1000), hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (d.toDateString() === new Date().toDateString()) return words ? `today at ${hm}` : hm;
@@ -134,7 +136,7 @@ function source(i, which = mode()) {
   if (!unsaved(view) && (f.key === s.keys.new[view] || s.keys.video && !adjusted(view) && !f.lost)) return f;
   const p = live(i); return broken.has(p.key) ? f : p;
 }
-const address = (i, p, how) => `${tauri ? tauri.core.convertFileSrc('', 'frame') : '/frame/'}${s.date}/${encodeURIComponent(s.frames[i].name)}/${p.show}/${p.key}${how ? '?' + how : ''}`;
+const address = (i, p, how) => `${tauri ? tauri.core.convertFileSrc('', 'frame') : '/frame/'}${encodeURIComponent(s.date)}/${encodeURIComponent(s.frames[i].name)}/${p.show}/${p.key}${how ? '?' + how : ''}`;
 
 const caches = { preview: { blobs: new Map(), maps: new Map(), keep: [1600, 48] }, full: { blobs: new Map(), maps: new Map(), keep: [40, 14] } };
 function drop(m, n, end = () => {}) { while (m.size > n) { const [k, v] = m.entries().next().value; m.delete(k); end(v); } }
@@ -371,7 +373,7 @@ function news() {                                          // what is decided bu
 function head() {
   const running = work.running, fresh = s && news();
   document.body.classList.toggle('empty', !s);
-  $('day').firstElementChild.textContent = s ? day(s.date, true) : 'Choose a day';
+  $('day').firstElementChild.textContent = s ? called(s.date, true) : 'Choose a day'; $('day').title = s?.pictures?.folder || '';
   $('going').hidden = $('stop').hidden = !running; $('doing-more').hidden = !s; $('next').hidden = running; $('run').hidden = running || !s; $('video').hidden = !s;
   $('doing-more').hidden ||= !!work.export;
   $('stop').disabled = stopping; $('stop').textContent = stopping ? 'Stopping…' : 'Stop';
@@ -381,7 +383,7 @@ function head() {
     const t = [work.export ? `Exporting ${nameOf(work.export)}, ${Math.round(part * 100)} %` : work.step ? `${DOING[work.stage]}${work.stage === 'render' || !work.frames ? '' : ` ${n} of ${work.frames}`}` : `Reading the stacks, ${Math.round(part * 100)} %`];
     if (work.step) t.push(`step ${work.step} of ${work.steps}`);
     if (work.left != null) t.push(`${about(work.left)} left`);
-    $('doing').textContent = (s?.date === work.date ? '' : day(work.date) + ': ') + t.join(', ');
+    $('doing').textContent = (s?.date === work.date ? '' : called(work.date) + ': ') + t.join(', ');
   } else if (s) {
     const n = kept().length, stopped = work.stopped && !work.export && work.date === s.date && fresh && stoppedAt === turn;
     $('next').replaceChildren(...(stopped ? ['Stopped. Finished frames are kept, the next video goes on from there. ']
@@ -474,11 +476,12 @@ function timeline() {
   if (from !== null) { const a = selected(); g.fillStyle = '#3d5874'; g.fillRect(a[0] * d, 0, a.length * d, h); }
   g.font = '11px -apple-system, system-ui, sans-serif'; g.textBaseline = 'bottom';
   let hour = '', last = -99;
+  const ten = [5, 10, 20, 50, 100, 200, 500, 1000].find(k => k * d > 60) || 5000, numbered = !!s.pictures?.numbered;
   s.frames.forEach((f, i) => {
-    const x = i * d;
-    if (f.clock.slice(0, 2) !== hour) {
-      hour = f.clock.slice(0, 2);
-      if (x - last > 40 && x < w - 34) { g.fillStyle = '#ababab'; g.fillText(`${f.clock.slice(0, 2)}:${f.clock.slice(2, 4)}`, x + 1, h); last = x; }
+    const x = i * d, part = numbered ? Math.floor((i + 1) / ten) : f.clock.slice(0, 2);
+    if (part !== hour) {
+      hour = part;
+      if (x - last > 40 && x < w - 34) { g.fillStyle = '#ababab'; g.fillText(numbered ? i + 1 : `${f.clock.slice(0, 2)}:${f.clock.slice(2, 4)}`, x + 1, h); last = x; }
     }
     if (f.verdict.keep) {
       const v = Math.max(3, Math.min(1, f.sharp / top95) * 40);
@@ -504,7 +507,7 @@ function timeline() {
 const small = i => s.frames[i].verdict.keep && s.frames[i].processed ? { show: 'processed', key: s.frames[i].processed } : { show: 'stack', key: '-' };
 let listed = '', current = null;
 function list() {
-  const sign = s.date + s.frames.map(f => +f.verdict.keep + +f.verdict.by_user * 2 + (f.aligned || '').slice(0, 2)).join();
+  const sign = s.date + s.skipped.length + (s.pictures?.by || '') + s.frames.map(f => +f.verdict.keep + +f.verdict.by_user * 2 + (f.aligned || '').slice(0, 2)).join();
   if (sign !== listed) {
     listed = sign; current = null;
     const groups = [], add = (name, frames, keep) => frames.length && groups.push({ name, frames, keep });
@@ -521,7 +524,8 @@ function list() {
           el('button', { className: 'row', title: (f.verdict.keep ? f.note : f.verdict.reason) || '', data: { id: 'f' + i, frame: i }, onclick: () => go(i) },
             el('img', { src: address(i, small(i), 'thumb'), alt: '', loading: 'lazy', decoding: 'async' }), el('span', { className: 'num', textContent: time(f.clock) }), el('span', { className: 'why soft cut', textContent: why(f) })),
           el('button', { textContent: g.keep ? 'Take back' : 'Leave out', tabIndex: -1, aria: { label: `${g.keep ? 'Take back' : 'Leave out'} ${time(f.clock)}` }, onclick: () => decide([i], g.keep) }));
-      })]), !groups.length && el('p', { className: 'soft', textContent: 'Every frame is in the video, and none looked worse than the others.' }));
+      })]), ...(s.skipped.length ? [el('div', { className: 'group' }, el('h3', {}, 'Files not used ', el('span', { className: 'soft num', textContent: s.skipped.length }))),
+        ...s.skipped.slice(0, 200).map(([name, reason]) => el('p', { className: 'unused', title: `${name}: ${reason}` }, el('span', { className: 'cut', textContent: name }), el('span', { className: 'soft', textContent: reason })))] : []), !groups.length && el('p', { className: 'soft', textContent: 'Every frame is in the video, and none looked worse than the others.' }));
   }
   const row = $('list').querySelector(`.row[data-frame="${at}"]`);
   if (row !== current) {
@@ -536,6 +540,7 @@ function list() {
   $('n-out').textContent = `${out} out`;
   $('size-line').firstElementChild.replaceChildren(el('span', { className: 'num', textContent: `Picture ${pixels(z.aligned || z.now)}. ` }),
     smaller() ? `With the frames taken back it gets smaller, ${pixels(z.now)}, for the whole video.` : 'Every kept frame fills it.');
+  order();
   const turning = s.field.turned >= 1 || s.field.back;
   $('field').hidden = $('derotate').hidden = !turning; $('derotate').disabled = work.running;
   if (turning) {
@@ -545,6 +550,24 @@ function list() {
   $('realign').hidden = s.next.field || gain < 1 || !z.aligned || work.running; $('realign').textContent = `Align again for ${gain} % more picture`;
   $('realign').title = 'Makes every frame again, ' + about(s.disk.again);
 }
+
+const SORTS = { header: 'time in the headers', clock: 'time in the names', name: 'name', file: 'date of the files' };
+/** How the pictures of a folder were put in order, and what else could be taken. */
+function order() {
+  const p = s.pictures; $('order').hidden = !p; if (!p) return;
+  const by = $('order-by'), min = $('order-minutes');
+  if (by.dataset.can !== p.can.join()) { by.dataset.can = p.can.join(); by.replaceChildren(...p.can.map(c => el('option', { value: c, textContent: SORTS[c] }))); }
+  by.value = p.by; by.disabled = min.disabled = work.running;
+  $('order-note').hidden = !p.numbered; $('order-note').textContent = `The pictures do not tell their times, so they are numbered.${p.whole && !p.minutes ? ' With an alt-azimuth mount, tell how many minutes are between two of them: then the turning of the Sun can be taken back.' : ''}`;
+  $('order-time').hidden = !p.numbered || !p.whole; if (document.activeElement !== min) min.value = p.minutes ?? '';
+}
+const reorder = attempt(async () => {
+  const p = s.pictures, v = $('order-minutes').valueAsNumber, by = $('order-by').value, minutes = v > 0 ? v : null;
+  if (by === p.by && minutes === p.minutes) return order();
+  await start('order', { date: s.date, by: by === p.can[0] ? null : by, minutes });
+});
+$('order-by').onchange = $('order-minutes').onchange = reorder;
+$('order-minutes').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 
 // ---- the panels -----------------------------------------------------------------------------------------------------------------
 let syncs = [], editor = null, looked = '';                // what follows the draft in the open panel
@@ -765,14 +788,23 @@ addEventListener('pointerdown', e => { if (opened && !opened[1].contains(e.targe
 let asking = false;
 async function dayRows(pick) {
   const days = await call('days'), here = s?.date;
-  return days.map(d => el('button', { className: 'row dayrow', aria: { current: d.date === here }, disabled: !d.session && work.running, title: !d.session && work.running ? 'One video at a time: wait, or stop the present one' : '', onclick: () => pick(d) },
-    el('span', { textContent: day(d.date, d.date.slice(0, 4) !== new Date().getFullYear() + '') }), el('span', { className: 'soft num', textContent: count(d.stacks, 'stack') }),
+  return days.map(d => el('button', { className: 'row dayrow', aria: { current: d.date === here }, disabled: !d.session && work.running, title: !d.session && work.running ? 'One video at a time: wait, or stop the present one' : d.folder || '', onclick: () => pick(d) },
+    el('span', { className: 'cut', textContent: called(d.date, d.date.slice(0, 4) !== new Date().getFullYear() + '') }), el('span', { className: 'soft num', textContent: count(d.stacks, 'stack') }),
     el('span', { className: d.session ? 'soft num' : 'blue', textContent: d.video ? 'video ' + when(d.video) : d.session ? 'no video yet' : 'new' })));
 }
 const pickDay = attempt(async d => { shut(); await flush(); if (d.session) await open(d.date); else { blank(); await start('prepare', { date: d.date }); } });
+/** A day of pictures that SkyCtl did not make. */
+const openFolder = attempt(async () => {
+  shut(); const folder = await pickPath('folder', 'Choose a folder with stacks'); if (!folder) return;
+  await flush(); const d = await call('folder', { folder });
+  if (d.session) return open(d.date);
+  blank(); await poll(); if (!s) starts();
+});
+$('open-folder').onclick = $('start-folder').onclick = openFolder;
 menu($('day'), $('day-menu'), async () => {
+  $('open-folder').disabled = work.running; $('open-folder').title = work.running ? 'One video at a time: wait, or stop the present one' : 'FITS, TIFF or PNG, from any stacking program';
   const rows = await dayRows(pickDay);
-  $('days').replaceChildren(...(rows.length ? rows : [el('p', { className: 'soft', style: 'padding:4px 10px 8px', textContent: 'No connected drive has stacks. Connect the one SkyCtl records on.' })]));
+  $('days').replaceChildren(...(rows.length ? rows : [el('p', { className: 'soft', style: 'padding:4px 10px 8px', textContent: 'No connected drive has days of SkyCtl.' })]));
   disk();
 });
 function disk() {
@@ -818,10 +850,10 @@ function settingRows() {
   const there = stacks.found.filter(f => f.there);
   const program = (key, v, name, title, use, bad) => row(v.state === 'ok', title, use, [v.path && path(v.path), ...bad], ask(key, 'program', `Choose ${name}`), v.chosen && clear(key, 'Find it again'), v.state !== 'ok' && help());
   refill($('set-rows'),
-    row(there.length, 'Stacks', ', recorded by SkyCtl', [...there.map(f => path(f.path, f.days ? `${count(f.days, 'day')}, the last ${day(f.last)}` : 'no solar days')),
+    row(there.length || !stacks.chosen, 'Stacks', ', recorded by SkyCtl', [...there.map(f => path(f.path, f.days ? `${count(f.days, 'day')}, the last ${day(f.last)}` : 'no solar days')),
       stacks.chosen ? !there.length && say(`${stacks.chosen} is not there now. Connect its drive, or choose another folder.`, 'amber')
         : there.length ? say('Every connected drive with a folder “skyctl” or “rustflare” is looked at. A day on two of them is taken from the one with more stacks.')
-          : say('No connected drive has them. Connect the one SkyCtl records on, or choose the folder with “stacks” in it.', 'amber')].filter(Boolean),
+          : say('No connected drive has them. Connect the one SkyCtl records on, or choose the folder with “stacks” in it. Stacks of other programs need no setting: open their folder from the list of days.')].filter(Boolean),
       ask('source', 'folder', 'Choose SkyCtl’s data folder'), stacks.chosen && clear('source', 'Look at all drives')),
     row(sessions.state === 'ok', 'Videos and working files', '', [sessions.path && path(sessions.path, sessions.free != null ? `${size(sessions.free)} free` : ''),
       { ok: say('One folder for each day. A day of 400 stacks takes about 10 GB, most of which can be freed afterwards.'), unset: say('Choose a folder. A day of 400 stacks takes about 10 GB, so an external drive is best.', 'amber'),
@@ -866,6 +898,8 @@ function remember() {                                      // where the user is,
   keep('frames', Object.fromEntries([...Object.entries(rest).slice(-40), [s.date, frame]])); keep('day', s.date); keep('view', view);
 }
 function take(v) {                                         // a new state of the same session, or another session
+  const here = s?.date === v.date ? s.frames[at]?.name : null, moved = here && v.frames[at]?.name !== here ? v.frames.findIndex(f => f.name === here) : -1;
+  if (moved >= 0) { at = moved; from = null; }             // in another order, it is still the same frame
   s = v; if (!Object.keys(base).length) draft = plain({ sharpening: v.looks.sharpening.settings, color: v.looks.color.settings });
   also = new Map(Object.entries(v.also).map(([k, l]) => [k, new Set(l)]));
   at = Math.min(at, s.frames.length - 1);
@@ -876,16 +910,16 @@ function take(v) {                                         // a new state of the
 function blank() { if (playing) play(false); s = null; undo = []; head(); starts(); }
 async function starts() {                                  // the window before a day is chosen, or while its stacks are read
   const text = $('start-text'), title = $('start').querySelector('h1');
-  if (work.running) { title.textContent = `Reading ${day(work.date)}`; text.textContent = 'Every stack is measured. Then the day opens here on a sharp frame, for you to adjust the sharpening and the color before anything is made.'; $('start-days').replaceChildren(); $('start-settings').hidden = true; return; }
-  title.textContent = 'Make a timelapse of a day'; text.textContent = 'The days that SkyCtl recorded, on the drives that are connected now.';
+  if (work.running) { title.textContent = `Reading ${called(work.date)}`; text.textContent = 'Every stack is measured. Then the day opens here on a sharp frame, for you to adjust the sharpening and the color before anything is made.'; $('start-days').replaceChildren(); $('start-settings').hidden = $('start-folder').hidden = true; return; }
+  title.textContent = 'Make a timelapse of a day'; text.textContent = 'The days that SkyCtl recorded, on the drives that are connected now, and the folders you opened before.';
   const rows = await dayRows(pickDay).catch(e => { fail(e); return []; });
   if (s || work.running) return;
   const c = await call('settings').catch(() => null);
   if (s || work.running) return;
-  $('start-settings').hidden = !c || c.ready && rows.length > 0;
+  $('start-settings').hidden = !c || c.ready && rows.length > 0; $('start-folder').hidden = !c?.ready;
   if (c?.sessions.state === 'unset') text.textContent = 'First choose where the videos and their files go.';
   else if (c && !c.ready) text.textContent = 'Something is missing before a video can be made. The settings show what.';
-  else if (!rows.length) text.textContent = 'No connected drive has stacks. Connect the one SkyCtl records on, then open this list again above, or choose its folder in the settings.';
+  else if (!rows.length) text.textContent = 'Open the folder with the stacks of a day, from any stacking program. The days that SkyCtl recorded are listed here when their drive is connected.';
   $('start-days').replaceChildren(...rows);
 }
 async function open(date) {

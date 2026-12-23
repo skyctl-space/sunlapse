@@ -1,15 +1,18 @@
-The first beta of 1.0. **There is nothing else to install any more:** SunLapse aligns, sharpens and colors the frames itself. You do not need ImPPG, which inspired it.
+**SunLapse now takes the stacks of any program.** *Open a folder of stacks…*, in the list of days, takes a folder of FITS, TIFF or PNG files, for example from AutoStakkert, and makes a day of it. SkyCtl's days work as before.
 
-- **Adjust and see it at once.** *Sharpening* has deconvolution, unsharp masks and a tone curve; *Color* has curves and local contrast. The frame on the screen follows your hand, and you can compare it with the video.
-- **A new day waits for you.** It opens on one of its sharpest frames, with your last settings. Nothing is made until you press *Make video*. Then 400 frames take about five minutes.
-- **Zoom** with two fingers, the wheel or the keys. The place stays the same in every frame.
-- **Export a copy, if you want one.** A run makes the full video. *Export* makes a copy of it in the size you need, of the part you choose, with your logo.
-- **Alt-azimuth mounts:** when the whole Sun is in the picture, the turning of the field over the day is measured and taken back. This was only tried on artificial pictures so far. If you have such a day, please tell how it went.
-- **It remembers** the day, the frame, the tab and everything you chose, also after a restart.
-- **It updates itself** from now on, when you tell it to. A button at the top shows that there is a new version.
-- **Help:** a tour of the window, and [your first timelapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md), step by step.
+- **The order** comes from the time in the files, or in their names, or else from the names. The *Frames* tab says which, and lets you change it.
+- **Without times** the frames are numbered. The meridian flip is found all the same.
+- **What is not used** is listed with the reason, such as a color picture or a second copy.
+- The pictures have to be monochrome, with the edge of the Sun in them.
 
-Days made with 0.1 stay as they are, and their settings are taken over; ImPPG's settings files can be imported. The smaller `SunLapse DATE.mov` of earlier days stays where it is, but is not brought up to date any more: export a copy instead.
+This was tried on one day of SkyCtl's, saved again the way other programs name their files, but **not on files that another program wrote.** If yours are not read, or in a wrong order, please tell which program wrote them.
+
+Also new:
+
+- A new day starts with the settings of the day you worked on last, not of the latest date.
+- The line at the meridian flip stands at the flip, and no longer a few frames after it.
+
+**If you have 1.0 beta 1,** press *Get 1.0 beta 2* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are.
 
 | Your computer | File |
 |---|---|
@@ -20,5 +23,7 @@ Days made with 0.1 stay as they are, and their settings are taken over; ImPPG's 
 The files are not signed with a paid certificate, so the system warns you the first time: on a Mac use System Settings, Privacy & Security, *Open Anyway*; on Windows *More info*, *Run anyway*. [Installing SunLapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md) has every step.
 
 Works on Windows in the automatic tests. **Nobody has made a whole video there yet.**
+
+New to SunLapse? [Your first timelapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md) goes through a day step by step.
 
 ffmpeg is inside, under the GPL, version 3. The file `licences/ffmpeg.txt` in the app tells where it is from and where its source is.

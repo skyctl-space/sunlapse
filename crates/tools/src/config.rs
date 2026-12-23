@@ -1,12 +1,13 @@
 //! The settings file: where the data and the programs are.
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use sunlapse_core::folder::{self, is_day, is_name};
 use sunlapse_core::scan::{self, Rules};
-use sunlapse_core::session::Video;
+use sunlapse_core::session::{Session, Video};
 use sunlapse_core::space;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -144,14 +145,36 @@ impl Config {
         beside.is_file().then_some(beside)
     }
 
+    /// The folder of a day's session. `date` is a day, or the name of one that comes from a folder of pictures.
     pub fn session_dir(&self, date: &str) -> Result<PathBuf> {
-        let root = self.sessions.as_ref().with_context(|| {
+        let name = if is_day(date) { date.replace('-', "")[2..].to_string() } else { date.to_string() };
+        ensure!(is_day(date) || is_name(date), "\"{date}\" cannot be the name of a day");
+        Ok(self.root()?.join(name))
+    }
+
+    fn root(&self) -> Result<&PathBuf> {
+        self.sessions.as_ref().with_context(|| {
             format!(
                 "Where should the videos and their files go? Choose a folder in the settings, or write  sessions = \"...\"  in {}",
                 Config::path().display()
             )
-        })?;
-        Ok(root.join(&date.replace('-', "")[2..]))
+        })
+    }
+
+    /// The name of the day that a folder of pictures is: the one it has already, or a new one that is free.
+    pub fn name_for(&self, pictures: &Path) -> Result<String> {
+        folder::check(pictures)?;
+        let root = self.root()?;
+        space::check_mounted(root)?;
+        let known = std::fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).filter(|d| Session::exists(d));
+        let mut known = known.filter_map(|d| Session::load(&d).ok()).filter(|s| s.pictures.is_some() && root.join(&s.date) == s.dir);
+        if let Some(s) = known.find(|s| s.stacks == pictures) {
+            return Ok(s.date);
+        }
+        let name = folder::name_of(pictures);
+        let all = std::iter::once(name.clone()).chain((2..).map(|n| format!("{name} {n}")));
+        // the pictures may be in the folder of the sessions themselves
+        all.into_iter().find(|n| !root.join(n).exists()).context("no name is free")
     }
 }
 
@@ -164,7 +187,6 @@ fn richest(sources: Vec<PathBuf>, date: &str) -> Option<PathBuf> {
 
 /// The days with solar stacks in a data folder, and how many each has.
 pub fn days_of(source: &Path) -> Vec<(String, usize)> {
-    let is_day = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
     let days = std::fs::read_dir(source.join("stacks")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string());
     days.filter(|d| is_day(d)).filter_map(|d| scan::find_target(source, &d, None).ok().map(|t| (d, scan::stacks_in(&t).len()))).collect()
 }
@@ -244,6 +266,22 @@ mod tests {
         assert_eq!(days_of(&d.join("b")), [(day.to_string(), 3)]);
         assert_eq!(richest(all(), day), Some(d.join("b")));
         assert_eq!(richest(all(), "2026-12-23"), None);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_folder_of_pictures_gets_a_name_that_is_free() {
+        let d = folder("names");
+        let c = Config { sessions: Some(d.clone()), ..Config::default() };
+        let pictures = d.join("2026-12-22/AS_P25");
+        std::fs::create_dir_all(&pictures).unwrap();
+        assert!(c.name_for(&pictures).is_err(), "nothing in it");
+        ["a.tif", "b.tif"].iter().for_each(|n| std::fs::write(pictures.join(n), "").unwrap());
+        assert_eq!(c.name_for(&pictures).unwrap(), "2026-12-22 AS_P25");
+        std::fs::create_dir_all(d.join("2026-12-22 AS_P25")).unwrap();
+        assert_eq!(c.name_for(&pictures).unwrap(), "2026-12-22 AS_P25 2");
+        assert_eq!(c.session_dir("2026-12-22 AS_P25").unwrap(), d.join("2026-12-22 AS_P25"));
+        assert!(c.session_dir("../x").is_err() && c.session_dir("261222").is_err());
         std::fs::remove_dir_all(d).unwrap();
     }
 

@@ -9,7 +9,7 @@
 
 ![The review window: a finished frame of the Sun, the steps it went through, the frames to check, and the day as a time line](docs/images/review.jpg)
 
-SunLapse takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) recorded in a day and
+SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-space/skyctl) or any other stacking program, and
 
 1. leaves out the cloudy and dark frames, and turns the ones taken after the meridian flip,
 2. aligns the frames on the solar limb and crops them to the part they share,
@@ -17,6 +17,10 @@ SunLapse takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) 
 4. and makes the video.
 
 **It does all of this itself.** You do not need ImPPG or any other program. You adjust one frame, press *Make video*, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
+
+## Your stacks
+
+The days that SkyCtl recorded are found by themselves. For any other program, **open the folder with its stacks**: FITS, TIFF or PNG, monochrome, with the edge of the Sun in the picture. They are sorted by the time in the file or in its name, or else by name. *This is new, and was not tried on many programs yet; please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.*
 
 ## Review
 
@@ -59,7 +63,7 @@ SunLapse is in beta. It has been used on a Mac, with one telescope and one camer
 | [`stack-sharpen`](crates/sharpen) | Lucy-Richardson deconvolution and unsharp masks |
 | [`tone-curves`](crates/tone) | Curves, histograms and local contrast |
 | [`sunlapse-develop`](crates/develop) | The adjustments: how they are saved, imported, and applied step by step |
-| [`sunlapse-stacks`](crates/stacks) | Reads SkyCtl's stacks and grades them; copied from SkyCtl and compared with it in a test |
+| [`sunlapse-stacks`](crates/stacks) | Grades the stacks and reads SkyCtl's notes about them; copied from SkyCtl and compared with it in a test |
 | [`sunlapse-core`](crates/core) | The session: verdicts, orientation, crop, what is out of date |
 | [`sunlapse-tools`](crates/tools) | Makes a day, stage by stage, and runs ffmpeg |
 | [`sunlapse`](crates/cli) | The command line |
@@ -74,7 +78,7 @@ Why it works this way is written down in the [decisions](docs/adr/README.md). Ho
 
 SunLapse was inspired by [ImPPG](https://github.com/GreatAttractor/imppg) by Filip Szczerek. The steps it taught us, aligning on the limb, deconvolution, unsharp masks and a tone curve, are the ones SunLapse takes, and its first version ran ImPPG for them. The code here was written anew from published methods. If you work on single pictures, use ImPPG; it is excellent.
 
-[SkyCtl](https://github.com/skyctl-space/skyctl) records and stacks the days, and lends SunLapse its eye for bad frames. [ffmpeg](https://ffmpeg.org) makes the video files.
+[SkyCtl](https://github.com/skyctl-space/skyctl) records and stacks solar days, and lends SunLapse its eye for bad frames. [ffmpeg](https://ffmpeg.org) makes the video files.
 
 ## Support the project
 

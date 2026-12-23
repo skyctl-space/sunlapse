@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use sunlapse_core::crop::Size;
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
-use sunlapse_core::session::{Frame, InVideo, Session, Stage, TRIES};
-use sunlapse_core::{fits, scan, space};
+use sunlapse_core::session::{self, Frame, InVideo, Session, Stage, TRIES};
+use sunlapse_core::{fits, folder, scan, space};
 use sunlapse_develop::{Color, Kind, Sharpening};
 
 /// How often a long stage writes down which frames are finished, for the case that the program ends without a word.
@@ -94,22 +94,41 @@ impl Pipeline<'_> {
         if Session::exists(dir) {
             let mut s = Session::load(dir)?;
             // the drive with the stacks may be away: everything after the first stage works without it
-            let known = s.frames.len() + s.skipped.len();
-            if scan::stacks_in(&s.stacks).len() > known {
+            if s.has_new_stacks() {
                 self.note("there are new stacks since the last run");
                 self.rescan(&mut s)?;
             }
             return Ok(s);
         }
+        self.check_free(dir)?;
+        let source = source.map(Path::to_path_buf).map_or_else(|| self.config.source_for(date), Ok)?;
+        let stacks = scan::find_target(&source, date, target)?;
+        self.create(date, dir, &source, &stacks)
+    }
+
+    /// The same for a folder with pictures of any program (ADR 0018).
+    pub fn open_folder(&self, name: &str, dir: &Path, pictures: &Path) -> Result<Session> {
+        if Session::exists(dir) {
+            return self.open(name, dir, None, None);
+        }
+        space::check_target(dir, self.config.allow_internal_disk)?;
+        folder::check(pictures)?;
+        self.check_free(dir)?;
+        self.create(name, dir, pictures, pictures)
+    }
+
+    fn check_free(&self, dir: &Path) -> Result<()> {
         if let Some(d) = Stage::ALL.iter().filter_map(|s| s.folder()).find(|d| dir.join(d).exists()) {
             bail!("{} already has a folder \"{d}\" that sunlapse did not make; choose another folder with --session", dir.display());
         }
-        let source = source.map(Path::to_path_buf).map_or_else(|| self.config.source_for(date), Ok)?;
-        let stacks = scan::find_target(&source, date, target)?;
+        Ok(())
+    }
+
+    fn create(&self, date: &str, dir: &Path, source: &Path, stacks: &Path) -> Result<Session> {
         self.note(format!("stacks: {}", stacks.display()));
         let rules = self.config.rules.clone();
-        let found = self.scan(&source, &stacks, &rules)?;
-        let mut s = Session::new(dir, date, &source, &stacks, rules, found);
+        let found = self.scan(source, stacks, &rules)?;
+        let mut s = Session::new(dir, date, source, stacks, rules, found);
         s.video = self.config.video.clone();
         self.inherit_looks(&mut s)?;
         s.save()?;
@@ -117,7 +136,7 @@ impl Pipeline<'_> {
     }
 
     fn scan(&self, source: &Path, stacks: &Path, rules: &scan::Rules) -> Result<scan::Scan> {
-        (self.events)(Event::Start(Stage::Blink, scan::stacks_in(stacks).len()));
+        (self.events)(Event::Start(Stage::Blink, scan::files(source, stacks).0.len()));
         let r = scan::scan(source, stacks, rules, &|n, all| {
             (self.events)(Event::Progress(Stage::Blink, n as f64 / all as f64 * 0.5));
             !self.stop.load(Ordering::Relaxed)
@@ -139,13 +158,13 @@ impl Pipeline<'_> {
         Ok(())
     }
 
-    /// Takes the adjustments of the most recent day that has some, or the usual ones. The user changes the copy; the other day keeps its own.
+    /// Takes the adjustments of the day that was worked on last and has some, or the usual ones. The user changes the copy; the other day keeps its own.
     fn inherit_looks(&self, s: &mut Session) -> Result<()> {
         let root = s.dir.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut days: Vec<PathBuf> =
             std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir() && *p != s.dir).collect();
-        days.retain(|p| p.file_name().is_some_and(|n| n.len() == 6 && n.to_string_lossy().bytes().all(|b| b.is_ascii_digit())));
-        days.sort();
+        days.retain(|p| Session::exists(p));
+        days.sort_by_key(|p| (p.join(session::FILE).metadata().and_then(|m| m.modified()).ok(), p.clone()));
         let days: Vec<Session> = days.iter().rev().filter_map(|d| Session::load(d).ok()).collect();
         for k in looks::KINDS {
             let taken = days.iter().filter_map(|d| d.look_file(k)).any(|(f, icon)| s.load_look(&f, icon).is_ok_and(|l| l.0 == k));
@@ -423,7 +442,7 @@ mod tests {
             roll: 0.0,
             verdict: Verdict::keep(),
         };
-        let scan = Scan { frames: (0..40).map(frame).collect(), cuts: vec![], skipped: vec![] };
+        let scan = Scan { frames: (0..40).map(frame).collect(), cuts: vec![], skipped: vec![], pictures: None };
         let mut s = Session::new(&root.join("260101"), "2026-01-01", &root, &root, Rules::default(), scan);
         let names: BTreeSet<String> = s.frames.iter().map(|f| f.name.clone()).collect();
         for st in [Stage::Blink, Stage::Align] {
@@ -494,7 +513,7 @@ mod tests {
         s.adjust(&Settings::Sharpening(Sharpening { sigma: 1.23, ..Sharpening::default() })).unwrap();
         s.save().unwrap();
         let p = Pipeline { config: &c, events: &|_| {}, stop: &AtomicBool::new(false) };
-        let scan = Scan { frames: vec![], cuts: vec![], skipped: vec![] };
+        let scan = Scan { frames: vec![], cuts: vec![], skipped: vec![], pictures: None };
         let mut new = Session::new(&s.dir.with_file_name("260102"), "2026-01-02", &s.source, &s.stacks, Rules::default(), scan);
         p.inherit_looks(&mut new).unwrap();
         assert_eq!((new.sharpening().unwrap().settings.sigma, new.color().unwrap().settings), (1.23, Color::default()));

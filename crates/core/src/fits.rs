@@ -1,6 +1,7 @@
 //! Writing the `blinked` and `aligned` copies of a stack with its header kept.
-//! Reading pixels for measuring is `sunlapse_stacks::fits`; this module works in file order, so row order never matters.
+//! This works in file order, so row order never matters; `picture::read` gives the pixels with the rows from the top.
 
+use crate::picture;
 use anyhow::{bail, ensure, Context, Result};
 use std::path::Path;
 
@@ -36,18 +37,37 @@ fn parse(bytes: &[u8]) -> Result<Parsed<'_>> {
     let need = |n: &str| number(&cards, n).with_context(|| format!("the FITS header has no {n}"));
     let (bitpix, axes) = (need("BITPIX")? as i64, need("NAXIS")? as i64);
     let bottom_up = cards.iter().any(|c| key(c) == "ROWORDER" && String::from_utf8_lossy(c).to_uppercase().contains("BOTTOM-UP"));
-    ensure!(axes == 2, "{axes} axes: only monochrome stacks are supported");
+    ensure!(axes == 2 || axes == 3, "{axes} axes: there is no picture in the first part of the file");
     let (w, h) = (need("NAXIS1")? as usize, need("NAXIS2")? as usize);
-    let n = w * h;
+    let planes = if axes == 3 { need("NAXIS3")? as usize } else { 1 };
+    ensure!(planes == 1 || planes == 3, "{planes} planes: only monochrome pictures are supported");
+    let n = w * h * planes;
     let data = bytes.get(((end + 1) * CARD).div_ceil(BLOCK) * BLOCK..).unwrap_or_default();
     let (scale, zero) = (number(&cards, "BSCALE").unwrap_or(1.0) as f32, number(&cards, "BZERO").unwrap_or(0.0) as f32);
-    let pixels: Vec<f32> = match bitpix {
+    let size = n * bitpix.unsigned_abs() as usize / 8;
+    let mut pixels: Vec<f32> = match bitpix {
         -32 if data.len() >= n * 4 => data[..n * 4].as_chunks().0.iter().map(|c| f32::from_be_bytes(*c) * scale + zero).collect(),
         16 if data.len() >= n * 2 => data[..n * 2].as_chunks().0.iter().map(|c| i16::from_be_bytes(*c) as f32 * scale + zero).collect(),
-        -32 | 16 => bail!("the file is truncated"),
+        8 if data.len() >= size => data[..size].iter().map(|c| *c as f32 * scale + zero).collect(),
+        32 if data.len() >= size => data[..size].as_chunks().0.iter().map(|c| i32::from_be_bytes(*c) as f32 * scale + zero).collect(),
+        -64 if data.len() >= size => data[..size].as_chunks().0.iter().map(|c| f64::from_be_bytes(*c) as f32 * scale + zero).collect(),
+        -64 | -32 | 8 | 16 | 32 => bail!("the file is truncated"),
         other => bail!("BITPIX {other} is not supported"),
     };
+    if planes == 3 {
+        pixels = picture::one_plane(w * h, |p, i| pixels[p * w * h + i])?;
+    }
     Ok(Parsed { cards, w, h, bottom_up, pixels })
+}
+
+/// The pixels with the rows from the top. Without a word about it, the first row in the file is taken for the top one.
+pub fn read(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
+    let bytes = std::fs::read(p).with_context(|| format!("cannot read {}", p.display()))?;
+    let Parsed { w, h, bottom_up, mut pixels, .. } = parse(&bytes)?;
+    if bottom_up && w > 0 {
+        pixels = pixels.chunks_exact(w).rev().flatten().copied().collect();
+    }
+    Ok((w, h, pixels))
 }
 
 fn card(text: &str) -> Vec<u8> {
@@ -67,6 +87,8 @@ fn write_as(target: &Path, cards: &[&[u8]], w: usize, h: usize, kind: &[&str], d
     for c in cards {
         match key(c) {
             "BITPIX" => out.extend(card(kind[0])),
+            "NAXIS" => out.extend(card("NAXIS   =                    2")),
+            "NAXIS3" | "BLANK" => {}
             "NAXIS1" => out.extend(card(&format!("NAXIS1  = {w:>20}"))),
             "NAXIS2" => {
                 out.extend(card(&format!("NAXIS2  = {h:>20}")));
@@ -91,8 +113,18 @@ fn write_as(target: &Path, cards: &[&[u8]], w: usize, h: usize, kind: &[&str], d
 
 /// Copies a stack as 32-bit float, multiplied by `gain` and limited to 0..1, rotated if asked (ADR 0006).
 pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> Result<()> {
-    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
-    let Parsed { cards, w, h, mut pixels, .. } = parse(&bytes).with_context(|| source.display().to_string())?;
+    let bytes;
+    let own: Vec<Vec<u8>>;
+    let (cards, w, h, mut pixels) = if picture::is_fits(source) {
+        bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+        let p = parse(&bytes).with_context(|| source.display().to_string())?;
+        (p.cards, p.w, p.h, p.pixels)
+    } else {
+        let (w, h, d) = picture::read(source).with_context(|| source.display().to_string())?;
+        // the lines about the size and the kind are filled in when it is written
+        own = ["SIMPLE  =                    T", "BITPIX  =", "NAXIS   =", "NAXIS1  =", "NAXIS2  =", "ROWORDER= 'TOP-DOWN'"].map(card).to_vec();
+        (own.iter().map(Vec::as_slice).collect(), w, h, d)
+    };
     let mut history = vec![format!("values multiplied by {gain:.6e}, limited to 0..1")];
     if rotate {
         rotate180(&mut pixels);
@@ -170,7 +202,7 @@ pub fn read_sharpened(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
 
 /// The pixels of a stack as `write_prepared` would write them, with the rows from the top.
 pub fn read_prepared(source: &Path, rotate: bool, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
-    let (w, h, mut v) = sunlapse_stacks::fits::read(source).map_err(anyhow::Error::msg)?;
+    let (w, h, mut v) = picture::read(source)?;
     if rotate {
         rotate180(&mut v);
     }
@@ -269,6 +301,27 @@ mod tests {
         o[at..at + 8].copy_from_slice(b"NOTHING ");
         std::fs::write(&old, o).unwrap();
         assert_eq!(read_sharpened(&old).unwrap().2, b);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_copy_of_any_picture_is_a_plain_fits_file() {
+        let d = tmp("any");
+        let (png, three) = (d.join("a.png"), d.join("three.fits"));
+        let v: Vec<u16> = (0..12).map(|v| v * 5000).collect();
+        image::ImageBuffer::<image::Luma<u16>, _>::from_raw(4, 3, v.clone()).unwrap().save(&png).unwrap();
+        let f: Vec<f32> = v.iter().map(|v| *v as f32).collect();
+        sunlapse_stacks::fits::write_planes(&three, 4, 3, &[&f, &f, &f], true, &[]).unwrap();
+        for source in [&png, &three] {
+            for rotate in [false, true] {
+                let to = d.join("copy.fits");
+                write_prepared(source, &to, rotate, 1e-5).unwrap();
+                let (w, h, a) = sunlapse_stacks::fits::read(&to).unwrap();
+                assert_eq!((w, h, a), read_prepared(source, rotate, 1e-5).unwrap());
+                let cards = sunlapse_stacks::fits::read_cards(&to).unwrap();
+                assert!(cards.iter().any(|c| c.0 == "NAXIS" && c.1 == "2") && cards.iter().all(|c| c.0 != "NAXIS3"));
+            }
+        }
         std::fs::remove_dir_all(d).unwrap();
     }
 
