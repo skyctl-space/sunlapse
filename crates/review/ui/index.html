@@ -6,58 +6,125 @@
 <title>sunlapse</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="empty">
+<svg hidden>
+  <symbol id="i-down" viewBox="0 0 9 6"><path d="M1 1l3.5 3.5L8 1"/></symbol>
+  <symbol id="i-next" viewBox="0 0 7 12"><path d="M1.5 1.5L5.5 6l-4 4.5"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 7 12"><path d="M5.5 1.5L1.5 6l4 4.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 11 11"><path d="M1.5 6L4.3 8.8 9.5 2.5"/></symbol>
+  <symbol id="i-new" viewBox="0 0 11 11"><path d="M5.5 4.4a1.1 1.1 0 1 0 .01 0z"/></symbol>
+  <symbol id="i-busy" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 4.3 4.3"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 .01 0zM5.5 3.2v2.5l1.8 1"/></symbol>
+  <symbol id="i-old" viewBox="0 0 11 11"><path d="M5.5 1v5.2M5.5 8.6v1.2"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 13 13"><path d="M11.4 5.2A5.1 5.1 0 1 0 11.6 7.6M11.7 1.6v3.7H8"/></symbol>
+</svg>
+
 <header>
-  <label class="day"><span class="sr">Day</span><select id="days"></select></label>
-  <div class="views" role="radiogroup" aria-label="Picture shown">
-    <button role="radio" data-view="stack" title="As recorded (1)">Stack</button>
-    <button role="radio" data-view="aligned" title="On the limb, cropped (2)">Aligned</button>
-    <button role="radio" data-view="calibrated" title="After ImPPG (3)">Sharpened</button>
-    <button role="radio" data-view="processed" title="As in the video (4)">Finished</button>
+  <button id="day" class="menu" aria-expanded="false" aria-controls="day-menu"><b>…</b><svg class="i"><use href="#i-down"/></svg></button>
+  <div id="going" hidden>
+    <div id="bar" role="progressbar" aria-label="Making the video" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <span id="doing" class="num cut"></span><span id="doing-more" class="soft cut">You can go on working. Changes go into the next video.</span>
   </div>
-  <button id="contrast" aria-pressed="false" title="Show faint tiles and smudges in any picture before the finished one (C)">Local contrast</button>
-  <div class="state" id="state" role="status"></div>
-  <progress id="progress" max="1" hidden></progress>
-  <button id="open">Open video</button>
-  <button id="run" class="primary">Update video</button>
+  <p id="next" class="cut" role="status"></p>
+  <button id="video" class="menu" aria-expanded="false" aria-controls="video-menu"><span>Video</span><svg class="i"><use href="#i-down"/></svg></button>
+  <button id="run" class="pri">Update video</button>
+  <button id="stop" hidden>Stop</button>
 </header>
 
 <main>
-  <section id="viewer" aria-label="Frame">
+  <section id="stage" aria-label="Picture">
+    <div id="tools">
+      <div id="steps" role="group" aria-label="Step shown"></div>
+      <button id="contrast" aria-pressed="false" title="Makes faint tiles and smudges obvious (C)">Local contrast</button>
+      <span class="gap"></span>
+      <button id="try"><span class="long">Try the new settings here</span><span class="short">Try here</span></button>
+      <div id="compare" class="seg" role="group" aria-label="Compare with the video">
+        <button data-v="before" title="As it is in the video (hold B)"><span class="long">In the video</span><span class="short">Video</span></button>
+        <button data-v="split" title="Both, with a line to drag">Split</button>
+        <button data-v="after" title="With the new settings">New</button>
+      </div>
+      <div id="size" class="seg" role="group" aria-label="Size">
+        <button data-v="fit" title="The whole picture (Z)">Fit</button>
+        <button data-v="full" title="Every pixel, at the same place in all frames (Z)">1:1</button>
+      </div>
+    </div>
     <div id="error" role="alert" hidden><span></span><button>Close</button></div>
-    <canvas id="picture"></canvas>
-    <div id="start" hidden>
+    <div id="viewer">
+      <canvas id="picture" role="img" aria-label="The Sun"></canvas>
+      <div id="split" hidden>
+        <i></i><span class="tag was">In the video</span><span class="tag is">New settings</span>
+        <input type="range" min="2" max="98" value="50" aria-label="Where the two pictures meet">
+      </div>
+      <p id="badge" role="status" hidden></p>
+      <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+    </div>
+    <div id="start">
       <h1>Make a timelapse of a day</h1>
-      <p>Choose a day that SkyCtl recorded. The drive with its stacks has to be connected.</p>
-      <form><input type="date" required aria-label="Day"><button class="primary">Make video</button></form>
-      <p id="notes"></p>
+      <p id="start-text">The days that SkyCtl recorded, on the drives that are connected now.</p>
+      <div id="start-days"></div>
     </div>
   </section>
+
   <aside>
-    <section><h2>Left out <span id="n-out"></span></h2><div id="out"></div></section>
-    <section><h2>Marked, but kept <span id="n-marked"></span></h2><div id="marked"></div></section>
-    <section><h2>Sharpest</h2><div id="sharp"></div></section>
-    <section><h2>Picture size</h2><p id="size"></p><button id="realign" hidden></button></section>
-    <section><h2>Looks</h2><dl id="looks"></dl><button id="choose" hidden>Use other settings…</button></section>
-    <section><h2>Disk space</h2><table id="disk"></table>
-      <div class="row"><button id="free"></button><button id="free-no" hidden>Keep them</button></div>
-      <p id="free-note" hidden>They can be made again from the stacks. The finished pictures and the videos stay.</p></section>
+    <div id="tabs" role="tablist">
+      <button role="tab" id="tab-frames" aria-controls="frames">Frames <span class="num" id="n-out"></span></button>
+      <button role="tab" id="tab-look" aria-controls="look">Look <span id="look-note"></span></button>
+    </div>
+    <div id="frames" role="tabpanel" aria-labelledby="tab-frames">
+      <div id="list"></div>
+      <div id="size-line" class="soft"><p></p><button id="realign" hidden></button></div>
+    </div>
+    <div id="look" role="tabpanel" aria-labelledby="tab-look">
+      <div id="programs">
+        <div><h3>Sharp frames to tune on</h3><div id="best"></div></div>
+        <section class="program" data-program="imppg" aria-labelledby="h-imppg"></section>
+        <section class="program" data-program="pixinsight" aria-labelledby="h-pixinsight"></section>
+      </div>
+      <div id="revert-line"><button id="revert">Go back to the video’s settings</button></div>
+    </div>
   </aside>
 </main>
 
 <footer>
-  <div class="transport">
+  <div id="transport">
     <button id="play" title="Play or pause (Space)" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M4 2.5v11l9-5.5z"/><path class="q" d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg></button>
-    <output id="clock"></output>
-    <output id="what"></output>
-    <button class="tune" data-program="imppg" title="Tune the sharpening on this frame (I)"><span class="long">Open in </span>ImPPG</button>
-    <button class="tune" data-program="pixinsight" title="Tune the colour on this frame (P)"><span class="long">Open in </span>PixInsight</button>
+    <div id="speeds" class="seg" role="group" aria-label="Frames per second"></div>
+    <span id="clock" class="num"></span>
+    <span id="say" class="cut"></span>
+    <button id="unselect" class="flat" hidden>Clear selection</button>
+    <div class="pair"><button id="prev" aria-label="Previous frame with a problem" title="Previous problem (Shift+N)"><svg class="i"><use href="#i-prev"/></svg></button><button id="problem" title="N">Next problem</button></div>
     <button id="undo" title="Undo (Cmd+Z)" disabled>Undo</button>
     <button id="toss" title="X">Leave out</button>
   </div>
   <canvas id="time" tabindex="0" role="slider" aria-label="Frame" aria-valuemin="1"></canvas>
-  <div class="key"><span class="k good"></span>kept, by sharpness<span class="k marked"></span>marked<span class="k out"></span>left out<span class="k best"></span>sharpest<span class="hint">Space plays · ← → step · Shift+← → or drag selects · X leaves out or takes back · S next sharpest</span></div>
+  <div id="legend" class="soft">
+    <span><i class="kept"></i>kept, by sharpness</span><span><i class="check"></i>to check</span><span><i class="out"></i>left out</span><span><i class="best"></i>sharp, to tune on</span><span id="legend-new"><i class="new"></i>has the new settings</span>
+    <span class="gap"></span><span>Drag to move, Shift+drag to select</span><button id="keys" class="link" aria-expanded="false" aria-controls="keys-menu">All keys</button>
+  </div>
 </footer>
+
+<div id="day-menu" class="pop" hidden><h3>Days on the drive</h3><div id="days"></div><div id="disk"></div></div>
+<div id="video-menu" class="pop" hidden>
+  <p></p>
+  <button class="row" data-do="small"><span>Play, 1920 × 1080</span><span class="soft num"></span></button>
+  <button class="row" data-do="full"><span>Play in full size</span><span class="soft num"></span></button>
+  <button class="row" data-do="show">Show in Finder</button>
+</div>
+<dl id="keys-menu" class="pop" hidden>
+  <dt>Space</dt><dd>play or pause</dd>
+  <dt>← →</dt><dd>one frame; with Shift, select</dd>
+  <dt>X</dt><dd>leave out or take back</dd>
+  <dt>N</dt><dd>next problem; Shift+N the one before</dd>
+  <dt>S</dt><dd>next sharp frame to tune on</dd>
+  <dt>1 2 3 4</dt><dd>which step is shown</dd>
+  <dt>C</dt><dd>local contrast</dd>
+  <dt>Z</dt><dd>every pixel, and back</dd>
+  <dt>B</dt><dd>hold to see what the video has</dd>
+  <dt>T</dt><dd>try the new settings on this frame</dd>
+  <dt>R</dt><dd>reload the settings that changed</dd>
+  <dt>I, P</dt><dd>open the frame in ImPPG, PixInsight</dd>
+  <dt>Cmd+Z</dt><dd>undo</dd>
+</dl>
 <script src="app.js"></script>
 </body>
 </html>

@@ -2,14 +2,20 @@
 //! from, so a change re-runs only what depends on it.
 
 use crate::crop::{self, Size};
+use crate::looks::{self, Looks, Used};
 use crate::scan::{Cut, Rules};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 pub const FILE: &str = "session.json";
 const VERSION: u32 = 1;
+/// Frames made with settings that are only tried, one folder for each combination of settings.
+pub const TRIES: &str = ".tries";
+/// Two writers in one program (a run and the window) take turns.
+static WRITING: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Disc {
@@ -112,7 +118,8 @@ impl std::fmt::Display for Stage {
     }
 }
 
-/// What a stage was made from, and for which frames.
+/// What a stage was made from, and for which frames. Sharpening and colouring can have several of these: a run that was stopped leaves some
+/// frames with new settings and the others with old ones.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Done {
     pub stage: Stage,
@@ -128,18 +135,6 @@ pub struct Light {
     pub even: bool,
 }
 
-#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Looks {
-    /// The settings file of ImPPG, relative to the session's folder.
-    pub imppg: Option<String>,
-    pub imppg_from: String,
-    /// The PixInsight process icons (.xpsm), and which icon to use when there are several.
-    pub pixinsight: Option<String>,
-    pub pixinsight_icon: Option<String>,
-    pub pixinsight_from: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Video {
@@ -152,6 +147,27 @@ impl Default for Video {
     fn default() -> Video {
         Video { fps: 24.0, full: true }
     }
+}
+
+/// What the finished video has, to compare with what is decided now.
+#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InVideo {
+    /// The keys of its sharpened and coloured pictures.
+    pub calibrate: String,
+    pub finish: String,
+    pub looks: Used,
+    pub frames: BTreeSet<String>,
+    /// When it was made, in seconds since 1970.
+    pub at: i64,
+}
+
+/// One stage of the work ahead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step {
+    pub stage: Stage,
+    pub frames: usize,
+    pub seconds: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -171,6 +187,11 @@ pub struct Session {
     pub done: Vec<Done>,
     /// How the last `processed` pictures were coloured: `pixinsight` or `built-in`.
     pub finished_with: String,
+    #[serde(default)]
+    pub in_video: Option<InVideo>,
+    /// Seconds that a frame took in each stage the last time.
+    #[serde(default)]
+    pub pace: BTreeMap<String, f64>,
     #[serde(skip)]
     pub dir: PathBuf,
 }
@@ -219,6 +240,8 @@ impl Session {
             skipped: scan.skipped,
             done: vec![],
             finished_with: String::new(),
+            in_video: None,
+            pace: BTreeMap::new(),
             dir: dir.into(),
         }
     }
@@ -233,7 +256,40 @@ impl Session {
         let mut s: Session = serde_json::from_slice(&b).with_context(|| format!("{} is damaged", p.display()))?;
         ensure!(s.version == VERSION, "{} was made by another version of sunlapse", p.display());
         s.dir = dir.into();
+        s.adopt_looks();
+        s.adopt_video();
         Ok(s)
+    }
+
+    /// Changes the session on disk. The run and the window both write it, so each changes only its own part of what is there.
+    pub fn update<T>(dir: &Path, f: impl FnOnce(&mut Session) -> Result<T>) -> Result<(Session, T)> {
+        let _turn = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = Session::load(dir)?;
+        let r = f(&mut s)?;
+        s.save()?;
+        Ok((s, r))
+    }
+
+    /// Writes what a run has made. What was decided meanwhile stays for the next one.
+    pub fn save_work(&self) -> Result<()> {
+        Session::update(&self.dir, |d| {
+            (d.done, d.finished_with) = (self.done.clone(), self.finished_with.clone());
+            (d.in_video, d.pace) = (self.in_video.clone(), self.pace.clone());
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// A video made before the session remembered what is in it.
+    fn adopt_video(&mut self) {
+        let Some(frames) = self.done(Stage::Render).map(|d| d.frames.clone()).filter(|_| self.in_video.is_none()) else { return };
+        let key = |s: Stage| self.done(s).map(|d| d.key.clone()).unwrap_or_default();
+        let (calibrate, finish) = (key(Stage::Calibrate), key(Stage::Finish));
+        // with other settings since then, nobody knows any more which ones it had
+        let same = finish == self.wanted(Stage::Finish);
+        let looks = if same { self.looks.used() } else { Used::default() };
+        let at = looks::changed_at(&self.dir.join(format!("SunLapse {}.mov", self.date))).unwrap_or(0);
+        self.in_video = Some(InVideo { calibrate, finish, looks, frames, at });
     }
 
     pub fn save(&self) -> Result<()> {
@@ -290,6 +346,38 @@ impl Session {
         self.done.iter().find(|d| d.stage == stage)
     }
 
+    /// The key of the settings that a frame's file of this stage was made with.
+    pub fn made(&self, stage: Stage, frame: &str) -> Option<&str> {
+        self.done.iter().find(|d| d.stage == stage && d.frames.contains(frame)).map(|d| d.key.as_str())
+    }
+
+    /// Notes that these frames' files were made with the settings of `key`, whatever they were before.
+    pub fn set_made(&mut self, stage: Stage, key: &str, frames: impl IntoIterator<Item = String>) {
+        let new: BTreeSet<String> = frames.into_iter().collect();
+        if new.is_empty() {
+            return;
+        }
+        for d in self.done.iter_mut().filter(|d| d.stage == stage) {
+            d.frames.retain(|f| !new.contains(f));
+        }
+        match self.done.iter_mut().find(|d| d.stage == stage && d.key == key) {
+            Some(d) => d.frames.extend(new),
+            None => self.done.push(Done { stage, key: key.into(), frames: new }),
+        }
+        self.done.retain(|d| d.stage != stage || !d.frames.is_empty());
+    }
+
+    /// The folder of the pictures tried with the settings of `key`.
+    pub fn tries(&self, key: &str) -> PathBuf {
+        self.dir.join(TRIES).join(key)
+    }
+
+    /// A frame's file of a stage if there is one made with the settings of `key`: by a run, or as a try.
+    pub fn find_made(&self, stage: Stage, frame: &str, key: &str) -> Option<PathBuf> {
+        let own = (self.made(stage, frame) == Some(key)).then(|| self.path(stage, frame));
+        own.into_iter().chain([self.tries(key).join(stage.file(frame))]).find(|p| p.is_file())
+    }
+
     pub fn set_done(&mut self, stage: Stage, frames: BTreeSet<String>) {
         let key = self.key(stage, &frames);
         self.done.retain(|d| d.stage != stage);
@@ -304,9 +392,30 @@ impl Session {
         look.as_ref().and_then(|l| std::fs::read(self.dir.join(l)).ok()).unwrap_or_default()
     }
 
+    /// The key that a stage's files have when they are made now.
+    pub fn wanted(&self, stage: Stage) -> String {
+        self.wanted_with(stage, &self.looks.used())
+    }
+
+    /// The same with other settings. A frame's sharpened and coloured pictures depend only on the alignment and on these.
+    pub fn wanted_with(&self, stage: Stage, u: &Used) -> String {
+        let s = stage.to_string();
+        match stage {
+            Stage::Blink | Stage::Align => self.key(stage, &self.kept_names()),
+            Stage::Calibrate => {
+                let before = self.done(Stage::Align).map(|d| d.key.as_str()).unwrap_or_default();
+                fingerprint([s.as_bytes(), before.as_bytes(), &self.look_bytes(&u.imppg)])
+            }
+            Stage::Finish => {
+                let icon = u.pixinsight_icon.as_deref().unwrap_or_default();
+                fingerprint([s.as_bytes(), self.wanted_with(Stage::Calibrate, u).as_bytes(), &self.look_bytes(&u.pixinsight), icon.as_bytes()])
+            }
+            Stage::Render => self.key(stage, &self.kept_names()),
+        }
+    }
+
     /// The fingerprint of everything a stage depends on, for the given frames.
     fn key(&self, stage: Stage, frames: &BTreeSet<String>) -> String {
-        let before = |s: Stage| self.done(s).map(|d| d.key.clone()).unwrap_or_default();
         let mut parts: Vec<Vec<u8>> = vec![stage.to_string().into_bytes()];
         match stage {
             Stage::Blink | Stage::Align => {
@@ -317,17 +426,9 @@ impl Session {
                     parts.push(format!("{} {} {:.6e}", f.name, f.rotate, self.light.gain(&f.quality)).into_bytes());
                 }
             }
-            Stage::Calibrate => {
-                parts.push(before(Stage::Align).into_bytes());
-                parts.push(self.look_bytes(&self.looks.imppg));
-            }
-            Stage::Finish => {
-                parts.push(before(Stage::Calibrate).into_bytes());
-                parts.push(self.look_bytes(&self.looks.pixinsight));
-                parts.push(self.looks.pixinsight_icon.clone().unwrap_or_default().into_bytes());
-            }
+            Stage::Calibrate | Stage::Finish => return self.wanted(stage),
             Stage::Render => {
-                parts.push(before(Stage::Finish).into_bytes());
+                parts.push(self.wanted(Stage::Finish).into_bytes());
                 parts.extend(frames.iter().map(|f| f.clone().into_bytes()));
                 parts.push(format!("{} {}", self.video.fps, self.video.full).into_bytes());
             }
@@ -335,9 +436,28 @@ impl Session {
         fingerprint(parts.iter().map(Vec::as_slice))
     }
 
+    /// The kept frames that a run has to make in this stage, as far as the stages before it do not change.
+    pub fn lacking(&self, stage: Stage) -> Vec<&Frame> {
+        match stage {
+            Stage::Calibrate | Stage::Finish => {
+                let key = self.wanted(stage);
+                self.kept().filter(|f| self.made(stage, &f.name) != Some(key.as_str()) || !self.path(stage, &f.name).is_file()).collect()
+            }
+            _ if self.is_current(stage) => vec![],
+            Stage::Blink if self.is_current_for(stage) => self
+                .kept()
+                .filter(|f| !self.done(stage).is_some_and(|d| d.frames.contains(&f.name)) || !self.path(stage, &f.name).is_file())
+                .collect(),
+            _ => self.kept().collect(),
+        }
+    }
+
     /// Whether a stage's result can be used as it is. Discarding a frame leaves the earlier stages valid: they simply have one frame more
     /// than needed. Only the video must have exactly the frames that are kept.
     pub fn is_current(&self, stage: Stage) -> bool {
+        if matches!(stage, Stage::Calibrate | Stage::Finish) {
+            return self.lacking(stage).is_empty();
+        }
         let Some(d) = self.done(stage) else { return false };
         let kept = self.kept_names();
         let enough = if stage == Stage::Render { d.frames == kept } else { kept.is_subset(&d.frames) };
@@ -365,9 +485,46 @@ impl Session {
         Some(Stage::Blink)
     }
 
-    /// The records of the stages before `stage` still match the present settings (their files may be gone).
+    /// The alignment still matches the present settings (its files may be gone). The later stages have what they depend on in their keys.
     fn valid_upstream(&self, stage: Stage) -> bool {
-        Stage::ALL.iter().filter(|s| **s < stage && **s != Stage::Blink).all(|s| self.is_current_for(*s))
+        stage <= Stage::Align || self.is_current_for(Stage::Align)
+    }
+
+    /// The name under which the pace of a stage is remembered: PixInsight takes much longer than the built-in colour.
+    pub fn pace_name(&self, stage: Stage) -> String {
+        if stage == Stage::Finish && self.looks.pixinsight.is_some() {
+            "finish with PixInsight".into()
+        } else {
+            stage.to_string()
+        }
+    }
+
+    /// The time a stage takes for a frame: as the last time, or as measured on an M-series Mac.
+    pub fn seconds_each(&self, stage: Stage) -> f64 {
+        self.pace.get(&self.pace_name(stage)).copied().unwrap_or(match stage {
+            Stage::Blink | Stage::Render => 0.2,
+            Stage::Align => 0.1,
+            Stage::Calibrate => 1.8,
+            Stage::Finish if self.looks.pixinsight.is_some() => 2.3,
+            Stage::Finish => 0.1,
+        })
+    }
+
+    /// The work ahead, with the time it will take if it goes as fast as the last time.
+    pub fn plan(&self) -> Vec<Step> {
+        let Some(first) = self.first_stale() else { return vec![] };
+        let all = self.kept().count();
+        Stage::ALL
+            .into_iter()
+            .filter(|s| *s >= first)
+            .map(|stage| {
+                // everything is sharpened again after a new alignment
+                let frames = if first <= Stage::Align && stage > Stage::Blink { all } else { self.lacking(stage).len() };
+                let frames = if stage == Stage::Render { all } else { frames };
+                Step { stage, frames, seconds: frames as f64 * self.seconds_each(stage) }
+            })
+            .filter(|s| s.frames > 0)
+            .collect()
     }
 
     /// The picture size after alignment for the kept frames, and for those of the last alignment.
@@ -440,6 +597,7 @@ impl Session {
         let files: Vec<PathBuf> = stages.iter().flat_map(|s| self.files(*s)).collect();
         ensure!(files.iter().all(|f| f.starts_with(&self.dir) && !f.starts_with(&self.source)), "refusing to remove files outside the session");
         let bytes = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+        let _ = std::fs::remove_dir_all(self.dir.join(TRIES)); // made in seconds, and of no use without the aligned pictures
         if !files.is_empty() {
             #[allow(unused_mut)]
             let mut t = trash::TrashContext::default();
@@ -556,6 +714,57 @@ mod tests {
         assert_eq!(s.first_stale(), Some(Stage::Finish));
         std::fs::write(s.dir.join("a.xml"), "two").unwrap();
         assert_eq!(s.first_stale(), Some(Stage::Calibrate));
+    }
+
+    #[test]
+    fn a_run_that_was_stopped_goes_on_and_going_back_repeats_only_what_was_replaced() {
+        let mut s = session("stopped");
+        std::fs::write(s.dir.join("a.xml"), "one").unwrap();
+        std::fs::write(s.dir.join("b.xml"), "two").unwrap();
+        s.looks.imppg = Some("a.xml".into());
+        built(&mut s);
+        let names: Vec<String> = s.kept_names().into_iter().collect();
+        s.looks.imppg = Some("b.xml".into());
+        let new = s.wanted(Stage::Calibrate);
+        assert_eq!(s.lacking(Stage::Calibrate).len(), 6);
+        s.set_made(Stage::Calibrate, &new, names[..2].to_vec());
+        assert_eq!((s.first_stale(), s.lacking(Stage::Calibrate).len()), (Some(Stage::Calibrate), 4));
+        assert_eq!(s.plan().iter().map(|p| (p.stage, p.frames)).collect::<Vec<_>>(), [(Stage::Calibrate, 4), (Stage::Finish, 6), (Stage::Render, 6)]);
+        // the video still has the old settings, so with these it is up to date although two sharpened files were replaced
+        s.looks.imppg = Some("a.xml".into());
+        assert_eq!(s.first_stale(), None);
+        assert_eq!(s.lacking(Stage::Calibrate).len(), 2);
+        std::fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn a_tried_picture_is_found_by_its_settings() {
+        let mut s = session("tries");
+        std::fs::write(s.dir.join("a.xml"), "one").unwrap();
+        s.looks.imppg = Some("a.xml".into());
+        built(&mut s);
+        let (old, name) = (s.wanted(Stage::Calibrate), s.frames[0].name.clone());
+        std::fs::write(s.dir.join("b.xml"), "two").unwrap();
+        let new = s.wanted_with(Stage::Calibrate, &Used { imppg: Some("b.xml".into()), ..Used::default() });
+        assert_eq!(s.find_made(Stage::Calibrate, &name, &old), Some(s.path(Stage::Calibrate, &name)));
+        assert_eq!(s.find_made(Stage::Calibrate, &name, &new), None);
+        std::fs::create_dir_all(s.tries(&new)).unwrap();
+        std::fs::write(s.tries(&new).join(Stage::Calibrate.file(&name)), b"x").unwrap();
+        assert_eq!(s.find_made(Stage::Calibrate, &name, &new).unwrap().parent().unwrap(), s.tries(&new));
+        std::fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn a_run_does_not_undo_what_was_decided_meanwhile() {
+        let mut s = session("meanwhile");
+        s.save().unwrap();
+        Session::update(&s.dir, |d| Ok(d.decide(&[1], false, "smudge"))).unwrap();
+        built(&mut s);
+        s.save_work().unwrap();
+        let t = Session::load(&s.dir).unwrap();
+        assert!(!t.frames[1].verdict.keep && t.done == s.done);
+        assert_eq!(t.first_stale(), Some(Stage::Render));
+        std::fs::remove_dir_all(&s.dir).unwrap();
     }
 
     #[test]

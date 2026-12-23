@@ -1,9 +1,11 @@
 //! PixInsight, unattended: an instance of our own is started with the look's process icons, a script applies them to every frame, and the
 //! instance is ended again. A PixInsight the user has open is not touched (ADR 0005).
 
+use crate::process::go_on;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 const SCRIPT: &str = include_str!("../assets/finish.js");
@@ -59,7 +61,7 @@ impl PixInsight {
             .collect())
     }
 
-    fn start(&self, look: &Path) -> Result<Instance<'_>> {
+    fn start(&self, look: &Path, stop: &AtomicBool) -> Result<Instance<'_>> {
         let used = self.slots()?;
         let slot = SLOTS.into_iter().find(|s| used.iter().all(|u| u.0 != *s)).context("every PixInsight slot is in use")?;
         let child = Command::new(&self.0)
@@ -79,25 +81,35 @@ impl PixInsight {
             if t.elapsed() > START {
                 bail!("PixInsight did not start in {} seconds", START.as_secs());
             }
+            go_on(stop)?;
             std::thread::sleep(Duration::from_millis(500));
         }
         Ok(i)
     }
 
-    /// Applies the look to every file. `work` is a folder for the script and its log.
-    pub fn finish(&self, jobs: &[(PathBuf, PathBuf)], look: &Path, icon: Option<&str>, work: &Path, progress: &dyn Fn(usize)) -> Result<String> {
+    /// Applies the look to every file. `work` is a folder for the script and its log. `done` gets the number of each finished job.
+    pub fn finish(
+        &self,
+        jobs: &[(PathBuf, PathBuf)],
+        look: &Path,
+        icon: Option<&str>,
+        work: &Path,
+        stop: &AtomicBool,
+        done: &dyn Fn(usize) -> Result<()>,
+    ) -> Result<String> {
+        go_on(stop)?;
         let (script, log) = (work.join(".finish.js"), work.join(".finish.log"));
         let _ = std::fs::remove_file(&log);
         let job = serde_json::json!({ "icon": icon, "frames": jobs, "log": log });
         std::fs::write(&script, format!("let job = {job};\n{SCRIPT}"))?;
-        let r = self.watch(look, &script, &log, progress);
+        let r = self.watch(look, &script, &log, stop, done);
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&log);
         r
     }
 
-    fn watch(&self, look: &Path, script: &Path, log: &Path, progress: &dyn Fn(usize)) -> Result<String> {
-        let mut inst = self.start(look)?;
+    fn watch(&self, look: &Path, script: &Path, log: &Path, stop: &AtomicBool, done: &dyn Fn(usize) -> Result<()>) -> Result<String> {
+        let mut inst = self.start(look, stop)?;
         // an instance that is listed may not take scripts yet, or not have loaded the icons, so the script is sent again until it answers
         let mut sent = Instant::now();
         let send = |slot: u32| self.output(&[format!("-x={slot}:{}", script.display())]).map(|_| ());
@@ -105,6 +117,7 @@ impl PixInsight {
         send(inst.slot)?;
         let (mut icon, mut seen, mut heard) = (String::new(), 0, Instant::now());
         loop {
+            go_on(stop)?;
             std::thread::sleep(Duration::from_millis(300));
             let text = std::fs::read_to_string(log).unwrap_or_default();
             // the last line may be half written
@@ -113,7 +126,7 @@ impl PixInsight {
                 heard = Instant::now();
                 match l.split_once(' ').unwrap_or((l, "")) {
                     ("icon", n) => icon = n.to_string(),
-                    ("done", n) => progress(n.parse().unwrap_or(0)),
+                    ("done", n) => done(n.parse::<usize>().context("PixInsight's log is damaged")?.saturating_sub(1))?,
                     ("error", e) => bail!("PixInsight: {e}"),
                     ("end", _) => return Ok(icon),
                     _ => {}

@@ -1,7 +1,8 @@
-//! The window around `sunlapse-review`: it passes calls and pictures on, and opens the file dialog and the video (ADR 0010).
+//! The window around `sunlapse-review`: it passes calls and pictures on, and opens the file dialog, the video and the programs to tune with (ADR 0010).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde_json::Value;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use sunlapse_review::Review;
 use sunlapse_tools::Config;
@@ -28,41 +29,51 @@ fn choose_look(app: tauri::AppHandle) -> Option<String> {
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
-#[tauri::command(async)]
-fn open_video(r: State<Shared>, date: &str) -> Result<(), String> {
-    let v = review(&r)?.video(date).map_err(|e| format!("{e:#}"))?;
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(opener)
-        .arg(&v)
-        .status()
-        .map_err(|e| e.to_string())
-        .and_then(|s| s.success().then_some(()).ok_or_else(|| format!("{} could not be opened", v.display())))
+/// Gives a file to the program that opens such files, or shows it in the file manager.
+fn hand_over(file: &Path, show: bool) -> Result<(), String> {
+    let mut c = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+    match (show, cfg!(target_os = "macos")) {
+        (true, true) => c.arg("-R").arg(file),
+        (true, false) => c.arg(file.parent().unwrap_or(file)),
+        (false, _) => c.arg(file),
+    };
+    let ok = c.status().map_err(|e| e.to_string())?.success();
+    ok.then_some(()).ok_or_else(|| format!("{} could not be opened", file.display()))
 }
 
-/// Opens a frame in ImPPG or PixInsight. One that is already running gets the frame.
 #[tauri::command(async)]
-fn tune(r: State<Shared>, date: &str, frame: usize, program: &str) -> Result<(), String> {
-    let (p, mut files) = review(&r)?.to_tune(date, frame, program).map_err(|e| format!("{e:#}"))?;
-    let mut c = std::process::Command::new(if cfg!(target_os = "macos") { "open".as_ref() } else { p.as_path() });
-    if cfg!(target_os = "macos") {
-        // the settings go along only when ImPPG starts: in one that is open, somebody may be changing them
-        let running = std::process::Command::new("pgrep").arg("-f").arg(p.join("Contents/MacOS")).output();
-        if running.is_ok_and(|o| o.status.success()) {
-            files.truncate(1);
-        }
-        c.arg("-a").arg(&p).args(&files);
-        let ok = c.status().map_err(|e| e.to_string())?.success();
-        return ok.then_some(()).ok_or_else(|| format!("{} could not be opened", p.display()));
+fn open_video(r: State<Shared>, date: &str, full: bool) -> Result<(), String> {
+    hand_over(&review(&r)?.video(date, full).map_err(|e| format!("{e:#}"))?, false)
+}
+
+/// Shows the video or a program's settings file in the Finder.
+#[tauri::command(async)]
+fn reveal(r: State<Shared>, date: &str, what: &str) -> Result<(), String> {
+    let r = review(&r)?;
+    let f = if what == "video" { r.video(date, false) } else { r.settings_file(date, what) };
+    hand_over(&f.map_err(|e| format!("{e:#}"))?, true)
+}
+
+/// Opens a frame in ImPPG or PixInsight. One that is already running gets the frame. Returns whether it was running.
+#[tauri::command(async)]
+fn tune(r: State<Shared>, date: &str, frame: &str, program: &str) -> Result<bool, String> {
+    let t = review(&r)?.to_tune(date, frame, program).map_err(|e| format!("{e:#}"))?;
+    if !cfg!(target_os = "macos") {
+        return std::process::Command::new(&t.program).arg(&t.picture).spawn().map(|_| false).map_err(|e| e.to_string());
     }
-    c.arg(&files[0]).spawn().map(|_| ()).map_err(|e| e.to_string())
+    // the settings go along only when the program starts: in one that is open, somebody may be changing them
+    let running = std::process::Command::new("pgrep").arg("-f").arg(t.program.join("Contents/MacOS")).output();
+    let running = running.is_ok_and(|o| o.status.success());
+    let settings = t.settings.filter(|_| !running);
+    let ok = std::process::Command::new("open").arg("-a").arg(&t.program).arg(&t.picture).args(settings).status().map_err(|e| e.to_string())?;
+    ok.success().then_some(running).ok_or_else(|| format!("{} could not be opened", t.program.display()))
 }
 
-/// `frame://localhost/DATE/FRAME/PICTURE[?contrast]`
+/// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`
 fn picture(r: &Shared, q: &Request<Vec<u8>>) -> Result<Vec<u8>, String> {
     let path = q.uri().path().trim_matches('/').to_string();
-    let [date, frame, show] = path.split('/').collect::<Vec<_>>()[..] else { return Err("which picture?".into()) };
-    let frame = frame.parse().map_err(|_| "which frame?")?;
-    review(r)?.picture(date, frame, show, q.uri().query() == Some("contrast")).map_err(|e| format!("{e:#}"))
+    let [date, frame, show, key] = path.split('/').collect::<Vec<_>>()[..] else { return Err("which picture?".into()) };
+    review(r)?.picture_at(date, frame, show, key, q.uri().query().unwrap_or("")).map_err(|e| format!("{e:#}"))
 }
 
 fn main() {
@@ -81,7 +92,13 @@ fn main() {
                 answer.respond(b.body(body).expect("a valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![call, choose_look, open_video, tune])
-        .run(tauri::generate_context!())
-        .expect("the window could not be opened");
+        .invoke_handler(tauri::generate_handler![call, choose_look, open_video, reveal, tune])
+        .build(tauri::generate_context!())
+        .expect("the window could not be opened")
+        .run(|app, e| {
+            // the programs that were started must not go on without a window that shows them
+            if let (tauri::RunEvent::Exit, Some(Ok(r))) = (e, app.state::<Shared>().get()) {
+                r.close();
+            }
+        });
 }

@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use skyctl_stack::measure::{self, GradeInput, Measure};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Which orientation the whole day gets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,6 +195,7 @@ pub struct Cut {
     pub flip: Option<bool>,
 }
 
+#[derive(Clone)]
 pub struct Scan {
     pub frames: Vec<Frame>,
     pub cuts: Vec<Cut>,
@@ -202,19 +203,25 @@ pub struct Scan {
     pub skipped: Vec<(String, String)>,
 }
 
-/// Reads and judges every stack of a folder. `progress` gets the number of files read so far.
-pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Scan> {
+/// Reads and judges every stack of a folder. `progress` gets the number of files read so far, and says whether to go on.
+pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, usize) -> bool + Sync)) -> Result<Scan> {
     let files = stacks_in(dir);
     ensure!(!files.is_empty(), "no stacks in {}", dir.display());
-    let done = AtomicUsize::new(0);
+    let (done, stopped) = (AtomicUsize::new(0), AtomicBool::new(false));
     let results: Vec<_> = files
         .par_iter()
         .map(|p| {
+            if stopped.load(Ordering::Relaxed) {
+                return Err((String::new(), String::new()));
+            }
             let r = read_one(source, p);
-            progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
+            if !progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len()) {
+                stopped.store(true, Ordering::Relaxed);
+            }
             r.map_err(|e| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), format!("{e:#}")))
         })
         .collect();
+    ensure!(!stopped.load(Ordering::Relaxed), "stopped");
     let (mut reads, mut skipped) = (vec![], vec![]);
     for r in results {
         match r {

@@ -4,6 +4,7 @@ use crate::process;
 use anyhow::{ensure, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 /// One line of ffmpeg's list of pictures; a quote in a name is closed, escaped and opened again.
 fn list(files: &[PathBuf], fps: f64) -> String {
@@ -14,7 +15,15 @@ fn list(files: &[PathBuf], fps: f64) -> String {
     s
 }
 
-pub fn render(ffmpeg: &Path, files: &[PathBuf], fps: f64, small: &Path, full: Option<&Path>, progress: &dyn Fn(f64)) -> Result<()> {
+pub fn render(
+    ffmpeg: &Path,
+    files: &[PathBuf],
+    fps: f64,
+    small: &Path,
+    full: Option<&Path>,
+    stop: &AtomicBool,
+    progress: &dyn Fn(f64),
+) -> Result<()> {
     ensure!(!files.is_empty(), "there are no pictures to make a video of");
     ensure!((1.0..=240.0).contains(&fps), "{fps} pictures per second is not usable");
     let l = small.with_extension("ffconcat");
@@ -31,12 +40,15 @@ pub fn render(ffmpeg: &Path, files: &[PathBuf], fps: f64, small: &Path, full: Op
         c.args(["-map", "0:v", "-vf", &format!("{rate},crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=flags=lanczos:{colours},setsar=1,format=yuv420p10le")]);
         c.args(["-c:v", "libx265", "-preset", "medium", "-crf", "15", "-tag:v", "hvc1", "-x265-params", "log-level=error"]).args(tags).arg(part(f));
     }
-    let r = process::run(&mut c, |line| {
+    let r = process::run(&mut c, stop, |line| {
         if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
             progress((n / files.len() as f64).min(1.0));
         }
     });
     let _ = std::fs::remove_file(l);
+    if r.is_err() {
+        [Some(small), full].into_iter().flatten().for_each(|p| _ = std::fs::remove_file(part(p)));
+    }
     r?;
     // only a finished video replaces the last one
     for p in [Some(small), full].into_iter().flatten() {

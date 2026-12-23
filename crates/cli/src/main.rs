@@ -4,12 +4,14 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
+use sunlapse_core::looks::Program;
 use sunlapse_core::scan::Orient;
 use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::space;
-use sunlapse_tools::{Config, Event, Pipeline};
+use sunlapse_tools::{imppg, pixinsight, Config, Event, Pipeline};
 
 #[derive(Parser)]
 #[command(version, about = "From a day of solar stacks to a timelapse, with one command")]
@@ -137,6 +139,9 @@ enum Command {
     },
 }
 
+/// Ctrl+C ends the whole program, and the programs it started with it; what was finished by then is written down.
+static NEVER: AtomicBool = AtomicBool::new(false);
+
 fn main() {
     // `sunlapse status | head` closes the pipe early: that is no failure
     let usual = std::panic::take_hook();
@@ -160,6 +165,11 @@ fn session_dir(c: &Config, d: &Day) -> Result<(String, PathBuf)> {
         .with_context(|| format!("\"{date}\" is not a day like 2026-12-22"))?;
     let dir = d.session.clone().map_or_else(|| c.session_dir(&date), Ok)?;
     Ok((date, dir))
+}
+
+/// The file is looked at again later, from another folder.
+fn absolute(p: &std::path::Path) -> Result<PathBuf> {
+    p.canonicalize().with_context(|| format!("cannot read {}", p.display()))
 }
 
 fn gb(bytes: u64) -> String {
@@ -186,8 +196,8 @@ impl Printer {
     fn event(&self, e: Event) {
         let mut st = self.state.lock().unwrap();
         match e {
-            Event::Start(s) if st.0.is_some_and(|x| x.0 == s) => {}
-            Event::Start(s) => {
+            Event::Start(s, _) if st.0.is_some_and(|x| x.0 == s) => {}
+            Event::Start(s, _) => {
                 self.end(&mut st);
                 *st = (Some((s, Instant::now())), -1);
             }
@@ -208,7 +218,7 @@ fn real_main() -> Result<()> {
     let config = Config::load()?;
     let printer = Printer::new();
     let events = |e: Event| printer.event(e);
-    let p = Pipeline { config: &config, events: &events };
+    let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
         Command::Run { day, source, target, orient, rotate_after, from, fps } => {
             let (date, dir) = session_dir(&config, &day)?;
@@ -230,7 +240,7 @@ fn real_main() -> Result<()> {
             };
             change(&mut with.rules);
             let fresh = !Session::exists(&dir);
-            let mut s = Pipeline { config: &with, events: &events }.open(&date, &dir, source.as_deref(), target.as_deref())?;
+            let mut s = Pipeline { config: &with, events: &events, stop: &NEVER }.open(&date, &dir, source.as_deref(), target.as_deref())?;
             if !fresh && change(&mut s.rules) {
                 p.rescan(&mut s)?;
             }
@@ -262,12 +272,15 @@ fn real_main() -> Result<()> {
                 return tune(&s);
             }
             if let Some(f) = imppg {
-                p.set_imppg_look(&mut s, &f)?;
+                anyhow::ensure!(imppg::is_look(&f), "{} is not a settings file of ImPPG", f.display());
+                Pipeline::load_look(&mut s, &absolute(&f)?, None)?;
             }
-            if let Some(f) = pixinsight {
-                p.set_pixinsight_look(&mut s, &f, icon.clone())?;
-            } else if icon.is_some() {
-                s.looks.pixinsight_icon = icon;
+            let own = s.watched(Program::PixInsight).filter(|_| icon.is_some());
+            if let Some(f) = pixinsight.or(own) {
+                anyhow::ensure!(pixinsight::is_look(&f), "{} holds no PixInsight process icons", f.display());
+                Pipeline::load_look(&mut s, &absolute(&f)?, icon)?;
+            } else {
+                anyhow::ensure!(icon.is_none(), "there are no PixInsight icons yet to choose from; give the file with --pixinsight");
             }
             s.save()?;
             next(&s);

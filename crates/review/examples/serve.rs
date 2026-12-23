@@ -40,7 +40,7 @@ fn answer(r: &Review, url: &str, body: &str) -> (u16, &'static str, Vec<u8>) {
             Ok(v) => (200, "application/json", v.to_string().into_bytes()),
             Err(e) => (400, "text/plain; charset=utf-8", format!("{e:#}").into_bytes()),
         },
-        ["frame", date, i, show] => match r.picture(date, i.parse().unwrap_or(usize::MAX), show, url.contains("contrast")) {
+        ["frame", date, frame, show, key] => match r.picture_at(date, frame, show, key, url.split_once('?').map_or("", |u| u.1)) {
             Ok(b) => (200, "image/jpeg", b),
             Err(e) => (404, "text/plain; charset=utf-8", format!("{e:#}").into_bytes()),
         },

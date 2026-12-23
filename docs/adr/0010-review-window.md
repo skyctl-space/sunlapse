@@ -21,4 +21,6 @@ The draft is played from the single pictures, not from the video: the frame on t
 
 ## Consequences
 
-The same interface runs in a browser with `cargo run --release -p sunlapse-review --example serve`, which is how it is worked on and tested. The previews are kept in the session's `.previews` folder (30 MB a day for each kind of picture looked at) and are removed by freeing disk space. While a video is being made nothing can be changed, so that a run never sees half of a change.
+The same interface runs in a browser with `cargo run --release -p sunlapse-review --example serve`, which is how it is worked on and tested. The previews are kept in the session's `.previews` folder (30 MB a day for each kind of picture looked at) and are removed by freeing disk space.
+
+While a video is being made, everything but freeing disk space is possible. The run has the state it began with, and what is changed meanwhile goes into the next video ([0011](0011-looks-have-versions.md)).

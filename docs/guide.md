@@ -45,9 +45,11 @@ The session's folder then holds:
 | `processed` | the final pictures, as JPEG |
 | `SunLapse DATE.mov` | 1920 x 1080, H.264 |
 | `SunLapse DATE full.mov` | the full picture size, HEVC |
+| `looks` | every version of the settings that you loaded |
+| `imppg.xml`, `look.xpsm` | the settings to start with, for you to change |
 | `session.json` | every decision and its reason |
 
-If it is interrupted, the same command goes on with the first stage that is not finished.
+If it is interrupted, the same command goes on with the first frame that is not finished.
 
 ### What is decided for you
 
@@ -59,21 +61,33 @@ If it is interrupted, the same command goes on with the first stage that is not 
 
 ## Reviewing in the window
 
-The app opens the latest session. It plays the draft from the finished pictures, so the frame you see is the frame you act on.
+The app opens the latest session. It plays the draft from the finished pictures, so the frame you see is the frame you act on. The button with the date lists the days that your drives have stacks of, and makes a video of one.
+
+**At the top** is what you have decided but the video does not have yet, and how long making it will take. *Update video* makes only what your changes need. You can go on working meanwhile: what you change then goes into the next video. *Stop* ends it; the frames that are finished are kept, and *Update video* goes on from there.
+
+**Above the picture** are the four steps of a frame: the stack, aligned, sharpened, finished. Each says how it stands for the frame you see: *as in the video*, *new* or *new, this frame* (made with your new settings), *old sharpening* and the like (the video has it, but it will be made again), or how far a run is.
+
+**On the right**, *Frames* lists what was left out, what you should check, and why. *Look* has the settings (below).
+
+**The time line** shows sharpness. Drag to move through the day, Shift+drag to select a stretch. A blue line marks the frames that have the new settings.
 
 | Key | What it does |
 |---|---|
 | Space | play or pause |
-| Left, Right | the frame before or after, including those left out |
-| Shift + Left, Right, or a drag on the time line | select several |
-| X | while playing: stop. Otherwise: leave the frame or the selection out, or take it back |
-| Cmd + Z | undo |
+| Left, Right | the frame before or after, including those left out; with Shift, select |
+| X | while playing: pause. Otherwise: leave the frame or the selection out, or take it back |
+| N, Shift + N | the next frame with a problem, the one before |
+| S | the next sharp frame to tune on |
 | 1 to 4 | stack, aligned, sharpened, finished |
-| S | the next of the sharpest frames |
+| C | local contrast, in the first two steps: faint tiles and smudges become obvious |
+| Z, or a double click | every pixel, at the same place in all frames; drag to move |
+| B | hold to see what the video has |
+| T | try the new settings on this frame |
+| R | reload the settings that changed |
 | I, P | open the frame in ImPPG, in PixInsight |
-| C | local contrast: faint tiles and smudges become obvious |
+| Cmd + Z | undo |
 
-The right side lists what was left out or marked, with the reason; click one to see it. *Update video* redoes what your changes need. *Another day…* in the list of days makes a new session.
+Taking back a frame in which the mount had moved makes the whole picture smaller, because all frames share it. The window tells how much.
 
 ## Reviewing on the command line
 
@@ -92,12 +106,15 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 
 ## Your own look
 
-In the window, *Sharpest* lists the best frames to tune on, and S goes from one to the next.
+In the window, *Look* has three sharp frames to tune on, the settings in use, and what is in them.
 
-1. *Open in ImPPG* opens the aligned frame, with the session's present settings if ImPPG was not running yet. Tune it, save the settings, and choose the file with *Use other settings…*. Then *Update video*.
-2. *Open in PixInsight* opens the same frame as ImPPG sharpened it. Tune it and save it as a process icon (below), choose that file in the same way, and *Update video* again.
+1. *Open in ImPPG* opens the aligned frame. If ImPPG was not running, it also gets your settings file; otherwise load it there. Tune, and save over the same file.
+2. The window tells that the file has changed. *Reload* loads it and tries it on the frame you see: a few seconds later it is sharpened and coloured. Nothing is loaded by itself.
+3. Compare it with the video: *In the video*, *Split* with a line to drag, *New*. On another frame, *Try the new settings here* does the same.
+4. *Open in PixInsight* opens the frame as it is sharpened now. Tune it and save it as a process icon (below). *Reload* tries that too; starting PixInsight takes it about 20 seconds.
+5. *Update video* when you like it.
 
-If you save over the session's own `imppg.xml`, there is nothing to choose: the window sees it when you come back to it.
+*Choose…* takes another file. Everything you load is kept with a number, so you can go back and forth between 1, 2, 3; a frame that was already tried with them changes at once. *Go back to the video's settings* undoes it all. The originals are in the session's `looks` folder.
 
 On a Mac, opening a frame needs a version of ImPPG that takes files from the system; an older one only starts.
 

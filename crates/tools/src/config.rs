@@ -3,7 +3,7 @@
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use sunlapse_core::scan::Rules;
+use sunlapse_core::scan::{self, Rules};
 use sunlapse_core::session::Video;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -54,6 +54,28 @@ impl Config {
             }
         }
         bail!("no connected drive has stacks of {date}; name SkyCtl's data folder with --source or in {}", Config::path().display())
+    }
+
+    /// The days with solar stacks on the connected drives, and how many each has.
+    pub fn recorded_days(&self) -> Vec<(String, usize)> {
+        let sources: Vec<PathBuf> = match &self.source {
+            Some(s) => vec![s.clone()],
+            None => {
+                let drives = std::fs::read_dir("/Volumes").into_iter().flatten().flatten().map(|e| e.path());
+                drives.flat_map(|d| ["skyctl", "rustflare"].map(|n| d.join(n))).filter(|s| s.join("stacks").is_dir()).collect()
+            }
+        };
+        let mut days = vec![];
+        for s in sources {
+            for e in std::fs::read_dir(s.join("stacks")).into_iter().flatten().flatten() {
+                let d = e.file_name().to_string_lossy().to_string();
+                let shape = d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+                if let Some(t) = shape.then(|| scan::find_target(&s, &d, None).ok()).flatten() {
+                    days.push((d, scan::stacks_in(&t).len()));
+                }
+            }
+        }
+        days
     }
 
     pub fn imppg_program(&self) -> Option<PathBuf> {

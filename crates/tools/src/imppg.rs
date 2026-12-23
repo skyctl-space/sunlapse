@@ -4,7 +4,7 @@ use crate::process;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
 
 /// Used when there is no earlier look to start from.
 pub const DEFAULT_LOOK: &str = include_str!("../assets/default-imppg.xml");
@@ -44,34 +44,39 @@ impl Imppg {
         Ok(Imppg(p))
     }
 
-    fn script(&self, dir: &Path, name: &str, text: &str, line: impl FnMut(&str)) -> Result<()> {
+    fn script(&self, dir: &Path, name: &str, text: &str, stop: &AtomicBool, line: impl FnMut(&str)) -> Result<()> {
         let f = dir.join(format!(".{name}.lua"));
         std::fs::write(&f, text)?;
-        let r = process::run(Command::new(&self.0).arg("--run-script").arg(&f), line);
+        let r = process::run(Command::new(&self.0).arg("--run-script").arg(&f), stop, line);
         let _ = std::fs::remove_file(f);
         r
     }
 
     /// Aligns on the Sun's limb and crops to what all the frames share.
-    pub fn align(&self, files: &[PathBuf], out: &Path, progress: &dyn Fn(f64)) -> Result<()> {
+    pub fn align(&self, files: &[PathBuf], out: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
         let list: Vec<String> = files.iter().map(|f| lua(f)).collect();
         let text = format!("imppg.align_images({{\n{}\n}}, imppg.SOLAR_LIMB, imppg.CROP, true, {}, \"_aligned\", nil)\n", list.join(",\n"), lua(out));
-        self.script(out, "align", &text, |l| {
+        self.script(out, "align", &text, stop, |l| {
             if let Some(f) = l.strip_prefix("progress: ").and_then(|v| v.parse().ok()) {
                 progress(f);
             }
         })
     }
 
-    /// Applies the settings to every file, several ImPPGs side by side (each uses one core).
-    pub fn process(&self, jobs: &[(PathBuf, PathBuf)], look: &Path, out: &Path, progress: &(dyn Fn(usize) + Sync)) -> Result<()> {
+    /// Applies the settings to every file, several ImPPGs side by side (each uses one core). `done` gets the number of each finished job.
+    pub fn process(
+        &self,
+        jobs: &[(PathBuf, PathBuf)],
+        look: &Path,
+        out: &Path,
+        stop: &AtomicBool,
+        done: &(dyn Fn(usize) -> Result<()> + Sync),
+    ) -> Result<()> {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let workers = cores.saturating_sub(2).clamp(1, 12).min(jobs.len().max(1));
-        let done = AtomicUsize::new(0);
         std::thread::scope(|s| {
             let handles: Vec<_> = (0..workers)
                 .map(|w| {
-                    let done = &done;
                     s.spawn(move || {
                         let mut text = String::new();
                         for (from, to) in jobs.iter().skip(w).step_by(workers) {
@@ -82,11 +87,14 @@ impl Imppg {
                                 lua(to)
                             );
                         }
-                        self.script(out, &format!("process-{w}"), &text, |l| {
-                            if l == "done" {
-                                progress(done.fetch_add(1, Ordering::Relaxed) + 1);
+                        let (mut n, mut failed) = (w, Ok(()));
+                        self.script(out, &format!("process-{w}"), &text, stop, |l| {
+                            if l == "done" && failed.is_ok() {
+                                failed = done(n);
+                                n += workers;
                             }
-                        })
+                        })?;
+                        failed
                     })
                 })
                 .collect();

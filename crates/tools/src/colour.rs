@@ -1,9 +1,10 @@
 //! The built-in colouring, for a draft when PixInsight or a look for it is missing: grey to H-alpha orange. It has no sharpening.
 
+use crate::process::go_on;
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
 
 /// Grey level (0..1) to red, green, blue: medians measured on a finished H-alpha session.
 const RAMP: [(f32, [f32; 3]); 13] = [
@@ -50,12 +51,13 @@ fn colour_one(from: &Path, to: &Path, table: &[[u8; 3]]) -> Result<()> {
     write_jpeg(to, w, h, &rgb)
 }
 
-pub fn colour(jobs: &[(PathBuf, PathBuf)], progress: &(dyn Fn(usize) + Sync)) -> Result<()> {
-    let (t, done) = (table(), AtomicUsize::new(0));
-    jobs.par_iter().try_for_each(|(from, to)| {
+/// `done` gets the number of each finished job.
+pub fn colour(jobs: &[(PathBuf, PathBuf)], stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
+    let t = table();
+    jobs.par_iter().enumerate().try_for_each(|(n, (from, to))| {
+        go_on(stop)?;
         colour_one(from, to, &t).with_context(|| from.display().to_string())?;
-        progress(done.fetch_add(1, Ordering::Relaxed) + 1);
-        Ok(())
+        done(n)
     })
 }
 

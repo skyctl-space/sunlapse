@@ -2,6 +2,7 @@
 
 pub mod crop;
 pub mod fits;
+pub mod looks;
 pub mod orient;
 pub mod scan;
 pub mod session;
