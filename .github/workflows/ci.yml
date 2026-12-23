@@ -11,9 +11,9 @@ env:
 permissions:
   contents: read
 
-# a newer push to the same pull request replaces the run in progress (main is never cancelled)
+# a newer push to the same pull request replaces the run in progress; on main every push has its own run, and none waits for another
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
