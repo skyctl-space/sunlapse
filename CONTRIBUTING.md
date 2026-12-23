@@ -50,9 +50,13 @@ sunlapse run 2026-06-21 --source /path/to/folder
 ## Making a release
 
 1. Set `version` in `Cargo.toml`, run `cargo check` so that `Cargo.lock` follows, write `docs/release-notes.md`, and push.
-2. When CI has passed: `git tag v1.0.0 && git push origin v1.0.0`. A version with a hyphen, such as `1.0.0-beta.1`, is marked as a pre-release.
-3. The workflow *Release* makes a draft with the installers. Try them, then publish it on GitHub.
+2. When CI has passed: `git tag v1.0.0 && git push origin v1.0.0`.
+3. The workflow *Release* makes a draft with the installers. Try them, then publish it on GitHub, as the latest release and not as a pre-release: the app looks for new versions there ([ADR 0017](docs/adr/0017-updates.md)).
 
 GitHub sometimes has no Mac free for hours. The Mac installers can then be built on a Mac (see [docs/install.md](docs/install.md#building-sunlapse-yourself)) and added to a draft made by hand.
+
+The updates are signed with a key that is a secret of the repository (`TAURI_SIGNING_PRIVATE_KEY`). **Without that key nobody who has SunLapse gets an update any more,** so whoever makes releases keeps a copy of it and its password in a safe place.
+
+A Mac of your own can take the place of GitHub's for the workflows, while the repository's variable `MAC_RUNNER` has its label. Pull requests never run there.
 
 To make the installers without a release, start the workflow by hand; they are attached to its run.

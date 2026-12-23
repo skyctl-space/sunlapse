@@ -8,5 +8,11 @@
     "windows": [{ "title": "SunLapse", "width": 1360, "height": 880, "minWidth": 860, "minHeight": 560, "backgroundColor": "#101010" }],
     "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost frame: http://frame.localhost; img-src 'self' blob: frame: http://frame.localhost; style-src 'self' 'unsafe-inline'" }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/skyctl-space/sunlapse/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwNkU2OEU1RUM1QUMyQjMKUldTendscnM1V2h1VUxRYVREMjdZRnlHbzRMUDZnUXBFMWRVcEVqbWlMdXU2YWo0eWtOMVBCcXEK"
+    }
+  },
   "bundle": { "active": true, "targets": ["app"], "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"], "category": "Photography", "macOS": { "minimumSystemVersion": "13.0" } }
 }

@@ -6,6 +6,7 @@ The first beta of 1.0. **There is nothing else to install any more:** SunLapse a
 - **Export a copy, if you want one.** A run makes the full video. *Export* makes a copy of it in the size you need, of the part you choose, with your logo.
 - **Alt-azimuth mounts:** when the whole Sun is in the picture, the turning of the field over the day is measured and taken back. This was only tried on artificial pictures so far. If you have such a day, please tell how it went.
 - **It remembers** the day, the frame, the tab and everything you chose, also after a restart.
+- **It updates itself** from now on, when you tell it to. A button at the top shows that there is a new version.
 - **Help:** a tour of the window, and [your first timelapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md), step by step.
 
 Days made with 0.1 stay as they are, and their settings are taken over; ImPPG's settings files can be imported. The smaller `SunLapse DATE.mov` of earlier days stays where it is, but is not brought up to date any more: export a copy instead.

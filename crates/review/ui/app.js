@@ -828,10 +828,15 @@ function settingRows() {
         offline: say('Its drive is not connected.', 'amber'), internal: say('This is on the computer’s own disk, which a few days would fill (10 GB each). Choose an external drive, or allow it.', 'amber') }[sessions.state]].filter(Boolean),
       ask('sessions', 'folder', 'Choose where the videos and working files go'), sessions.state === 'internal' && el('button', { textContent: 'Use it anyway', data: { id: 'internal' }, onclick: () => put('allow_internal_disk', true) })),
     ffmpeg.own ? row(true, 'ffmpeg', ', makes the video file', [say('Comes with SunLapse.')])
-      : program('ffmpeg', ffmpeg, 'ffmpeg', 'ffmpeg', ', makes the video file', ffmpeg.state === 'ok' ? [] : [say('It was not found, and no video can be made without it.', 'amber')]));
+      : program('ffmpeg', ffmpeg, 'ffmpeg', 'ffmpeg', ', makes the video file', ffmpeg.state === 'ok' ? [] : [say('It was not found, and no video can be made without it.', 'amber')]),
+    row(true, 'New versions', '', [updates(), say('GitHub is asked when SunLapse starts, and once a day. Nothing is installed before you say so.')]));
   $('set-title').textContent = setup ? 'Set up SunLapse' : 'Settings';
   $('set-text').textContent = setup ? 'It needs a folder for the videos and the files they are made of.' : ''; $('set-text').hidden = !setup;
   $('set-end').firstElementChild.textContent = `Kept in ${set.file}`; $('set-end').firstElementChild.title = set.file;
+}
+function updates() {
+  const box = el('input', { type: 'checkbox', checked: mem.updates !== false, data: { id: 'set updates' }, onchange: () => { keep('updates', box.checked ? null : false); if (box.checked) itself(); else $('update').hidden = true; } });
+  return el('label', { className: 'tick' }, box, 'Look for new versions');
 }
 const settings = attempt(async () => {
   if ($('settings').open) return;

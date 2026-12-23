@@ -33,6 +33,7 @@
   <button id="video" class="menu" aria-expanded="false" aria-controls="video-menu"><span>Video</span><svg class="i"><use href="#i-down"/></svg></button>
   <button id="run" class="pri">Update video</button>
   <button id="stop" hidden>Stop</button>
+  <button id="update" hidden></button>
   <button id="help" aria-expanded="false" aria-controls="help-menu">Help</button>
   <button id="gear" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
 </header>
@@ -157,7 +158,16 @@
   <p>From a day of solar stacks to a timelapse.</p>
   <div class="links"><button data-page="project">Project on GitHub</button><button data-page="issues">Report a problem</button><button data-page="sponsor"><span class="heart" aria-hidden="true">♥</span> Sponsor</button></div>
   <p class="soft small">The sharpening is inspired by <button class="link" data-page="imppg">ImPPG</button> by Filip Szczerek. SunLapse does not need it and has none of its code. The stacks come from <button class="link" data-page="skyctl">SkyCtl</button>. Videos are made with ffmpeg (GPL). SunLapse is free software under the MIT license.</p>
-  <button id="about-close" class="pri">Close</button>
+  <p id="about-newer" class="soft" role="status"></p>
+  <div class="links"><button id="about-update">Look for a new version</button><button id="about-close" class="pri">Close</button></div>
+</dialog>
+<dialog id="update-box" aria-labelledby="update-title">
+  <h1 id="update-title"></h1>
+  <p id="update-notes"></p>
+  <p><button class="link" data-page="releases">Everything that is new</button></p>
+  <p id="update-state" class="soft num" role="status"></p>
+  <p id="update-error" class="coral" role="alert" hidden><span></span><button class="link" data-page="releases">Download it instead</button></p>
+  <div class="end"><button id="update-later">Later</button><button id="update-now" class="pri" autofocus></button></div>
 </dialog>
 <dialog id="settings" aria-labelledby="set-title">
   <h1 id="set-title">Settings</h1>
@@ -169,5 +179,6 @@
 <script src="app.js"></script>
 <script src="export.js"></script>
 <script src="help.js"></script>
+<script src="update.js"></script>
 </body>
 </html>

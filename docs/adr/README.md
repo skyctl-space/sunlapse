@@ -20,3 +20,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0014](0014-adjust-live-and-first.md) | Adjustments are seen live, and come first on a new day | Accepted |
 | [0015](0015-full-video-and-export.md) | A run makes the full video; a smaller copy is an extra step | Accepted |
 | [0016](0016-derotation-from-the-pictures.md) | The turning of the field is measured in the pictures | Accepted |
+| [0017](0017-updates.md) | The app updates itself when it is told to | Accepted |

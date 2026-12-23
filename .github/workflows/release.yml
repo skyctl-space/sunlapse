@@ -20,8 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: dmg }
-          - { name: Mac-Intel, os: macos-latest, target: x86_64-apple-darwin, bundle: dmg }
+          - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: "app,dmg" }
+          - { name: Mac-Intel, os: macos-latest, target: x86_64-apple-darwin, bundle: "app,dmg" }
           - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
     runs-on: ${{ matrix.os == 'macos-latest' && vars.MAC_RUNNER || matrix.os }} # see ci.yml
     defaults:
@@ -40,17 +40,23 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - uses: taiki-e/install-action@v2
+        if: runner.environment == 'github-hosted' # it brings an Intel program for Macs; our own Mac has one of its kind
         with:
           tool: tauri-cli
       - run: scripts/fetch-ffmpeg.sh ${{ matrix.target }}
-      - run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config tauri.release.conf.json
+      - run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config tauri.release.conf.json --config tauri.update.conf.json
         working-directory: crates/app
+        env: # the app installs an update only if it is signed with this key
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Give it a plain name
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          mkdir out
-          for f in target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/SunLapse*.{dmg,exe}; do
-            if [ -f "$f" ]; then mv "$f" "out/SunLapse-$version-${{ matrix.name }}.${f##*.}"; fi
+          mkdir -p out
+          for end in dmg exe exe.sig app.tar.gz app.tar.gz.sig; do
+            for f in target/${{ matrix.target }}/release/bundle/*/SunLapse*."$end"; do
+              if [ -f "$f" ]; then mv "$f" "out/SunLapse-$version-${{ matrix.name }}.$end"; fi
+            done
           done
           ls -l out/*
       - uses: actions/upload-artifact@v4
@@ -72,7 +78,8 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - run: cd out && sha256sum SunLapse-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - run: scripts/latest-json.sh "${GITHUB_REF_NAME#v}" out docs/release-notes.md
+      - run: cd out && rm ./*.sig && sha256sum SunLapse-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Make the draft
         run: |
           # publishing a draft that was made by hand also makes the tag, and starts this
@@ -80,9 +87,8 @@ jobs:
             echo "$GITHUB_REF_NAME has a release already"
           else
             version="${GITHUB_REF_NAME#v}"
-            case "$version" in *-*) pre=--prerelease ;; *) pre= ;; esac
             title="$(sed -E 's/^([0-9]+\.[0-9]+)\.0-beta\./\1 beta /' <<< "$version")"      # 1.0.0-beta.1 is called 1.0 beta 1
-            gh release create "$GITHUB_REF_NAME" --draft $pre --verify-tag --title "SunLapse $title" --notes-file docs/release-notes.md out/*
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "SunLapse $title" --notes-file docs/release-notes.md out/*
           fi
         env:
           GH_TOKEN: ${{ github.token }}

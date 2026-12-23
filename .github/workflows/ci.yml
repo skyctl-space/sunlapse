@@ -64,6 +64,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
       - uses: taiki-e/install-action@v2
+        if: runner.environment == 'github-hosted' # it brings an Intel program for Macs; our own Mac has one of its kind
         with:
           tool: tauri-cli
       - run: cargo tauri build --bundles ${{ matrix.bundle }}

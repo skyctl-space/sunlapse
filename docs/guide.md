@@ -25,6 +25,8 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 # fps = 30.0
 ```
 
+**New versions:** SunLapse asks GitHub when it starts, and once a day. If there is one, a button *Get …* appears at the top. Nothing is loaded or installed before you press it and say so. You can switch this off, and look yourself in *Help*, *About SunLapse*.
+
 ## A day
 
 Choose it from the button with the date. The first time, its stacks are read, which can take a few minutes from a slow drive, and the day opens on one of its sharpest frames. Nothing is made yet: [adjust](#adjusting) the sharpening and the color, look at a few other frames, and press *Make video*. 400 frames take about five minutes on a recent Mac.

@@ -39,9 +39,9 @@ $('show-around').onclick = () => { shut(); tour(0); };
 
 const aboutBox = attempt(async () => {
   shut(); if ($('about').open || $('settings').open) return; if (playing) play(false);
-  $('about-version').textContent = `Version ${(await call('about')).name}`; $('about').showModal();
+  $('about-version').textContent = `Version ${(await call('about')).name}`; $('about-newer').textContent = ''; $('about-update').hidden = !tauri; $('about').showModal();
 });
 $('open-about').onclick = aboutBox; $('about-close').onclick = () => $('about').close();
 $('about').addEventListener('click', e => { if (e.target === $('about')) $('about').close(); });
 /** What was chosen in the menu of the Mac. */
-function fromMenu(what) { ({ about: aboutBox, settings, tour: () => { if (s) tour(0); else openPage('walkthrough'); } })[what]?.(); }
+function fromMenu(what) { ({ about: aboutBox, update: askForUpdate, settings, tour: () => { if (s) tour(0); else openPage('walkthrough'); } })[what]?.(); }

@@ -13,7 +13,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 sunlapse-review.workspace = true
 sunlapse-tools.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"

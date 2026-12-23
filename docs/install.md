@@ -78,6 +78,10 @@ cargo install --git https://github.com/skyctl-space/sunlapse sunlapse
 
 It has no installer. It reads the same settings as the app; without the app, write them [by hand](guide.md#settings).
 
+## New versions
+
+From 1.0 beta 1 on, SunLapse tells you when there is a new version, and installs it when you press *Update and restart*. Because it is not signed with a paid certificate, macOS may ask again afterwards whether it may read files on removable volumes. Version 0.1 cannot do this: download the new one once.
+
 ## If you used version 0.1
 
 Your days, their settings and their videos stay as they are. The other programs that it needed are not used any more. Frames that you make again can differ from the old ones by less than you can see. A run now makes only the full video; the smaller `SunLapse DATE.mov` of earlier days stays, but is not brought up to date. [Export](guide.md#exporting-a-copy) a copy instead.

@@ -71,7 +71,7 @@ impl Work {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The version as people say it: "1.0 beta 1" for 1.0.0-beta.1.
-fn version_name(v: &str) -> String {
+pub fn version_name(v: &str) -> String {
     let (number, more) = v.split_once('-').unwrap_or((v, ""));
     let number = number.strip_suffix(".0").unwrap_or(number);
     format!("{number} {}", more.replace('.', " ")).trim_end().into()
@@ -328,6 +328,10 @@ impl Review {
 
     fn dir(&self, date: &str) -> Result<PathBuf> {
         self.config().session_dir(date)
+    }
+
+    pub fn is_working(&self) -> bool {
+        lock(&self.work).running
     }
 
     /// Ends everything that was started, and waits a moment for it: the window is closing.

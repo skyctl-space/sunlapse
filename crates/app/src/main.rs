@@ -1,6 +1,8 @@
 //! The window around `sunlapse-review`: it passes calls and pictures on, and opens the file dialog and the video (ADR 0010).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
+
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
@@ -12,12 +14,13 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 /// The pages that the window can open in the browser, and no others.
-const PAGES: [(&str, &str); 8] = [
+const PAGES: [(&str, &str); 9] = [
     ("project", "https://github.com/skyctl-space/sunlapse"),
     ("walkthrough", "https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md"),
     ("guide", "https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md"),
     ("install", "https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md"),
     ("issues", "https://github.com/skyctl-space/sunlapse/issues"),
+    ("releases", "https://github.com/skyctl-space/sunlapse/releases"),
     ("sponsor", "https://github.com/sponsors/ddompe"),
     ("skyctl", "https://github.com/skyctl-space/skyctl"),
     ("imppg", "https://github.com/GreatAttractor/imppg"),
@@ -140,8 +143,9 @@ fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
     if let Some(own) = m.items()?.first().and_then(|i| i.as_submenu()) {
         own.remove_at(0)?;
         own.insert(&item("about", "About SunLapse", None)?, 0)?;
-        own.insert(&PredefinedMenuItem::separator(app)?, 1)?;
-        own.insert(&item("settings", "Settings…", Some("CmdOrCtrl+,"))?, 2)?;
+        own.insert(&item("update", "Check for Updates…", None)?, 1)?;
+        own.insert(&PredefinedMenuItem::separator(app)?, 2)?;
+        own.insert(&item("settings", "Settings…", Some("CmdOrCtrl+,"))?, 3)?;
     }
     if let Some(help) = m.get(HELP_SUBMENU_ID).as_ref().and_then(|i| i.as_submenu()) {
         help.append(&item("tour", "Show Me Around", None)?)?;
@@ -160,16 +164,18 @@ fn main() {
     #[cfg(target_os = "macos")]
     let app = app.menu(menu).on_menu_event(|app, e| {
         let id = e.id().as_ref();
-        if let ("about" | "settings" | "tour", Some(w)) = (id, app.get_webview_window("main")) {
+        if let ("about" | "settings" | "tour" | "update", Some(w)) = (id, app.get_webview_window("main")) {
             let _ = w.eval(format!("fromMenu('{id}')"));
         } else if PAGES.iter().any(|p| p.0 == id) {
             let _ = open_page(id);
         }
     });
     app.plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // the window opens again where it was, and as large
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Shared::default())
+        .manage(update::Found::default())
         .register_asynchronous_uri_scheme_protocol("frame", |c, q, answer| {
             let r = c.app_handle().state::<Shared>().inner().clone();
             // decoding takes a while; the window must not wait for it
@@ -182,7 +188,7 @@ fn main() {
                 answer.respond(b.body(body).expect("a valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, choose_logo, choose_export, open_page, open_video, reveal])
+        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, choose_logo, choose_export, open_page, open_video, reveal, update::look_for_update, update::update])
         .build(tauri::generate_context!())
         .expect("the window could not be opened")
         .run(|app, e| {
