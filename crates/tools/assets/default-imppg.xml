@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<imppg>
-    <lucy-richardson sigma="1.70000" iterations="40" deringing="true"/>
-    <unsharp_mask_list>
-        <unsharp_mask adaptive="false" sigma="1.30000" amount_min="1.00000" amount_max="1.30000" amount_threshold="0.01000" amount_width="0.10000"/>
-    </unsharp_mask_list>
-    <tone_curve smooth="true" is_gamma="false">0.00000;0.00000;0.01500;0.14000;0.04000;0.54000;0.12000;0.82000;0.30000;0.82000;0.69000;0.39000;1.00000;0.11000;</tone_curve>
-    <normalization enabled="false" min="0.00000" max="1.00000"/>
-</imppg>

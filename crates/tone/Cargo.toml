@@ -1,0 +1,11 @@
+[package]
+name = "tone-curves"
+description = "Tone curves, histograms and local contrast for pictures with grey values from 0 to 1"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = "1"

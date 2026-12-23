@@ -1,0 +1,11 @@
+[package]
+name = "stack-sharpen"
+description = "Sharpens stacked pictures of the Sun, the Moon and planets: Lucy-Richardson deconvolution and unsharp masks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = "1"
