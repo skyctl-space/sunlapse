@@ -266,6 +266,22 @@ impl Session {
         self.frames.iter().filter(|f| f.verdict.keep)
     }
 
+    /// The kept frames from the sharpest to the softest. Noisy and otherwise marked ones are left out: noise also counts as sharpness.
+    pub fn by_sharpness(&self) -> Vec<usize> {
+        let good = |f: &Frame| f.verdict.keep && f.quality.sharp > 0.0 && (f.quality.grade.is_empty() || f.quality.grade == "good");
+        let mut v: Vec<usize> = (0..self.frames.len()).filter(|i| good(&self.frames[*i])).collect();
+        v.sort_by(|a, b| self.frames[*b].quality.sharp.total_cmp(&self.frames[*a].quality.sharp));
+        v
+    }
+
+    /// The frames to tune the looks on: the sharpest ones of the middle half of the day.
+    pub fn to_tune_on(&self) -> Vec<usize> {
+        let kept: Vec<usize> = (0..self.frames.len()).filter(|i| self.frames[*i].verdict.keep).collect();
+        let q = kept.len() / 4;
+        let middle = kept.get(q)..=kept.get((kept.len() - q).saturating_sub(1));
+        self.by_sharpness().into_iter().filter(|i| middle.contains(&Some(i))).take(3).collect()
+    }
+
     fn kept_names(&self) -> BTreeSet<String> {
         self.kept().map(|f| f.name.clone()).collect()
     }
@@ -482,6 +498,22 @@ mod tests {
             }
             s.set_done(st, names);
         }
+    }
+
+    #[test]
+    fn the_frames_to_tune_on_are_sharp_and_from_the_middle_of_the_day() {
+        let mut s = session("sharp");
+        for (i, v) in [9.0, 3.0, 4.0, 5.0, 8.0, 7.0].into_iter().enumerate() {
+            s.frames[i].quality.sharp = v;
+        }
+        s.frames[4].quality.grade = "noisy".into(); // its sharpness is noise
+        assert_eq!(s.by_sharpness(), [0, 5, 3, 2, 1]);
+        assert_eq!(s.to_tune_on(), [3, 2, 1]);
+        s.decide(&[1, 2, 3, 4, 5], false, "");
+        assert_eq!(s.to_tune_on(), [0]);
+        s.decide(&[0], false, "");
+        assert!(s.to_tune_on().is_empty());
+        std::fs::remove_dir_all(&s.dir).unwrap();
     }
 
     #[test]

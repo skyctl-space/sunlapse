@@ -36,6 +36,7 @@
   <aside>
     <section><h2>Left out <span id="n-out"></span></h2><div id="out"></div></section>
     <section><h2>Marked, but kept <span id="n-marked"></span></h2><div id="marked"></div></section>
+    <section><h2>Sharpest</h2><div id="sharp"></div></section>
     <section><h2>Picture size</h2><p id="size"></p><button id="realign" hidden></button></section>
     <section><h2>Looks</h2><dl id="looks"></dl><button id="choose" hidden>Use other settings…</button></section>
     <section><h2>Disk space</h2><table id="disk"></table>
@@ -49,11 +50,13 @@
     <button id="play" title="Play or pause (Space)" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M4 2.5v11l9-5.5z"/><path class="q" d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg></button>
     <output id="clock"></output>
     <output id="what"></output>
+    <button class="tune" data-program="imppg" title="Tune the sharpening on this frame (I)"><span class="long">Open in </span>ImPPG</button>
+    <button class="tune" data-program="pixinsight" title="Tune the colour on this frame (P)"><span class="long">Open in </span>PixInsight</button>
     <button id="undo" title="Undo (Cmd+Z)" disabled>Undo</button>
     <button id="toss" title="X">Leave out</button>
   </div>
   <canvas id="time" tabindex="0" role="slider" aria-label="Frame" aria-valuemin="1"></canvas>
-  <div class="key"><span class="k good"></span>kept, by sharpness<span class="k marked"></span>marked<span class="k out"></span>left out<span class="hint">Space plays · ← → step · Shift+← → or drag selects · X leaves out or takes back</span></div>
+  <div class="key"><span class="k good"></span>kept, by sharpness<span class="k marked"></span>marked<span class="k out"></span>left out<span class="k best"></span>sharpest<span class="hint">Space plays · ← → step · Shift+← → or drag selects · X leaves out or takes back · S next sharpest</span></div>
 </footer>
 <script src="app.js"></script>
 </body>

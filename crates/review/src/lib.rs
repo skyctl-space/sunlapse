@@ -121,6 +121,28 @@ impl Review {
         Ok(v)
     }
 
+    /// The program and the files to open in it for tuning on a frame: the aligned picture and the present settings in ImPPG, the sharpened
+    /// picture in PixInsight.
+    pub fn to_tune(&self, date: &str, frame: usize, program: &str) -> Result<(PathBuf, Vec<PathBuf>)> {
+        ensure!(is_day(date), "which day?");
+        let s = self.session(date)?;
+        let f = s.frames.get(frame).context("there is no such frame")?;
+        let (found, stage) = match program {
+            "imppg" => (self.config.imppg_program(), Stage::Align),
+            "pixinsight" => (self.config.pixinsight_program(), Stage::Calibrate),
+            _ => bail!("there is no program \"{program}\""),
+        };
+        let p = found.with_context(|| format!("{program} was not found; name it in {}", Config::path().display()))?;
+        let mut files = vec![s.path(stage, &f.name)];
+        ensure!(files[0].is_file(), "this frame has no picture for it: it was left out, or the files were removed to free space");
+        if let (Stage::Align, Some(l)) = (stage, &s.looks.imppg) {
+            files.push(s.dir.join(l));
+        }
+        // on a Mac it is the bundle that is opened
+        let bundle = p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf);
+        Ok((bundle.unwrap_or(p), files))
+    }
+
     fn session(&self, date: &str) -> Result<Arc<Session>> {
         let dir = self.dir(date)?;
         space::check_mounted(&dir)?;
@@ -180,6 +202,7 @@ impl Review {
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).map(|c| &c.after).collect::<Vec<_>>(),
             "size": { "now": now, "aligned": then }, "realign_gain": s.realign_gain(),
+            "sharpest": s.by_sharpness(), "tune_on": s.to_tune_on(),
             "stale": s.first_stale().map(|t| t.to_string()), "video": video.is_file(), "disk": disk,
             "looks": { "imppg": s.looks.imppg_from, "pixinsight": s.looks.pixinsight.as_ref().map(|_| &s.looks.pixinsight_from), "used": s.finished_with },
         }))
@@ -298,6 +321,7 @@ mod tests {
             assert!(r.call(name, &a).is_err(), "{name} {a}");
         }
         assert!(r.picture("2026-12-22", 0, "processed", false).is_err());
+        assert!(r.to_tune("2026-12-22", 0, "imppg").is_err() && r.to_tune("2026-12-22", 0, "/bin/sh").is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

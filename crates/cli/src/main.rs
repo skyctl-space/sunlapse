@@ -366,11 +366,8 @@ fn report(s: &Session, all: bool) {
 
 /// Which frames to tune on: the sharpest of the middle of the day.
 fn tune(s: &Session) -> Result<()> {
-    let kept: Vec<_> = s.kept().collect();
-    let mut mid: Vec<_> = kept[kept.len() / 4..kept.len() - kept.len() / 4].to_vec();
-    mid.sort_by(|a, b| b.quality.sharp.total_cmp(&a.quality.sharp));
     println!("The sharpest frames of the middle of the day, for ImPPG (first) and PixInsight (second):");
-    for f in mid.iter().take(3) {
+    for f in s.to_tune_on().into_iter().map(|i| &s.frames[i]) {
         println!("  {}\n  {}\n", s.path(Stage::Align, &f.name).display(), s.path(Stage::Calibrate, &f.name).display());
     }
     println!("Save the settings anywhere, then:\n  sunlapse look {0} --imppg settings.xml\n  sunlapse look {0} --pixinsight icons.xpsm", s.date);

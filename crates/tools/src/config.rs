@@ -56,6 +56,14 @@ impl Config {
         bail!("no connected drive has stacks of {date}; name SkyCtl's data folder with --source or in {}", Config::path().display())
     }
 
+    pub fn imppg_program(&self) -> Option<PathBuf> {
+        program(&self.imppg, &["/Applications/ImPPG.app/Contents/MacOS/ImPPG"], "imppg")
+    }
+
+    pub fn pixinsight_program(&self) -> Option<PathBuf> {
+        program(&self.pixinsight, &["/Applications/PixInsight/PixInsight.app/Contents/MacOS/PixInsight"], "PixInsight")
+    }
+
     pub fn session_dir(&self, date: &str) -> Result<PathBuf> {
         let root = self
             .sessions

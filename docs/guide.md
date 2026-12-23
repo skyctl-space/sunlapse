@@ -69,6 +69,8 @@ The app opens the latest session. It plays the draft from the finished pictures,
 | X | while playing: stop. Otherwise: leave the frame or the selection out, or take it back |
 | Cmd + Z | undo |
 | 1 to 4 | stack, aligned, sharpened, finished |
+| S | the next of the sharpest frames |
+| I, P | open the frame in ImPPG, in PixInsight |
 | C | local contrast: faint tiles and smudges become obvious |
 
 The right side lists what was left out or marked, with the reason; click one to see it. *Update video* redoes what your changes need. *Another day…* in the list of days makes a new session.
@@ -90,7 +92,16 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 
 ## Your own look
 
-`sunlapse look 2026-12-22` names the sharpest frames of the middle of the day, to tune on.
+In the window, *Sharpest* lists the best frames to tune on, and S goes from one to the next.
+
+1. *Open in ImPPG* opens the aligned frame, with the session's present settings if ImPPG was not running yet. Tune it, save the settings, and choose the file with *Use other settings…*. Then *Update video*.
+2. *Open in PixInsight* opens the same frame as ImPPG sharpened it. Tune it and save it as a process icon (below), choose that file in the same way, and *Update video* again.
+
+If you save over the session's own `imppg.xml`, there is nothing to choose: the window sees it when you come back to it.
+
+On a Mac, opening a frame needs a version of ImPPG that takes files from the system; an older one only starts.
+
+On the command line, `sunlapse look 2026-12-22` names the frames to tune on.
 
 - **ImPPG:** open one of them from `aligned`, tune it, save the settings, then `sunlapse look 2026-12-22 --imppg settings.xml`.
 - **PixInsight:** open one of them from `calibrated` and tune it. Drag the process, or a ProcessContainer with several, to the workspace; name the icon `sunlapse`; save it with *Process Icons > Save Process Icons*. Then `sunlapse look 2026-12-22 --pixinsight icons.xpsm`.

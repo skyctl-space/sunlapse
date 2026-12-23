@@ -39,6 +39,24 @@ fn open_video(r: State<Shared>, date: &str) -> Result<(), String> {
         .and_then(|s| s.success().then_some(()).ok_or_else(|| format!("{} could not be opened", v.display())))
 }
 
+/// Opens a frame in ImPPG or PixInsight. One that is already running gets the frame.
+#[tauri::command(async)]
+fn tune(r: State<Shared>, date: &str, frame: usize, program: &str) -> Result<(), String> {
+    let (p, mut files) = review(&r)?.to_tune(date, frame, program).map_err(|e| format!("{e:#}"))?;
+    let mut c = std::process::Command::new(if cfg!(target_os = "macos") { "open".as_ref() } else { p.as_path() });
+    if cfg!(target_os = "macos") {
+        // the settings go along only when ImPPG starts: in one that is open, somebody may be changing them
+        let running = std::process::Command::new("pgrep").arg("-f").arg(p.join("Contents/MacOS")).output();
+        if running.is_ok_and(|o| o.status.success()) {
+            files.truncate(1);
+        }
+        c.arg("-a").arg(&p).args(&files);
+        let ok = c.status().map_err(|e| e.to_string())?.success();
+        return ok.then_some(()).ok_or_else(|| format!("{} could not be opened", p.display()));
+    }
+    c.arg(&files[0]).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// `frame://localhost/DATE/FRAME/PICTURE[?contrast]`
 fn picture(r: &Shared, q: &Request<Vec<u8>>) -> Result<Vec<u8>, String> {
     let path = q.uri().path().trim_matches('/').to_string();
@@ -63,7 +81,7 @@ fn main() {
                 answer.respond(b.body(body).expect("a valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![call, choose_look, open_video])
+        .invoke_handler(tauri::generate_handler![call, choose_look, open_video, tune])
         .run(tauri::generate_context!())
         .expect("the window could not be opened");
 }

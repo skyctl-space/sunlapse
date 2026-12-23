@@ -179,7 +179,7 @@ impl Pipeline<'_> {
     }
 
     fn imppg(&self) -> Result<Imppg> {
-        Imppg::new(config::program(&self.config.imppg, &["/Applications/ImPPG.app/Contents/MacOS/ImPPG"], "imppg"))
+        Imppg::new(self.config.imppg_program())
     }
 
     fn align(&self, s: &mut Session) -> Result<()> {
@@ -251,7 +251,7 @@ impl Pipeline<'_> {
         let out = s.clear(Stage::Finish)?;
         let jobs = self.jobs(s, Stage::Calibrate, Stage::Finish);
         let progress = |n: usize| (self.events)(Event::Progress(Stage::Finish, n as f64 / jobs.len() as f64));
-        let program = config::program(&self.config.pixinsight, &["/Applications/PixInsight/PixInsight.app/Contents/MacOS/PixInsight"], "PixInsight");
+        let program = self.config.pixinsight_program();
         let look = s.looks.pixinsight.as_ref().map(|l| s.dir.join(l)).filter(|l| l.is_file());
         let why = match (program, look) {
             (Some(p), Some(look)) => match PixInsight(p).finish(&jobs, &look, s.looks.pixinsight_icon.as_deref(), &out, &progress) {

@@ -149,6 +149,7 @@ function brief(r) {
   if (/^patchy|tiles|patchwork/.test(r)) return `tiles differ by ${n} %`;
   return r.replace(/^[^:]*: /, '');
 }
+const best = () => [...new Set([...s.tune_on, ...s.sharpest.slice(0, 3)])];
 const isMarked = f => f.verdict.keep && !f.verdict.by_user && f.grade && f.grade !== 'good';
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
 const base = p => p.split('/').slice(-2).join('/');
@@ -158,7 +159,8 @@ function label() {
   const f = s.frames[at], n = selected().length, w = $('what'), t = $('toss');
   $('clock').textContent = time(f.clock);
   const p = pictureOf(at).v;
-  let text = `frame ${at + 1} of ${s.frames.length}`;
+  const rank = s.sharpest.indexOf(at) + 1;
+  let text = `frame ${at + 1} of ${s.frames.length}` + (rank ? `, ${rank === 1 ? 'the sharpest' : `number ${rank} in sharpness`}` : '');
   if (n > 1) { const a = selected(); text = `${n} frames selected, ${time(s.frames[a[0]].clock)} to ${time(s.frames[a.at(-1)].clock)}`; }
   else if (!f.verdict.keep) text = 'Left out' + (f.verdict.by_user ? ' by you' : `: ${(WHY[f.verdict.reason.split(':')[0]] || 'other').toLowerCase()}, ${brief(f.verdict.reason)}`);
   else if (isMarked(f)) text = `${f.grade[0].toUpperCase()}${f.grade.slice(1)}, kept: ${brief(f.note)}`;
@@ -167,9 +169,10 @@ function label() {
   w.className = n > 1 ? '' : !f.verdict.keep ? 'out' : isMarked(f) ? 'marked' : '';
   t.textContent = selected().some(i => s.frames[i].verdict.keep) ? 'Leave out' : 'Take back';
   t.disabled = work.running;
+  document.querySelectorAll('.tune').forEach(b => { b.disabled = work.running || !f.has[b.dataset.program === 'imppg' ? 'aligned' : 'calibrated']; });
   const c = $('time'); c.setAttribute('aria-valuemax', s.frames.length); c.setAttribute('aria-valuenow', at + 1); c.setAttribute('aria-valuetext', `${time(f.clock)}, ${text}`);
 }
-let top95 = 1;
+let top95 = 1, usual = 1;
 function timeline() {
   const c = $('time'), g = c.getContext('2d'), r = devicePixelRatio, w = c.clientWidth, h = c.clientHeight, n = s.frames.length;
   if (c.width !== w * r || c.height !== h * r) { c.width = w * r; c.height = h * r; }
@@ -186,11 +189,13 @@ function timeline() {
       if (x - label > 40 && x < w - 34) { g.fillStyle = '#2c2c2c'; g.fillRect(x, 0, 1, h - 15); g.fillStyle = '#a6a6a6'; g.fillText(`${f.clock.slice(0, 2)}:${f.clock.slice(2, 4)}`, x, h); label = x; }
     }
     if (f.verdict.keep) {
-      const v = Math.max(3, Math.min(1, f.sharp / top95) * (line - 6));
+      const v = Math.max(3, Math.min(1, f.sharp / top95) * (line - 10));
       g.fillStyle = isMarked(f) ? '#e3b341' : '#8f8f8f';
       g.fillRect(x, line - v, d - gap, v);
     } else { g.fillStyle = '#f0705a'; g.fillRect(x, line + 3, Math.max(2, d - gap), 11); }
   });
+  g.fillStyle = '#7ab8ff';
+  for (const i of best()) { g.beginPath(); g.arc((i + .5) * d, 3, 2.5, 0, 7); g.fill(); }
   for (const t of s.flips) {
     const i = s.frames.findIndex(f => f.clock === t); if (i < 0) continue;
     g.fillStyle = '#e8e8e8'; for (let y = 0; y < line; y += 6) g.fillRect(i * d, y, 1, 3);
@@ -200,7 +205,7 @@ function timeline() {
 }
 function list(box, frames, text) {
   box.replaceChildren(...frames.map(i => {
-    const f = s.frames[i], b = el('button', { className: 'item', title: f.verdict.keep ? f.note : f.verdict.reason, onclick: () => go(i) }, el('time', { textContent: time(f.clock) }), el('span', { textContent: text(f) }));
+    const f = s.frames[i], b = el('button', { className: 'item', title: (f.verdict.keep ? f.note : f.verdict.reason) || text(f), onclick: () => go(i) }, el('time', { textContent: time(f.clock) }), el('span', { textContent: text(f) }));
     b.dataset.frame = i; return b;
   }));
 }
@@ -215,6 +220,9 @@ function side() {
   if (!out.length) $('out').replaceChildren(el('p', { textContent: 'Every frame is in the video.' }));
   list($('marked'), marked, f => brief(f.note));
   if (!marked.length) $('marked').replaceChildren(el('p', { textContent: 'No frame looked worse than the others.' }));
+  $('sharp').replaceChildren(...[['Middle of the day, best to tune on', s.tune_on], ['Whole day', s.sharpest.slice(0, 3)]].flatMap(([k, v]) => {
+    const b = el('div'); list(b, v, f => `sharpness ${Math.round(f.sharp / usual * 100)} % of the usual`); return [el('h3', { textContent: k }), b];
+  }));
   const { now, aligned } = s.size;
   $('size').textContent = `${Math.round((aligned || now).w)} × ${Math.round((aligned || now).h)} pixels`;
   const gain = Math.round(s.realign_gain * 100);
@@ -242,12 +250,13 @@ function head() {
   $('run').disabled = busy || !s || !s.stale; $('run').hidden = !s; $('open').hidden = !s || !s.video; $('open').disabled = busy;
   $('state').textContent = busy ? `${DOING[work.stage] || 'Starting'}, ${Math.round((work.part || 0) * 100)} %` + (s && s.date === work.date ? '' : ` (${work.date})`)
     : !s ? '' : s.stale ? REDO[s.stale] : `The video is up to date: ${kept().length} frames, ${(kept().length / s.fps).toFixed(0)} s`;
+  $('state').classList.toggle('busy', busy); $('run').title = $('state').textContent;
   $('undo').disabled = !undo.length || busy; $('realign').disabled = $('choose').disabled = busy;
 }
 function refresh() { head(); if (!s) return; label(); timeline(); current(); show(); }
 function take(v) {                                         // a new state of the same session, or another session
   s = v; at = Math.min(at, s.frames.length - 1);
-  const h = s.frames.map(f => f.sharp).sort((a, b) => a - b); top95 = h[Math.floor(h.length * .95)] || 1;
+  const h = s.frames.map(f => f.sharp).sort((a, b) => a - b); top95 = h[Math.floor(h.length * .95)] || 1; usual = h[Math.floor(h.length / 2)] || 1;
   if (view !== 'stack' && !s.frames.some(f => f.has[view])) view = [...VIEWS].reverse().find(x => x === 'stack' || s.frames.some(f => f.has[x]));
   $('start').hidden = true; $('picture').hidden = false; document.querySelector('aside').hidden = document.querySelector('footer').hidden = false;
   side(); refresh();
@@ -284,7 +293,8 @@ async function poll() {
   if (ended) {
     if (!s) await days(w.date).catch(fail);
     else if (s.date === w.date) { edition++; await call('session', { date: s.date }).then(take, fail); fill(); }
-    if (w.error) fail(w.error);
+    const plain = w.notes.find(n => n.includes('the built-in colouring'));
+    if (w.error) fail(w.error); else if (plain && s && s.looks.pixinsight) fail(`The PixInsight look could not be used. ${plain}`);
   }
   head(); if (s) label();
   if (w.running) timer = setTimeout(poll, 300);
@@ -302,6 +312,18 @@ $('run').onclick = () => run(s.date); $('realign').onclick = () => run(s.date, '
 $('open').onclick = attempt(async () => { if (tauri) await tauri.core.invoke('open_video', { date: s.date }); else throw 'Only the app can open the video'; });
 $('choose').hidden = !tauri;
 $('choose').onclick = attempt(async () => { const file = await tauri.core.invoke('choose_look'); if (file) take(await call('look', { date: s.date, file })); });
+const tune = attempt(async program => {
+  if (playing) play(false);
+  if (!tauri) throw 'Only the app can open other programs';
+  await tauri.core.invoke('tune', { date: s.date, frame: at, program });
+});
+document.querySelectorAll('.tune').forEach(b => (b.onclick = () => tune(b.dataset.program)));
+// settings saved over the session's own file, or a change made on the command line, show when the user comes back
+addEventListener('focus', async () => {
+  if (!s || work.running || playing) return;
+  const now = await call('session', { date: s.date }).catch(() => null);
+  if (now && s && now.date === s.date && JSON.stringify(now) !== JSON.stringify(s)) { edition++; take(now); }
+});
 $('free').onclick = attempt(async () => {
   if (!asking) { asking = true; return side(); }
   asking = false; const v = await call('drop', { date: s.date, stages: ['blink', 'align', 'calibrate'] }); edition++; take(v);
@@ -324,6 +346,8 @@ addEventListener('keydown', e => {
   else if (key === ' ' && !(e.target.tagName === 'BUTTON' && e.target.id !== 'play')) play(!playing);
   else if (key === 'x' || key === 'delete' || key === 'backspace') { if (!work.running) toss(); }
   else if (key === 'c') toggleContrast();
+  else if (key === 's') { const b = best(); go(b[(b.indexOf(at) + 1) % b.length]); }
+  else if (key === 'i' || key === 'p') { const b = document.querySelector(`.tune[data-program=${key === 'i' ? 'imppg' : 'pixinsight'}]`); if (!b.disabled) b.click(); }
   else if (key === 'escape') { from = null; refresh(); }
   else if (key >= '1' && key <= '4') look(VIEWS[key - 1]);
   else return;
