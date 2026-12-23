@@ -17,8 +17,10 @@ let also = new Map();    // settings key -> the frames that have a picture with 
 let at = 0;              // the frame shown
 let from = null;         // the other end of the selection, or null
 let view = 'processed', compare = 'after', holding = false, contrast = false, playing = false;
-let zoom = false, centre = [.5, .5], splitAt = .5;
-let tab = ['sharpening', 'color'].includes(localStorage.tab) ? localStorage.tab : 'frames', fps = +localStorage.fps || 12;
+let zoom = 0, centre = [.5, .5], splitAt = .5; // 0 is the whole picture, 1 every pixel of it, 2 twice as large
+let tab = 'frames', fps = 12;
+let mem = {};            // what is remembered until the next time: see keep()
+let out = { width: 1920, height: 1080, zoom: 1, x: .5, y: .5, mark: null }; // what an exported video shows, places as parts of the whole
 let undo = [];           // {text, run}, the latest last
 let work = { running: false, runs: 0 };
 let edition = 0;         // changes when pictures may have been made again with the same settings
@@ -41,6 +43,13 @@ async function reload() {
   if (!s) return;
   const mine = turn, v = await call('session', { date: s.date });
   if (mine === turn && s && v.date === s.date) take(v);
+}
+
+/** Remembers something for the next time the window opens. */
+const later4 = {}; let keeper = 0;
+function keep(key, value) {
+  mem[key] = later4[key] = value; clearTimeout(keeper);
+  keeper = setTimeout(async () => { const changes = { ...later4 }; for (const k in changes) delete later4[k]; await call('remember', { changes }).catch(() => {}); }, 250);
 }
 
 // ---- words ----------------------------------------------------------------------------------------------------------------------
@@ -102,7 +111,8 @@ const adjusted = show => !!s.keys.video && (unsaved(show) || (show === 'calibrat
 /** The same, or the frames were aligned again since. */
 const pending = show => adjusted(show) || !!s.keys.video && (show === 'calibrated' || show === 'processed') && s.keys.video[show] !== s.keys.new[show];
 const isNew = (i, show) => pending(show) && !unsaved(show) && made(i, show, s.keys.new[show]);
-const comparable = i => !!KIND[view] && s.frames[i].verdict.keep && adjusted(view) && made(i, view, s.keys.video[view]) && !(facts.stack && s.size.aligned);
+const adjusting = () => tab === 'sharpening' || tab === 'color', exporting = () => tab === 'export';
+const comparable = i => !!KIND[view] && !exporting() && s.frames[i].verdict.keep && adjusted(view) && made(i, view, s.keys.video[view]) && !(facts.stack && s.size.aligned);
 const mode = () => holding ? 'before' : compare;
 /** The picture there is in the files, the one with the new settings first. */
 function filed(i, which = mode()) {
@@ -118,6 +128,7 @@ function filed(i, which = mode()) {
 const live = (i, show = view) => ({ show: 'live', key: JSON.stringify({ date: s.date, frame: s.frames[i].name, show, sharpening: draft.sharpening, color: show === 'processed' ? draft.color : {} }) });
 const broken = new Set();        // the ones that could not be made
 function source(i, which = mode()) {
+  if (exporting()) return filed(i, 'before');              // the copy is made of the video as it is
   const f = filed(i, which);
   if (!KIND[view] || playing || which === 'before' && comparable(i)) return f;
   if (!unsaved(view) && (f.key === s.keys.new[view] || s.keys.video && !adjusted(view) && !f.lost)) return f;
@@ -151,7 +162,7 @@ function bitmap(i, p, full) {
   return m;
 }
 /** What is drawn for a frame: its picture and, for the comparison, the one of the video. */
-function layers(i, full = zoom) {
+function layers(i, full = !!zoom && !exporting()) {
   const p = source(i), two = mode() === 'split' && comparable(i);
   return { i, view, p, main: bitmap(i, p, full), old: two ? bitmap(i, source(i, 'before'), full) : null };
 }
@@ -172,10 +183,10 @@ async function show() {                                    // one at a time; wha
     again = false;
     const l = layers(at); let slow = 0;
     if (!ready(l)) {
-      if (l.p.show !== 'live') $('picture').style.opacity = .35; // the picture of another frame must not pass for this one
+      if (l.p.show !== 'live') { if (drawn?.i !== at || drawn.view !== view) $('picture').style.opacity = .35; } // the picture of another frame must not pass for this one
       else {
         if (drawn?.i !== at || drawn.view !== view) {      // what is there of this frame, while it is made with the new settings
-          const p = filed(at), f = { i: at, view, p, main: bitmap(at, p, zoom), old: null };
+          const p = filed(at), f = { i: at, view, p, main: bitmap(at, p, !!zoom), old: null };
           await f.main.promise.catch(() => {});
           if (playing || !s) break;
           if (!again && f.main.ready) { drawn = f; paint(); }
@@ -197,33 +208,40 @@ async function show() {                                    // one at a time; wha
       const f = layers(at, true);
       try { await Promise.all([f.main.promise, f.old?.promise]); } catch { return; }
       if (f.i === at && !playing && drawn === l) { drawn = f; paint(); }
-      if (s && tab !== 'frames' && (facts.i !== at || !facts[tab])) blob(at, live(at, tab === 'color' ? 'processed' : 'calibrated'), false)[1].catch(() => {});
+      if (s && adjusting() && (facts.i !== at || !facts[tab])) blob(at, live(at, tab === 'color' ? 'processed' : 'calibrated'), false)[1].catch(() => {});
     }, 160);
   }
   busy = false;
 }
+const sized = l => l.p.show === 'stack' || l.p.show === 'live' && facts.stack ? s.size.stack : s.size.aligned || s.size.now;
 /** Where the picture goes, in CSS pixels. */
-function place(l) {
-  const c = $('picture'), w = c.clientWidth, h = c.clientHeight, b = l.main.ready, size = l.p.show === 'stack' || l.p.show === 'live' && facts.stack ? s.size.stack : s.size.aligned || s.size.now;
-  if (!zoom) { const k = Math.min(w / b.width, h / b.height); return [(w - b.width * k) / 2, (h - b.height * k) / 2, b.width * k, b.height * k]; }
-  const W = Math.floor(size.w), H = W * b.height / b.width, put = (view, all, mid) => all <= view ? (view - all) / 2 : clamp(view / 2 - mid * all, view - all, 0);
+function place(l, zoomed = zoom) {
+  const c = $('picture'), w = c.clientWidth, h = c.clientHeight, b = l.main.ready;
+  if (exporting()) {                                       // the picture and the frame on it, both whole
+    const [fx, fy, fw, fh] = cropOf(b.width, b.height), x = Math.min(0, fx), y = Math.min(0, fy), W = Math.max(b.width, fx + fw) - x, H = Math.max(b.height, fy + fh) - y;
+    const k = Math.min((w - 36) / W, (h - 36) / H); return [(w - W * k) / 2 - x * k, (h - H * k) / 2 - y * k, b.width * k, b.height * k];
+  }
+  if (!zoomed) { const k = Math.min(w / b.width, h / b.height); return [(w - b.width * k) / 2, (h - b.height * k) / 2, b.width * k, b.height * k]; }
+  const W = Math.floor(sized(l).w) * zoomed, H = W * b.height / b.width, put = (view, all, mid) => all <= view ? (view - all) / 2 : clamp(view / 2 - mid * all, view - all, 0);
   return [put(w, W, centre[0]), put(h, H, centre[1]), W, H];
 }
 function paint() {
   const c = $('picture'), g = c.getContext('2d'), r = devicePixelRatio, w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
-  $('split').hidden = !drawn?.old;
+  $('split').hidden = !drawn?.old; $('crop').hidden = !exporting() || !drawn || !ready(drawn);
   if (!drawn || !ready(drawn)) return;
   g.imageSmoothingQuality = 'high';
-  g.drawImage(drawn.main.ready, ...place(drawn));
+  const [px, py, pw, ph] = place(drawn);
+  if (exporting()) { const [x, y, fw, fh] = cropOf(pw, ph); g.fillStyle = '#000'; g.fillRect(px + x, py + y, fw, fh); frame(px + x, py + y, fw, fh); }
+  g.drawImage(drawn.main.ready, px, py, pw, ph);
   if (drawn.old) {
     g.save(); g.beginPath(); g.rect(0, 0, c.clientWidth * splitAt, c.clientHeight); g.clip();
     g.clearRect(0, 0, w, h); g.drawImage(drawn.old.ready, ...place(drawn)); g.restore();
   }
   const f = s.frames[drawn.i];
   c.style.opacity = drawn.i !== at ? .35 : !f.verdict.keep ? .5 : 1;
-  c.classList.toggle('zoom', zoom);
+  c.classList.toggle('zoom', !!zoom && !exporting());
 }
 let filling = 0;
 async function fill() {                                    // fetches the kept frames after the present one, so that playing does not wait
@@ -247,7 +265,7 @@ function play(on) {
   n = order.findIndex(i => i >= at); if (n < 0) n = 0;
   const step = now => {
     if (!playing || play.order !== mine) return;
-    for (let a = 1; a <= (zoom ? 4 : 6); a++) layers(order[(n + a) % order.length]);
+    for (let a = 1; a <= (zoom && !exporting() ? 4 : 6); a++) layers(order[(n + a) % order.length]);
     const next = (n + 1) % order.length, l = layers(order[next]);
     if (now >= due && ready(l)) {
       n = next; at = order[n]; drawn = l; paint(); label(); timeline();
@@ -296,6 +314,7 @@ const smaller = () => s.size.aligned && s.size.now.w * s.size.now.h < s.size.ali
 let saver = 0, pressed = false, words = '', saving = Promise.resolve();
 /** Changes the settings of the open panel. They are seen at once, and saved when the hand is still. */
 function edit(what, f) {
+  if (exporting()) { f(out); keep('export', plain(out)); sync(); paint(); return; }
   if (playing) play(false);
   base[tab] ??= plain(draft[tab]); f(draft[tab]); words = what;
   if (!KIND[view] || tab === 'color') view = tab === 'color' ? 'processed' : 'calibrated';
@@ -314,6 +333,7 @@ const save = attempt(() => (saving = saving.then(async () => {
   undo.push({ text, run: () => change('adjust', old) }); refresh();
 })));
 const flush = async () => { await save(); await saving.catch(() => {}); };
+const state = () => exporting() ? out : draft[tab];         // what the controls of the open panel change
 /** Takes other settings into use as a whole, and shows them on the frame on the screen. */
 const newLook = attempt(async (name, args, text) => {
   if (playing) play(false);
@@ -323,14 +343,15 @@ const newLook = attempt(async (name, args, text) => {
   const other = ['sharpening', 'color'].find((k, i) => s.looks[k].now !== was[i]);
   if (!other) { toast(); return refresh(); }
   undo.push({ text, run: () => change('adjust', old) });
-  if (tab !== 'frames' && !same(old, draft) && same(old[tab], draft[tab])) setTab(other); else if (!KIND[view]) view = 'processed';
+  if (adjusting() && !same(old, draft) && same(old[tab], draft[tab])) setTab(other); else if (!KIND[view]) view = 'processed';
   compare = 'after'; from = null;
   refresh();
 });
 const choose = attempt(async () => { const file = tauri ? await shell('choose_look') : prompt('Settings file'); if (file) await newLook('look', { file }, 'the imported settings'); });
 
 // ---- the header ----------------------------------------------------------------------------------------------------------------
-const runsHere = () => work.running && s && work.date === s.date;
+const nameOf = path => path.split(/[\\/]/).pop();
+const runsHere = () => work.running && !work.export && s && work.date === s.date;
 function news() {                                          // what is decided but not in the video
   const n = s.next, p = [];
   if (n.sharpening) p.push('new sharpening');
@@ -344,16 +365,17 @@ function head() {
   document.body.classList.toggle('empty', !s);
   $('day').firstElementChild.textContent = s ? day(s.date, true) : 'Choose a day';
   $('going').hidden = $('stop').hidden = !running; $('doing-more').hidden = !s; $('next').hidden = running; $('run').hidden = running || !s; $('video').hidden = !s;
+  $('doing-more').hidden ||= !!work.export;
   $('stop').disabled = stopping; $('stop').textContent = stopping ? 'Stopping…' : 'Stop';
   if (running) {
     const part = work.part || 0, n = Math.round(part * work.frames);
     $('bar').setAttribute('aria-valuenow', Math.round(part * 100)); $('bar').firstElementChild.style.transform = `scaleX(${part})`;
-    const t = [work.step ? `${DOING[work.stage]}${work.stage === 'render' || !work.frames ? '' : ` ${n} of ${work.frames}`}` : `Reading the stacks, ${Math.round(part * 100)} %`];
+    const t = [work.export ? `Exporting ${nameOf(work.export)}, ${Math.round(part * 100)} %` : work.step ? `${DOING[work.stage]}${work.stage === 'render' || !work.frames ? '' : ` ${n} of ${work.frames}`}` : `Reading the stacks, ${Math.round(part * 100)} %`];
     if (work.step) t.push(`step ${work.step} of ${work.steps}`);
     if (work.left != null) t.push(`${about(work.left)} left`);
     $('doing').textContent = (s?.date === work.date ? '' : day(work.date) + ': ') + t.join(', ');
   } else if (s) {
-    const n = kept().length, stopped = work.stopped && work.date === s.date && fresh && stoppedAt === turn;
+    const n = kept().length, stopped = work.stopped && !work.export && work.date === s.date && fresh && stoppedAt === turn;
     $('next').replaceChildren(...(stopped ? ['Stopped. Finished frames are kept, the next video goes on from there. ']
       : !s.video ? [s.frames.some(f => f.processed) ? 'No video yet. ' : `Adjust the picture, then make the video of ${count(n, 'frame')}. `] : !fresh ? [el('span', { className: 'soft', textContent: `The video is up to date: ${count(n, 'frame')}, ${Math.round(n / s.fps)} s` })]
       : [`Not in the video yet: ${fresh}. `]), ...(s.next.stale ? [el('span', { className: 'soft num', textContent: big(about(s.next.seconds)) })] : []));
@@ -403,7 +425,8 @@ function tools() {
   $('contrast').hidden = view !== 'aligned' && view !== 'stack'; $('contrast').setAttribute('aria-pressed', contrast);
   $('compare').hidden = !comparable(at);
   all('#compare button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === mode()));
-  all('#size button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'full') === zoom));
+  all('#size [data-v]').forEach(b => b.setAttribute('aria-pressed', zoom === +b.dataset.v));
+  $('zoom-now').textContent = zoom && zoom !== 1 ? Math.round(zoom * 100) + ' %' : '';
 }
 function badge() {
   const f = s.frames[at], b = $('badge'), p = source(at);
@@ -522,19 +545,19 @@ function knob(label, what, get, put, { min = 0, max = 5, step = .01, least = min
   number.oninput = () => { const v = number.valueAsNumber; number.toggleAttribute('data-bad', !(v >= least && v <= most)); if (v >= least && v <= most) set(v); };
   number.onblur = () => { number.removeAttribute('data-bad'); sync(); };
   number.onkeydown = e => { if (e.key === 'Enter') number.select(); };
-  syncs.push(() => { const v = get(draft[tab]); if (v == null) return; range.value = v; range.style.setProperty('--at', clamp((v - min) / (max - min), 0, 1)); if (document.activeElement !== number) number.value = point(v, 4); });
+  syncs.push(() => { const v = get(state()); if (v == null) return; range.value = v; range.style.setProperty('--at', clamp((v - min) / (max - min), 0, 1)); if (document.activeElement !== number) number.value = point(v, 4); });
   return el('label', { className: 'knob', title: tip }, el('span', { textContent: label }), range, number);
 }
 function tick(label, what, get, put, tip = '') {
   const box = el('input', { type: 'checkbox', data: { id: what + ' ' + label } });
   box.onchange = () => { edit(what, d => put(d, box.checked)); look(); };
-  syncs.push(() => { box.checked = get(draft[tab]); });
+  syncs.push(() => { box.checked = get(state()); });
   return el('label', { className: 'tick', title: tip }, box, label);
 }
 /** A part of the panel, which can be folded. */
 function part(title, side, ...kids) {
-  const key = 'folded ' + title, shut = localStorage[key] === '1';
-  const fold = () => { localStorage[key] = shut ? '0' : '1'; looked = ''; look(); };
+  const key = 'folded ' + title, shut = !!mem[key];
+  const fold = () => { keep(key, shut ? null : true); looked = ''; look(); };
   return el('section', { className: 'part' }, el('div', { className: 'name' }, el('h2', {}, el('button', { className: 'fold', data: { id: key }, aria: { expanded: !shut }, onclick: fold }, icon('down'), title)), !shut && side), ...(shut ? [] : kids));
 }
 const plus = (text, id, run) => el('button', { className: 'flat', textContent: text, data: { id }, onclick: run });
@@ -553,7 +576,7 @@ const held = {};                                           // which point was ch
 /** The curve of the open panel: its points are dragged, a click on a free place adds one. */
 function curves(name, what, get, others) {
   const W = 326, H = 200, P = 9, box = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'curve', role: 'group', 'aria-label': what }), kind = tab;
-  const wide = () => (localStorage['wide ' + kind] ?? (kind === 'sharpening' ? '1' : '0')) === '1';
+  const wide = () => mem['wide ' + kind] ?? kind === 'sharpening';
   const X = x => P + (wide() ? x ** .4 : x) * (W - 2 * P), Y = y => H - P - y * (H - 2 * P), inX = u => (v => wide() ? v ** 2.5 : v)(clamp((u - P) / (W - 2 * P), 0, 1)), inY = v => clamp((H - P - v) / (H - 2 * P), 0, 1);
   const grid = svg('path', { class: 'grid' }), bars = svg('path', { class: 'bars' }), was = svg('path', { class: 'was' }), rest = others.map(o => svg('path', { class: 'line rest ' + o })), line = svg('path', { class: 'line ' + name }), dots = svg('g');
   box.append(bars, grid, was, ...rest, line, dots);
@@ -620,7 +643,7 @@ function curves(name, what, get, others) {
   };
   const join = el('select', { aria: { label: 'Kind of curve' }, data: { id: what + ' join' }, onchange: e => { const v = e.target.value; edit(what, d => { const t = get(d); if (v === 'gamma') t.gamma ??= 1; else { delete t.gamma; t.join = v; } }); look(); } },
     ...[['smooth', 'Smooth'], ['straight', 'Straight lines'], ['akima', 'Smooth, tighter'], ['gamma', 'Gamma']].map(([value, textContent]) => el('option', { value, textContent })));
-  const stretch = el('input', { type: 'checkbox', checked: wide(), data: { id: what + ' wide' }, onchange: e => { localStorage['wide ' + kind] = e.target.checked ? '1' : '0'; draw(); } });
+  const stretch = el('input', { type: 'checkbox', checked: wide(), data: { id: what + ' wide' }, onchange: e => { keep('wide ' + kind, e.target.checked); draw(); } });
   draw();                                                  // the points have to be there when the keyboard's place is given back
   syncs.push(() => { join.value = tone().gamma != null ? 'gamma' : tone().join; draw(); });
   editor = { draw };
@@ -685,9 +708,10 @@ function versions(k) {
 }
 function look() {
   for (const k of ['sharpening', 'color']) $('note-' + k).textContent = s.next[k] ? 'new' : '';
-  if (tab === 'frames') return;
+  if (tab === 'frames') { $('export-end').hidden = true; return; }
+  if (exporting()) return exportPanel();
   const n = s.looks, d = draft[tab];
-  $('revert-line').hidden = !(s.next.sharpening || s.next.color) || n.sharpening.video == null || n.color.video == null;
+  $('export-end').hidden = true; $('revert-line').hidden = !(s.next.sharpening || s.next.color) || n.sharpening.video == null || n.color.video == null;
   all('#best button').forEach(b => b.setAttribute('aria-current', +b.dataset.frame === at));
   // the panel is built again only when its parts are others; a value moves in the slider that is there
   const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString()].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
@@ -699,16 +723,17 @@ function look() {
   sync();
 }
 function setTab(t) {
-  tab = localStorage.tab = t;
+  if (exporting() !== (t === 'export')) drawn = null;     // the picture is placed in another way
+  tab = t; keep('tab', t); looked = '';
   for (const x of TABS) { $('tab-' + x).setAttribute('aria-selected', x === t); $('tab-' + x).tabIndex = x === t ? 0 : -1; }
-  $('frames').hidden = t !== 'frames'; $('adjust').hidden = t === 'frames'; $('adjust').setAttribute('aria-labelledby', 'tab-' + t); $('knobs').scrollTop = 0;
+  $('frames').hidden = t !== 'frames'; $('adjust').hidden = t === 'frames'; $('adjust').setAttribute('aria-labelledby', 'tab-' + t); document.body.classList.toggle('exporting', t === 'export'); $('knobs').scrollTop = 0;
   if (!s) return;
   current = null;
   // each panel with the picture that it changes
-  const v = view; if (t === 'sharpening') view = 'calibrated'; else if (t === 'color') view = 'processed';
-  if (playing && v !== view) play(false); else refresh();
+  const v = view; if (t === 'sharpening') view = 'calibrated'; else if (t !== 'frames') view = 'processed';
+  if (playing && (v !== view || t === 'export')) play(false); else refresh();
 }
-const TABS = ['frames', 'sharpening', 'color'];
+const TABS = ['frames', 'sharpening', 'color', 'export'];
 
 // ---- the menus ------------------------------------------------------------------------------------------------------------------
 let opened = null;
@@ -748,15 +773,15 @@ function disk() {
 menu($('video'), $('video-menu'), () => {
   const v = s.video, box = $('video-menu'), fresh = !s.next.stale, p = box.querySelector('p');
   p.textContent = v ? `Made ${when(v.at, true)}` + (fresh ? ', up to date.' : '. Your latest changes are not in it.') : 'There is no video yet.'; p.className = v && !fresh ? 'amber' : 'soft';
-  const [small, full, show] = box.querySelectorAll('button');
-  small.disabled = show.disabled = !v; full.disabled = !v?.full;
-  small.lastElementChild.textContent = v ? mb(v.small) : ''; full.lastElementChild.textContent = v?.full ? mb(v.full) : '';
-  full.firstElementChild.textContent = 'Play in full size' + (s.size.aligned ? `, ${pixels(s.size.aligned)}` : '');
+  const [full, show, copy] = box.querySelectorAll('button');
+  full.disabled = show.disabled = copy.disabled = !v;
+  full.lastElementChild.textContent = v ? mb(v.size) : '';
+  full.firstElementChild.textContent = 'Play' + (s.size.aligned ? `, ${pixels(s.size.aligned)}` : '');
 });
 all('#video-menu button').forEach(b => (b.onclick = attempt(async () => {
-  shut(true); await (b.dataset.do === 'show' ? shell('reveal', { date: s.date, what: 'video' }) : shell('open_video', { date: s.date, full: b.dataset.do === 'full' }));
+  shut(true); if (b.dataset.do === 'export') setTab('export'); else await (b.dataset.do === 'show' ? shell('reveal', { date: s.date, what: 'video' }) : shell('open_video', { date: s.date, exported: false }));
 })));
-menu($('keys'), $('keys-menu'));
+menu($('help'), $('help-menu'));
 
 // ---- the settings ------------------------------------------------------------------------------------------------------------------
 let set = null, before = '';
@@ -771,7 +796,7 @@ function settingRows() {
   const { stacks, sessions, ffmpeg } = set, setup = sessions.state === 'unset';
   const ask = (key, what, title) => el('button', { textContent: 'Choose…', aria: { label: title }, data: { id: 'set ' + key }, onclick: async () => { const p = await pickPath(what, title); if (p) await put(key, p); } });
   const clear = (key, text) => el('button', { textContent: text, data: { id: 'clear ' + key }, onclick: () => put(key, null) });
-  const help = () => el('button', { textContent: 'How to get it', data: { id: 'help' }, onclick: attempt(() => shell('open_help')) });
+  const help = () => el('button', { textContent: 'How to get it', data: { id: 'help' }, onclick: attempt(() => openPage('install')) });
   const path = (p, more) => el('p', { className: 'path' }, p, more && el('span', { className: 'soft num', textContent: ' ' + more }));
   const row = (good, title, use, lines, ...buttons) => el('div', { className: 'set' }, icon(good ? 'check' : 'old', good ? 'soft' : 'amber'),
     el('div', {}, el('h2', {}, title, el('span', { className: 'soft', textContent: use })), ...lines), el('div', { className: 'do' }, ...buttons.filter(Boolean)));
@@ -808,13 +833,18 @@ $('settings').addEventListener('close', attempt(async () => {
 $('set-end').lastElementChild.onclick = () => $('settings').close();
 $('gear').onclick = $('start-settings').onclick = settings; $('gear').title = `Settings (${CMD}+,)`;
 $('video-menu').querySelector('[data-do=show]').textContent = MAC ? 'Show in Finder' : `Show in ${FILES}`;
-$('key-undo').textContent = CMD + '+Z'; $('key-settings').textContent = CMD + '+,';
+$('key-undo').textContent = CMD + '+Z'; $('key-settings').textContent = CMD + '+,'; $('key-wheel').textContent = CMD;
 
 // ---- the whole window ----------------------------------------------------------------------------------------------------------
 function refresh() {
   head(); if (!s) return;
   $('undo').disabled = !undo.length; $('undo').title = undo.length ? `Undo: ${undo.at(-1).text} (${CMD}+Z)` : 'Nothing to undo';
-  tools(); badge(); label(); timeline(); if (!playing) { list(); look(); show(); }
+  tools(); badge(); label(); timeline(); if (!playing) { list(); look(); show(); remember(); }
+}
+function remember() {                                      // where the user is, for the next time
+  const frame = s.frames[at]?.name; if (mem.day === s.date && mem.view === view && mem.frames?.[s.date] === frame) return;
+  const { [s.date]: _, ...rest } = mem.frames || {};
+  keep('frames', Object.fromEntries([...Object.entries(rest).slice(-40), [s.date, frame]])); keep('day', s.date); keep('view', view);
 }
 function take(v) {                                         // a new state of the same session, or another session
   s = v; if (!Object.keys(base).length) draft = plain({ sharpening: v.looks.sharpening.settings, color: v.looks.color.settings });
@@ -845,10 +875,13 @@ async function open(date) {
   const v = await call('session', { date });
   undo = []; base = {}; from = null; asking = false; edition++; broken.clear(); facts = { i: -1 }; compare = 'after'; drawn = null; looked = listed = ''; turn++; toast();
   for (const c of Object.values(caches)) c.blobs.clear();
-  view = 'processed';
-  const fresh = !v.video && !v.frames.some(f => f.processed); // nothing is made yet: it begins with the adjustments
-  at = fresh ? v.tune_on[0] ?? 0 : Math.max(0, v.frames.findIndex(f => f.verdict.keep));
-  take(v); if (fresh) setTab('sharpening'); fill();
+  const fresh = !v.video && !v.frames.some(f => f.processed), last = v.frames.findIndex(f => f.name === mem.frames?.[date]);
+  view = !fresh && VIEWS.includes(mem.view) ? mem.view : 'processed';
+  at = last >= 0 ? last : fresh ? v.tune_on[0] ?? 0 : Math.max(0, v.frames.findIndex(f => f.verdict.keep));
+  take(v);
+  if (fresh && last < 0) setTab('sharpening');             // nothing is made yet: it begins with the adjustments
+  else if (exporting() || KIND[view] !== tab && adjusting()) setTab(tab);
+  fill(); if (!mem.toured) tour(0);
 }
 
 // ---- running --------------------------------------------------------------------------------------------------------------------
@@ -861,8 +894,9 @@ async function poll() {
   const ended = w.runs !== work.runs && !w.running, was = work;
   work = w;
   if (ended) {
-    stopping = false; stoppedAt = turn; edition++;       // the note about it stays until something else is changed
-    if (!s) await (w.steps || w.opening && !w.error && !w.stopped ? open(w.date) : starts());
+    stopping = false; stoppedAt = turn;                    // the note about it stays until something else is changed
+    if (w.export) { looked = ''; if (s) refresh(); }
+    else if (edition++, !s) await (w.steps || w.opening && !w.error && !w.stopped ? open(w.date) : starts());
     else if (s.date === w.date) { await reload().catch(fail); fill(); }
     if (w.error) fail(w.error);
   }
@@ -874,15 +908,31 @@ async function poll() {
 
 // ---- what the user does -----------------------------------------------------------------------------------------------------------
 function look4(v) { if (v === view) return; const p = playing; view = v; if (v === 'calibrated' || v === 'processed') contrast = false; refresh(); if (p) play(true); else fill(); }
-function setZoom(on, e) {
-  if (on && e && drawn) { const b = $('picture').getBoundingClientRect(), [x, y, w, h] = place(drawn); centre = [clamp((e.clientX - b.left - x) / w, 0, 1), clamp((e.clientY - b.top - y) / h, 0, 1)]; }
-  zoom = on; tools(); if (playing) play(true); else { paint(); show(); }
+let aimed = null;
+/** Shows the picture k times as large as it is, keeping the place under the pointer where it is. 0 is the whole picture. */
+function zoomTo(k, e) {
+  if (exporting()) return;
+  if (k && drawn && ready(drawn)) {
+    const b = $('picture').getBoundingClientRect(), [x, y, w, h] = place(drawn), now = w / sized(drawn).w, fit = place(drawn, 0)[2] / sized(drawn).w;
+    k = clamp(k, Math.min(fit, 1), 8); if (k < now && k <= fit * 1.01) k = 0;
+    const p = e ? [e.clientX - b.left, e.clientY - b.top] : [b.width / 2, b.height / 2], time = performance.now();
+    // while one goes on zooming at a place, it is the same point of the picture, also where the edge did not let it stay under the pointer
+    let at = [clamp((p[0] - x) / w, 0, 1), clamp((p[1] - y) / h, 0, 1)];
+    if (aimed && time - aimed.time < 500 && Math.hypot(p[0] - aimed.p[0], p[1] - aimed.p[1]) < 3) at = aimed.at;
+    aimed = { p, at, time };
+    if (k) { const W = sized(drawn).w * k, H = W * h / w; middle([at[0] + (b.width / 2 - p[0]) / W, at[1] + (b.height / 2 - p[1]) / H], W, H); }
+  }
+  zoom = k; tools(); if (!playing) { paint(); show(); }
 }
+/** Sets what is in the middle of the view, as far as the picture goes. */
+function middle(c, w, h) { const half = [$('picture').clientWidth / 2 / w, $('picture').clientHeight / 2 / h]; centre = c.map((c, i) => half[i] >= .5 ? .5 : clamp(c, half[i], 1 - half[i])); }
+const nowAt = () => drawn && ready(drawn) ? place(drawn)[2] / sized(drawn).w : 1;
+const closer = (k, e) => exporting() ? cropBy(k) : zoomTo(nowAt() * k, e);
 const setCompare = c => { compare = c; tools(); badge(); show(); };
 function hold(on) { if (holding === on) return; holding = on; if (s && comparable(at)) { tools(); badge(); show(); } }
 $('contrast').onclick = () => { contrast = !contrast; refresh(); fill(); };
 all('#compare button').forEach(b => (b.onclick = () => setCompare(b.dataset.v)));
-all('#size button').forEach(b => (b.onclick = () => setZoom(b.dataset.v === 'full')));
+all('#size button').forEach(b => (b.onclick = () => b.dataset.by ? closer(+b.dataset.by) : zoomTo(+b.dataset.v)));
 $('play').onclick = () => play(!playing);
 $('toss').onclick = toss; $('undo').onclick = $('toast').lastElementChild.onclick = back;
 $('unselect').onclick = () => { from = null; refresh(); };
@@ -890,12 +940,12 @@ $('run').onclick = () => run(s.date); $('realign').onclick = () => run(s.date, '
 $('stop').onclick = attempt(async () => { stopping = true; head(); await call('stop'); });
 $('revert').onclick = () => newLook('use', { sharpening: s.looks.sharpening.video, color: s.looks.color.video }, 'the settings of the video');
 $('error').lastElementChild.onclick = () => ($('error').hidden = true);
-for (const f of [3, 6, 12, 24]) $('speeds').append(el('button', { textContent: f, title: `${f} frames per second`, aria: { pressed: f === fps }, onclick: () => { fps = localStorage.fps = f; all('#speeds button').forEach(b => b.setAttribute('aria-pressed', +b.textContent === f)); } }));
+for (const f of [3, 6, 12, 24]) $('speeds').append(el('button', { textContent: f, title: `${f} frames per second`, aria: { pressed: f === fps }, onclick: () => { keep('fps', fps = f); all('#speeds button').forEach(b => b.setAttribute('aria-pressed', +b.textContent === f)); } }));
 const problems = () => s.frames.flatMap((f, i) => isMarked(f) || !f.verdict.keep && !f.verdict.by_user ? [i] : []);
 function nextOf(l, back) { if (l.length) go(back ? l.filter(i => i < at).at(-1) ?? l.at(-1) : l.find(i => i > at) ?? l[0]); }
 $('problem').onclick = () => nextOf(problems()); $('prev').onclick = () => nextOf(problems(), true);
 TABS.forEach(t => ($('tab-' + t).onclick = () => setTab(t)));
-$('tabs').onkeydown = e => { if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); setTab(TABS[(TABS.indexOf(tab) + (e.key === 'ArrowLeft' ? 2 : 1)) % 3]); $('tab-' + tab).focus(); } };
+$('tabs').onkeydown = e => { if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); setTab(TABS[(TABS.indexOf(tab) + (e.key === 'ArrowLeft' ? TABS.length - 1 : 1)) % TABS.length]); $('tab-' + tab).focus(); } };
 $('list').onkeydown = e => {                               // up and down go through the list
   if (!/^Arrow(Up|Down)$/.test(e.key)) return;
   const rows = [...$('list').querySelectorAll('.row')], r = rows[clamp(rows.indexOf(document.activeElement.closest('.item')?.firstElementChild) + (e.key === 'ArrowUp' ? -1 : 1), 0, rows.length - 1)];
@@ -914,11 +964,33 @@ const pic = $('picture'); let grab = null;
 pic.onpointerdown = e => { if (zoom && drawn && !e.button) { const [, , w, h] = place(drawn); grab = [e.clientX + centre[0] * w, e.clientY + centre[1] * h, w, h]; pic.setPointerCapture(e.pointerId); } };
 pic.onpointermove = e => {
   pic.last = e; if (!grab) return;
-  const [x, y, w, h] = grab, half = [pic.clientWidth / 2 / w, pic.clientHeight / 2 / h];
-  centre = [(x - e.clientX) / w, (y - e.clientY) / h].map((c, i) => half[i] >= .5 ? .5 : clamp(c, half[i], 1 - half[i])); if (!playing) paint();
+  const [x, y, w, h] = grab; middle([(x - e.clientX) / w, (y - e.clientY) / h], w, h); if (!playing) paint();
 };
 pic.onpointerup = pic.onpointercancel = () => (grab = null); pic.onpointerleave = () => (pic.last = null);
-pic.ondblclick = e => setZoom(!zoom, e);
+const viewer = $('viewer'), twice = e => { if (!exporting() && !e.target.closest('button,#crop')) zoomTo(zoom ? 0 : 1, e); };
+viewer.ondblclick = twice;
+// two fingers on a trackpad: a Mac tells the size, Windows sends a wheel with Ctrl
+let pinch = 0;
+viewer.addEventListener('gesturestart', e => { e.preventDefault(); pinch = exporting() ? out.zoom : nowAt(); });
+viewer.addEventListener('gesturechange', e => { e.preventDefault(); if (s && pinch) exporting() ? cropBy(pinch * e.scale / out.zoom) : zoomTo(pinch * e.scale, e); });
+viewer.addEventListener('gestureend', e => { e.preventDefault(); pinch = 0; });
+viewer.addEventListener('wheel', e => {
+  if (!s) return;
+  e.preventDefault(); const unit = e.deltaMode ? 16 : 1;
+  if (e.ctrlKey || e.metaKey) return pinch ? null : closer(Math.exp(-clamp(e.deltaY * unit, -30, 30) * .01), e);
+  if (exporting() || !zoom || !drawn || !ready(drawn)) return;
+  const [, , w, h] = place(drawn); middle([centre[0] + e.deltaX * unit / w, centre[1] + e.deltaY * unit / h], w, h); if (!playing) paint();
+}, { passive: false });
+const touches = new Map(); let apart = 0;                  // two fingers on the screen itself
+viewer.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touches.set(e.pointerId, e); apart = 0; if (touches.size > 1) grab = null; } }, true);
+viewer.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, e); if (touches.size !== 2) return;
+  const [a, b] = [...touches.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  if (apart) closer(d / apart, { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+  apart = d; e.stopPropagation();
+}, true);
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { touches.delete(e.pointerId); apart = 0; }, true);
 const line = $('split').querySelector('input');
 const setSplit = x => { splitAt = clamp(x, .02, .98); line.value = splitAt * 100; $('split').style.setProperty('--x', splitAt * 100 + '%'); paint(); };
 line.onpointerdown = e => { e.preventDefault(); line.focus({ preventScroll: true }); line.setPointerCapture(e.pointerId); const b = pic.getBoundingClientRect(); line.onpointermove = m => setSplit((m.clientX - b.left) / b.width); };
@@ -935,12 +1007,13 @@ addEventListener('blur', () => hold(false));
 addEventListener('keyup', e => { if (e.key.toLowerCase() === 'b') hold(false); });
 addEventListener('keydown', e => {
   const key = e.key.toLowerCase(), on = e.target, typing = on.tagName === 'SELECT' || on.tagName === 'INPUT' && on.type === 'number';
-  if ($('settings').open) return;
+  if ($('settings').open || $('about').open) return;
   if ((e.metaKey || e.ctrlKey) && key === ',') { e.preventDefault(); return settings(); }
-  if (key === 'escape') { if (typing) on.blur(); if (opened) shut(true); else if (!$('error').hidden) $('error').hidden = true; else if (s) { from = null; toast(); refresh(); } return; }
+  if (key === 'escape') { if (typing) on.blur(); if (opened) shut(true); else if (step4 >= 0) tour(-1); else if (!$('error').hidden) $('error').hidden = true; else if (s) { from = null; toast(); refresh(); } return; }
   if (!s) return;
   if ((e.metaKey || e.ctrlKey) && key === 'z') { e.preventDefault(); if (typing) on.blur(); return back(); }
   if (typing) return;
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && '+=-0'.includes(key)) { e.preventDefault(); return key === '0' ? exporting() ? cropTo(1) : zoomTo(0) : closer(key === '-' ? .8 : 1.25, pic.last); }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (on === line && /^(arrow|home|end|page)/.test(key)) return;
   if (opened?.[1].contains(on) && /^arrow(up|down)$/.test(key)) {
@@ -953,19 +1026,28 @@ addEventListener('keydown', e => {
   else if (key === 'n') nextOf(problems(), e.shiftKey);
   else if (key === 's') nextOf([...s.tune_on].sort((a, b) => a - b), e.shiftKey);
   else if (key === 'c') { if (!$('contrast').hidden) $('contrast').click(); }
-  else if (key === 'z') setZoom(!zoom, pic.last);
+  else if (key === 'z') zoomTo(zoom ? 0 : 1, pic.last);
+  else if (key === '+' || key === '=') closer(1.25, pic.last);
+  else if (key === '-' || key === '_') closer(.8, pic.last);
+  else if (key === '0') exporting() ? cropTo(1) : zoomTo(0);
   else if (key === 'b') hold(true);
-  else if (key >= '1' && key <= '4') look4(VIEWS[key - 1]);
+  else if (key >= '1' && key <= '4') { if (!exporting()) look4(VIEWS[key - 1]); }
   else return;
   e.preventDefault();
 });
-new ResizeObserver(() => { if (s) { paint(); timeline(); current = null; list(); } }).observe($('viewer'));
-setTab(tab);
-async function begin(first) {                                   // the latest day, or what is needed before there is one
+new ResizeObserver(() => { tourPlace(); if (s) { paint(); timeline(); current = null; list(); } }).observe($('viewer'));
+async function begin(first) {                                   // the day of the last time, or what is needed before there is one
   try {
+    if (first) {
+      mem = await call('remember');
+      if (TABS.includes(mem.tab)) tab = mem.tab;
+      if (mem.fps > 0) fps = mem.fps;
+      if (mem.export?.width) out = { ...out, ...mem.export };
+      all('#speeds button').forEach(b => b.setAttribute('aria-pressed', +b.textContent === fps)); setTab(tab);
+    }
     const l = await call('sessions');
-    if (l.days.length) return await open(l.days[0]);
+    if (l.days.length) return await open(l.days.includes(mem.day) ? mem.day : l.days[0]);
     blank(); if (first && !(await call('settings')).ready) await settings();
   } catch (e) { blank(); fail(e); }
 }
-begin(true).then(poll);
+addEventListener('DOMContentLoaded', () => begin(true).then(poll)); // the other scripts are there then

@@ -17,6 +17,9 @@
   <symbol id="i-wait" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 .01 0zM5.5 3.2v2.5l1.8 1"/></symbol>
   <symbol id="i-old" viewBox="0 0 11 11"><path d="M5.5 1v5.2M5.5 8.6v1.2"/></symbol>
   <symbol id="i-cross" viewBox="0 0 11 11"><path d="M2 2l7 7M9 2l-7 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 11 11"><path d="M5.5 1.5v8M1.5 5.5h8"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 11 11"><path d="M1.5 5.5h8"/></symbol>
+  <symbol id="i-out" viewBox="0 0 11 11"><path d="M4.5 2H2v7h7V6.5M6.5 1.5h3v3M9.3 1.7L5.2 5.8"/></symbol>
   <symbol id="i-gear" viewBox="0 0 16 16"><path d="M8 5.6a2.4 2.4 0 1 0 .01 0zM6.9 1.6h2.2l.4 1.9 1.4.8 1.8-.6 1.1 1.9-1.4 1.3v1.6l1.4 1.3-1.1 1.9-1.8-.6-1.4.8-.4 1.9H6.9l-.4-1.9-1.4-.8-1.8.6-1.1-1.9 1.4-1.3V6.9L2.2 5.6l1.1-1.9 1.8.6 1.4-.8z"/></symbol>
 </svg>
 
@@ -30,6 +33,7 @@
   <button id="video" class="menu" aria-expanded="false" aria-controls="video-menu"><span>Video</span><svg class="i"><use href="#i-down"/></svg></button>
   <button id="run" class="pri">Update video</button>
   <button id="stop" hidden>Stop</button>
+  <button id="help" aria-expanded="false" aria-controls="help-menu">Help</button>
   <button id="gear" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
 </header>
 
@@ -44,9 +48,13 @@
         <button data-v="split" title="Both, with a line to drag">Split</button>
         <button data-v="after" title="With the new settings">New</button>
       </div>
+      <p id="crop-tip" class="soft cut">The frame shows what the exported video has. Drag it, or pinch to zoom.</p>
+      <span id="zoom-now" class="soft num"></span>
       <div id="size" class="seg" role="group" aria-label="Size">
-        <button data-v="fit" title="The whole picture (Z)">Fit</button>
-        <button data-v="full" title="Every pixel, at the same place in all frames (Z)">1:1</button>
+        <button data-by="0.8" aria-label="Smaller" title="Smaller (−)"><svg class="i"><use href="#i-minus"/></svg></button>
+        <button data-v="0" title="The whole picture (Z)">Fit</button>
+        <button data-v="1" title="Every pixel, at the same place in all frames (Z, or double-click)">1:1</button>
+        <button data-by="1.25" aria-label="Larger" title="Larger (+)"><svg class="i"><use href="#i-plus"/></svg></button>
       </div>
     </div>
     <div id="error" role="alert" hidden><span></span><button>Close</button></div>
@@ -56,6 +64,9 @@
         <i></i><span class="tag was">In the video</span><span class="tag is">New settings</span>
         <input type="range" min="2" max="98" value="50" aria-label="Where the two pictures meet">
       </div>
+      <div id="crop" tabindex="0" role="group" aria-label="The part of the picture that is exported. Arrows move it, plus and minus zoom." hidden>
+        <img id="mark" alt="" draggable="false" hidden><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i>
+      </div>
       <p id="badge" role="status" hidden></p>
       <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
     </div>
@@ -64,6 +75,7 @@
       <p id="start-text">The days that SkyCtl recorded, on the drives that are connected now.</p>
       <div id="start-days"></div>
       <button id="start-settings" hidden>Open the settings</button>
+      <p id="start-help">New to SunLapse? <button class="link" data-page="walkthrough">Your first timelapse, step by step</button></p>
     </div>
   </section>
 
@@ -72,6 +84,7 @@
       <button role="tab" id="tab-frames" aria-controls="frames">Frames <span class="num" id="n-out"></span></button>
       <button role="tab" id="tab-sharpening" aria-controls="adjust">Sharpening <span class="blue" id="note-sharpening"></span></button>
       <button role="tab" id="tab-color" aria-controls="adjust">Color <span class="blue" id="note-color"></span></button>
+      <button role="tab" id="tab-export" aria-controls="adjust">Export</button>
     </div>
     <div id="frames" role="tabpanel" aria-labelledby="tab-frames">
       <div id="list"></div>
@@ -80,6 +93,7 @@
     <div id="adjust" role="tabpanel">
       <div id="best" role="group" aria-label="Sharp frames to adjust on"></div>
       <div id="knobs"></div>
+      <div id="export-end" hidden></div>
       <div id="revert-line"><button id="revert">Go back to the video’s settings</button></div>
     </div>
   </aside>
@@ -99,30 +113,51 @@
   <canvas id="time" tabindex="0" role="slider" aria-label="Frame" aria-valuemin="1"></canvas>
   <div id="legend" class="soft">
     <span><i class="kept"></i>kept, by sharpness</span><span><i class="check"></i>to check</span><span><i class="out"></i>left out</span><span><i class="best"></i>sharp, to adjust on</span><span id="legend-new"><i class="new"></i>has the new settings</span>
-    <span class="gap"></span><span>Drag to move, Shift+drag to select</span><button id="keys" class="link" aria-expanded="false" aria-controls="keys-menu">All keys</button>
-  </div>
+    <span class="gap"></span><span>Drag to move, Shift+drag to select</span>  </div>
 </footer>
 
 <div id="day-menu" class="pop" hidden><h3>Days on the drive</h3><div id="days"></div><div id="disk"></div></div>
 <div id="video-menu" class="pop" hidden>
   <p></p>
-  <button class="row" data-do="small"><span>Play, 1920 × 1080</span><span class="soft num"></span></button>
-  <button class="row" data-do="full"><span>Play in full size</span><span class="soft num"></span></button>
+  <button class="row" data-do="full"><span>Play</span><span class="soft num"></span></button>
   <button class="row" data-do="show"></button>
+  <button class="row" data-do="export"><span>Export a copy in another size…</span></button>
 </div>
-<dl id="keys-menu" class="pop" hidden>
-  <dt>Space</dt><dd>play or pause</dd>
-  <dt>← →</dt><dd>one frame; with Shift, select</dd>
-  <dt>X</dt><dd>leave out or take back</dd>
-  <dt>N</dt><dd>next problem; Shift+N the one before</dd>
-  <dt>S</dt><dd>next sharp frame to adjust on</dd>
-  <dt>1 2 3 4</dt><dd>which step is shown</dd>
-  <dt>C</dt><dd>local contrast</dd>
-  <dt>Z</dt><dd>every pixel, and back</dd>
-  <dt>B</dt><dd>hold to see what the video has</dd>
-  <dt id="key-undo"></dt><dd>undo</dd>
-  <dt id="key-settings"></dt><dd>settings</dd>
-</dl>
+<div id="help-menu" class="pop" hidden>
+  <button class="row" id="show-around"><span>Show me around</span></button>
+  <button class="row" data-page="walkthrough"><span>Your first timelapse</span><svg class="i soft"><use href="#i-out"/></svg></button>
+  <button class="row" data-page="guide"><span>Guide</span><svg class="i soft"><use href="#i-out"/></svg></button>
+  <button class="row" id="open-about"><span>About SunLapse</span></button>
+  <h3>Keys</h3>
+  <dl>
+    <dt>Space</dt><dd>play or pause</dd>
+    <dt>← →</dt><dd>one frame; with Shift, select</dd>
+    <dt>X</dt><dd>leave out or take back</dd>
+    <dt>N</dt><dd>next problem; Shift+N the one before</dd>
+    <dt>S</dt><dd>next sharp frame to adjust on</dd>
+    <dt>1 2 3 4</dt><dd>which step is shown</dd>
+    <dt>+ −</dt><dd>zoom; or pinch, or the wheel with <span id="key-wheel"></span></dd>
+    <dt>Z</dt><dd>every pixel, and back; or double-click</dd>
+    <dt>B</dt><dd>hold to see what the video has</dd>
+    <dt>C</dt><dd>local contrast</dd>
+    <dt id="key-undo"></dt><dd>undo</dd>
+    <dt id="key-settings"></dt><dd>settings</dd>
+  </dl>
+</div>
+<div id="spot" hidden></div>
+<div id="tour" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-text" hidden>
+  <h2 id="tour-title"></h2><p id="tour-text"></p>
+  <div><span class="soft num"></span><button class="flat">Skip</button><button>Back</button><button class="pri">Next</button></div>
+</div>
+<dialog id="about" aria-labelledby="about-title">
+  <img src="icon.png" alt="" width="84" height="84">
+  <h1 id="about-title">SunLapse</h1>
+  <p id="about-version" class="soft"></p>
+  <p>From a day of solar stacks to a timelapse.</p>
+  <div class="links"><button data-page="project">Project on GitHub</button><button data-page="issues">Report a problem</button><button data-page="sponsor"><span class="heart" aria-hidden="true">♥</span> Sponsor</button></div>
+  <p class="soft small">The sharpening is inspired by <button class="link" data-page="imppg">ImPPG</button> by Filip Szczerek. SunLapse does not need it and has none of its code. The stacks come from <button class="link" data-page="skyctl">SkyCtl</button>. Videos are made with ffmpeg (GPL). SunLapse is free software under the MIT license.</p>
+  <button id="about-close" class="pri">Close</button>
+</dialog>
 <dialog id="settings" aria-labelledby="set-title">
   <h1 id="set-title">Settings</h1>
   <p id="set-text" class="soft"></p>
@@ -131,5 +166,7 @@
   <div id="set-end"><span class="soft cut"></span><button class="pri">Done</button></div>
 </dialog>
 <script src="app.js"></script>
+<script src="export.js"></script>
+<script src="help.js"></script>
 </body>
 </html>
