@@ -58,13 +58,21 @@ fn card(text: &str) -> Vec<u8> {
 
 /// Writes 32-bit float pixels with the given header, changed where it describes the data, and `history` added.
 fn write(target: &Path, cards: &[&[u8]], w: usize, h: usize, pixels: &[f32], history: &[String]) -> Result<()> {
-    debug_assert_eq!(pixels.len(), w * h);
-    let mut out: Vec<u8> = Vec::with_capacity(pixels.len() * 4 + 4 * BLOCK);
+    let data = |out: &mut Vec<u8>| pixels.iter().for_each(|p| out.extend_from_slice(&p.to_be_bytes()));
+    write_as(target, cards, w, h, &["BITPIX  =                  -32 / 32-bit floating point"], &data, history)
+}
+
+fn write_as(target: &Path, cards: &[&[u8]], w: usize, h: usize, kind: &[&str], data: &dyn Fn(&mut Vec<u8>), history: &[String]) -> Result<()> {
+    let mut out: Vec<u8> = Vec::with_capacity(w * h * 4 + 4 * BLOCK);
     for c in cards {
         match key(c) {
-            "BITPIX" => out.extend(card("BITPIX  =                  -32 / 32-bit floating point")),
+            "BITPIX" => out.extend(card(kind[0])),
             "NAXIS1" => out.extend(card(&format!("NAXIS1  = {w:>20}"))),
-            "NAXIS2" => out.extend(card(&format!("NAXIS2  = {h:>20}"))),
+            "NAXIS2" => {
+                out.extend(card(&format!("NAXIS2  = {h:>20}")));
+                kind[1..].iter().for_each(|k| out.extend(card(k)));
+            }
+            k if kind[1..].iter().any(|c| c.starts_with(k) && !k.is_empty()) => {}
             "BSCALE" | "BZERO" => {}
             _ => out.extend_from_slice(c),
         }
@@ -72,7 +80,7 @@ fn write(target: &Path, cards: &[&[u8]], w: usize, h: usize, pixels: &[f32], his
     history.iter().for_each(|l| out.extend(card(&format!("HISTORY sunlapse: {l}"))));
     out.extend(card("END"));
     out.resize(out.len().div_ceil(BLOCK) * BLOCK, b' ');
-    pixels.iter().for_each(|p| out.extend_from_slice(&p.to_be_bytes()));
+    data(&mut out);
     out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
     // written beside the target first, so an interrupted run never leaves half a file under the real name
     let part = target.with_extension("part");
@@ -81,8 +89,7 @@ fn write(target: &Path, cards: &[&[u8]], w: usize, h: usize, pixels: &[f32], his
     Ok(())
 }
 
-/// Copies a stack as 32-bit float, multiplied by `gain` and limited to 0..1, rotated if asked. ImPPG stretches every float image that goes
-/// above 1 by its own brightest pixel, which makes a sequence flicker; the limit prevents that (ADR 0006).
+/// Copies a stack as 32-bit float, multiplied by `gain` and limited to 0..1, rotated if asked (ADR 0006).
 pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
     let Parsed { cards, w, h, mut pixels, .. } = parse(&bytes).with_context(|| source.display().to_string())?;
@@ -91,10 +98,7 @@ pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> 
         rotate180(&mut pixels);
         history.push("rotated by 180 degrees (meridian flip)".into());
     }
-    for p in &mut pixels {
-        let v = (*p as f64 * gain) as f32;
-        *p = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
-    }
+    prepare(&mut pixels, gain);
     write(target, &cards, w, h, &pixels, &history)
 }
 
@@ -105,6 +109,49 @@ pub fn write_window(source: &Path, target: &Path, x: f64, y: f64, ow: usize, oh:
     let top = if bottom_up { h as f64 - oh as f64 - y } else { y };
     let out = limb_align::window(w, h, &pixels, x, top, ow, oh);
     write(target, &cards, ow, oh, &out, &[format!("aligned on the limb, moved by {:.2} {:.2}", -x, -y)])
+}
+
+/// Makes the sharpened copy of an aligned picture: `f` gets the pixels (0 to 1) and the width, and what it returns is written with 16 bits.
+pub fn write_sharpened(source: &Path, target: &Path, f: impl FnOnce(&[f32], usize) -> Vec<f32>) -> Result<()> {
+    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    let Parsed { cards, w, h, bottom_up, pixels } = parse(&bytes).with_context(|| source.display().to_string())?;
+    let out = f(&pixels, w);
+    ensure!(out.len() == w * h, "the sharpened picture has another size");
+    // the order of the rows is always told: files without it are from version 0.1 (see `read_sharpened`)
+    let order = format!("ROWORDER= '{}'", if bottom_up { "BOTTOM-UP" } else { "TOP-DOWN" });
+    let kind = ["BITPIX  =                   16", "BZERO   =                32768", "BSCALE  =                    1", &order];
+    let data = |o: &mut Vec<u8>| {
+        out.iter().for_each(|p| o.extend_from_slice(&(((p.clamp(0.0, 1.0) * 65535.0).round() as u16) ^ 0x8000).to_be_bytes()));
+    };
+    write_as(target, &cards, w, h, &kind, &data, &["sharpened".into()])
+}
+
+/// A sharpened picture with its rows from the top and values from 0 to 1. Those of version 0.1 were written by ImPPG, which begins with the
+/// bottom row and does not say so.
+pub fn read_sharpened(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
+    let (w, h, mut v, cards) = sunlapse_stacks::fits::read_with_cards(p).map_err(anyhow::Error::msg)?;
+    v.iter_mut().for_each(|v| *v /= 65535.0);
+    if !cards.iter().any(|c| c.0 == "ROWORDER") {
+        v = v.chunks_exact(w).rev().flatten().copied().collect();
+    }
+    Ok((w, h, v))
+}
+
+/// The pixels of a stack as `write_prepared` would write them, with the rows from the top.
+pub fn read_prepared(source: &Path, rotate: bool, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
+    let (w, h, mut v) = sunlapse_stacks::fits::read(source).map_err(anyhow::Error::msg)?;
+    if rotate {
+        rotate180(&mut v);
+    }
+    prepare(&mut v, gain);
+    Ok((w, h, v))
+}
+
+fn prepare(pixels: &mut [f32], gain: f64) {
+    for p in pixels {
+        let v = (*p as f64 * gain) as f32;
+        *p = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    }
 }
 
 #[cfg(test)]
@@ -165,6 +212,32 @@ mod tests {
         for (i, v) in [a[1], a[2], a[5], a[6]].iter().enumerate() {
             assert!((v - b[i]).abs() < 1e-6, "{a:?} {b:?}");
         }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_sharpened_copy_has_16_bits_and_the_same_way_up() {
+        let d = tmp("sharp");
+        let (src, one, two, old) = (sample(&d), d.join("1.fits"), d.join("2.fits"), d.join("3.fits"));
+        write_prepared(&src, &one, false, 0.0005).unwrap();
+        write_sharpened(&one, &two, |v, w| v.iter().map(|x| x * (w as f32) / 5.0).collect()).unwrap();
+        let (_, _, a) = sunlapse_stacks::fits::read(&one).unwrap();
+        let (w, h, b) = read_sharpened(&two).unwrap();
+        assert_eq!((w, h), (4, 3));
+        assert!(a.iter().zip(&b).all(|(a, b)| (a * 0.8 - b).abs() < 1e-5), "{a:?} {b:?}");
+        let cards = sunlapse_stacks::fits::read_cards(&two).unwrap();
+        for (k, v) in [("GAIN", "71"), ("BITPIX", "16"), ("BZERO", "32768"), ("ROWORDER", "BOTTOM-UP")] {
+            assert_eq!(cards.iter().filter(|c| c.0 == k).map(|c| c.1.as_str()).collect::<Vec<_>>(), [v], "{k}");
+        }
+        let (_, _, p) = read_prepared(&src, false, 0.0005).unwrap();
+        assert_eq!(p, a);
+        // as ImPPG wrote it: the same data without a word about the rows
+        let bytes = std::fs::read(&two).unwrap();
+        let at = bytes.windows(8).position(|w| w == b"ROWORDER").unwrap();
+        let mut o = bytes.clone();
+        o[at..at + 8].copy_from_slice(b"NOTHING ");
+        std::fs::write(&old, o).unwrap();
+        assert_eq!(read_sharpened(&old).unwrap().2, b);
         std::fs::remove_dir_all(d).unwrap();
     }
 

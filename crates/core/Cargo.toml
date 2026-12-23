@@ -17,5 +17,6 @@ rayon = "1"
 rustfft = "6"
 trash = "5"
 skyctl-core.workspace = true
+sunlapse-develop.workspace = true
 sunlapse-stacks.workspace = true
 skyctl-tracking.workspace = true

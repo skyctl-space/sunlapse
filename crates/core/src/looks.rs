@@ -1,104 +1,104 @@
-//! The settings of ImPPG and PixInsight that a session uses. Every settings file that was loaded is kept as a numbered version in the
-//! session's `looks` folder. The user's own file is only watched: it is loaded when they say so (ADR 0011).
+//! The adjustments of a session: sharpening and colour. Each is kept as numbered versions, one file each, in the session's `looks` folder.
+//! A version can be changed until a video is made with it; from then on a change begins a new one (ADR 0014).
 
 use crate::session::Session;
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use sunlapse_develop::{Colour, Kind, Read, Sharpening};
 
 pub const FOLDER: &str = "looks";
+pub const KINDS: [Kind; 2] = [Kind::Sharpening, Kind::Colour];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Program {
-    Imppg,
-    PixInsight,
-}
-
-impl Program {
-    pub fn parse(s: &str) -> Option<Program> {
-        match s {
-            "imppg" => Some(Program::Imppg),
-            "pixinsight" => Some(Program::PixInsight),
-            _ => None,
-        }
-    }
-
-    fn file(self, n: u32) -> String {
-        match self {
-            Program::Imppg => format!("{FOLDER}/imppg-{n}.xml"),
-            Program::PixInsight => format!("{FOLDER}/pixinsight-{n}.xpsm"),
-        }
-    }
-
-    /// The name of the user's working copy in the session's folder.
-    pub fn working_copy(self) -> &'static str {
-        match self {
-            Program::Imppg => "imppg.xml",
-            Program::PixInsight => "look.xpsm",
-        }
+pub fn name(k: Kind) -> &'static str {
+    match k {
+        Kind::Sharpening => "sharpening",
+        Kind::Colour => "colour",
     }
 }
 
-/// Settings as they were when they were loaded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Version {
     pub number: u32,
-    /// Relative to the session's folder.
+    /// Relative to the session's folder. Ours are JSON; the files of ImPPG and PixInsight are kept as they came.
     pub file: String,
+    /// The file it was read from, or empty when it was made in the window.
     pub from: String,
-    /// Seconds since 1970.
+    /// When it was made or last changed, in seconds since 1970.
     pub loaded: i64,
+    /// Which process icon of a PixInsight file.
     #[serde(default)]
     pub icon: Option<String>,
+    /// No video was made with it yet, so it can still be changed.
+    #[serde(default)]
+    pub open: bool,
 }
 
+// The other names are those of version 0.1.
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Looks {
-    /// The settings file of ImPPG in use, relative to the session's folder.
-    pub imppg: Option<String>,
-    /// The user's file that is watched, or where the settings came from.
-    pub imppg_from: String,
-    /// The PixInsight process icons (.xpsm) in use, and which icon to use when there are several. Without them, the built-in colour.
-    pub pixinsight: Option<String>,
-    pub pixinsight_icon: Option<String>,
-    pub pixinsight_from: String,
-    pub imppg_versions: Vec<Version>,
-    pub pixinsight_versions: Vec<Version>,
+    /// The file of the version in use, relative to the session's folder.
+    #[serde(alias = "imppg")]
+    pub sharpening: Option<String>,
+    /// Without one it is the orange of version 0.1.
+    #[serde(alias = "pixinsight")]
+    pub colour: Option<String>,
+    #[serde(alias = "pixinsight_icon")]
+    pub colour_icon: Option<String>,
+    #[serde(alias = "imppg_versions")]
+    pub sharpening_versions: Vec<Version>,
+    #[serde(alias = "pixinsight_versions")]
+    pub colour_versions: Vec<Version>,
 }
 
 /// The settings a result was made with: only what decides how it looks.
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Used {
-    pub imppg: Option<String>,
-    pub pixinsight: Option<String>,
-    pub pixinsight_icon: Option<String>,
+    #[serde(alias = "imppg")]
+    pub sharpening: Option<String>,
+    #[serde(alias = "pixinsight")]
+    pub colour: Option<String>,
+    #[serde(alias = "pixinsight_icon")]
+    pub colour_icon: Option<String>,
 }
 
 impl Looks {
     pub fn used(&self) -> Used {
-        Used { imppg: self.imppg.clone(), pixinsight: self.pixinsight.clone(), pixinsight_icon: self.pixinsight_icon.clone() }
+        Used { sharpening: self.sharpening.clone(), colour: self.colour.clone(), colour_icon: self.colour_icon.clone() }
     }
 
-    pub fn versions(&self, p: Program) -> &[Version] {
-        match p {
-            Program::Imppg => &self.imppg_versions,
-            Program::PixInsight => &self.pixinsight_versions,
+    pub fn versions(&self, k: Kind) -> &[Version] {
+        match k {
+            Kind::Sharpening => &self.sharpening_versions,
+            Kind::Colour => &self.colour_versions,
         }
     }
 
-    /// The number of the version that `u` has; 0 for the built-in colour, `None` when it is not one of the versions.
-    pub fn number(&self, p: Program, u: &Used) -> Option<u32> {
-        let (file, icon) = match p {
-            Program::Imppg => (&u.imppg, &None),
-            Program::PixInsight => (&u.pixinsight, &u.pixinsight_icon),
+    fn versions_mut(&mut self, k: Kind) -> &mut Vec<Version> {
+        match k {
+            Kind::Sharpening => &mut self.sharpening_versions,
+            Kind::Colour => &mut self.colour_versions,
+        }
+    }
+
+    /// The number of the version that `u` has; 0 for the orange of version 0.1, `None` when it is not one of the versions.
+    pub fn number(&self, k: Kind, u: &Used) -> Option<u32> {
+        let (file, icon) = match k {
+            Kind::Sharpening => (&u.sharpening, &None),
+            Kind::Colour => (&u.colour, &u.colour_icon),
         };
         match file {
-            None => (p == Program::PixInsight).then_some(0),
-            Some(f) => self.versions(p).iter().find(|v| v.file == *f && v.icon == *icon).map(|v| v.number),
+            None => (k == Kind::Colour).then_some(0),
+            Some(f) => self.versions(k).iter().find(|v| v.file == *f && v.icon == *icon).map(|v| v.number),
         }
+    }
+
+    fn current(&self, k: Kind) -> Option<&Version> {
+        let n = self.number(k, &self.used())?;
+        self.versions(k).iter().find(|v| v.number == n)
     }
 }
 
@@ -114,96 +114,185 @@ pub fn changed_at(p: &Path) -> Option<i64> {
     p.metadata().and_then(|m| m.modified()).ok().map(seconds)
 }
 
+/// Either kind of settings, so that they can be handled alike.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Settings {
+    Sharpening(Sharpening),
+    Colour(Colour),
+}
+
+impl Settings {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Settings::Sharpening(_) => Kind::Sharpening,
+            Settings::Colour(_) => Kind::Colour,
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        match self {
+            Settings::Sharpening(s) => s.check(),
+            Settings::Colour(c) => c.check(),
+        }
+    }
+
+    fn to_text(&self) -> String {
+        match self {
+            Settings::Sharpening(s) => s.to_text(),
+            Settings::Colour(c) => c.to_text(),
+        }
+    }
+
+    pub fn read(p: &Path, icon: Option<&str>) -> Result<Read<Settings>> {
+        let text = std::fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?;
+        match sunlapse_develop::kind(&text) {
+            Some(Kind::Sharpening) => Sharpening::read(p).map(|r| Read { settings: Settings::Sharpening(r.settings), left_out: r.left_out }),
+            Some(Kind::Colour) => Colour::read(p, icon).map(|r| Read { settings: Settings::Colour(r.settings), left_out: r.left_out }),
+            None => bail!(
+                "{} has no adjustments: neither of SunLapse, nor settings of ImPPG, nor process icons of PixInsight (Process > Process Icons > Save Process Icons)",
+                p.display()
+            ),
+        }
+    }
+}
+
 impl Session {
-    /// A session made before settings had versions: what it uses becomes version 1. The copy is made only once, so that a file saved
-    /// over later is noticed as a change.
+    /// A session made before settings had versions: what it uses becomes version 1.
     pub(crate) fn adopt_looks(&mut self) {
-        for p in [Program::Imppg, Program::PixInsight] {
-            let l = &mut self.looks;
-            let (file, from, icon) = match p {
-                Program::Imppg => (l.imppg.clone(), l.imppg_from.clone(), None),
-                Program::PixInsight => (l.pixinsight.clone(), l.pixinsight_from.clone(), l.pixinsight_icon.clone()),
+        for k in KINDS {
+            let (file, icon) = match k {
+                Kind::Sharpening => (self.looks.sharpening.clone(), None),
+                Kind::Colour => (self.looks.colour.clone(), self.looks.colour_icon.clone()),
             };
-            let Some(file) = file.filter(|_| l.versions(p).is_empty()) else { continue };
-            let (old, kept) = (self.dir.join(&file), p.file(1));
-            let to = self.dir.join(&kept);
-            let loaded = changed_at(if to.exists() { &to } else { &old }).unwrap_or(0);
-            let copied = to.exists() || std::fs::create_dir_all(self.dir.join(FOLDER)).and_then(|_| std::fs::copy(&old, &to)).is_ok();
-            let v = Version { number: 1, file: if copied { kept } else { file }, from, loaded, icon };
-            self.put(p, v.clone());
-            match p {
-                Program::Imppg => self.looks.imppg = Some(v.file),
-                Program::PixInsight => self.looks.pixinsight = Some(v.file),
+            let Some(old) = file.filter(|_| self.looks.versions(k).is_empty()) else { continue };
+            let kept = format!("{FOLDER}/{}-1.{}", name(k), Path::new(&old).extension().unwrap_or_default().to_string_lossy());
+            let (from, to) = (self.dir.join(&old), self.dir.join(&kept));
+            let loaded = changed_at(if to.exists() { &to } else { &from }).unwrap_or(0);
+            let copied = to.exists() || std::fs::create_dir_all(self.dir.join(FOLDER)).and_then(|_| std::fs::copy(&from, &to)).is_ok();
+            let v = Version { number: 1, file: if copied { kept } else { old }, from: from.display().to_string(), loaded, icon, open: false };
+            self.take(k, Some(&v));
+            self.looks.versions_mut(k).push(v);
+        }
+    }
+
+    fn take(&mut self, k: Kind, v: Option<&Version>) {
+        let file = v.map(|v| v.file.clone());
+        match k {
+            Kind::Sharpening => self.looks.sharpening = file,
+            Kind::Colour => (self.looks.colour, self.looks.colour_icon) = (file, v.and_then(|v| v.icon.clone())),
+        }
+    }
+
+    /// The settings of a version; 0 is the orange of version 0.1.
+    pub fn version(&self, k: Kind, n: u32) -> Result<Read<Settings>> {
+        if (k, n) == (Kind::Colour, 0) {
+            return Ok(Read { settings: Settings::Colour(Colour::of_version_0_1()), left_out: vec![] });
+        }
+        let v = self.looks.versions(k).iter().find(|v| v.number == n).with_context(|| format!("there is no {} {n}", name(k)))?;
+        let r = Settings::read(&self.dir.join(&v.file), v.icon.as_deref())?;
+        anyhow::ensure!(r.settings.kind() == k, "{} has settings of another kind", v.file);
+        Ok(r)
+    }
+
+    /// The sharpening in use.
+    pub fn sharpening(&self) -> Result<Read<Sharpening>> {
+        let file = self.looks.sharpening.as_ref().context("the session has no settings for the sharpening")?;
+        Sharpening::read(&self.dir.join(file))
+    }
+
+    /// The colour in use.
+    pub fn colour(&self) -> Result<Read<Colour>> {
+        match &self.looks.colour {
+            Some(f) => Colour::read(&self.dir.join(f), self.looks.colour_icon.as_deref()),
+            None => Ok(Read { settings: Colour::of_version_0_1(), left_out: vec![] }),
+        }
+    }
+
+    fn add(&mut self, k: Kind, extension: &str, bytes: &[u8], from: String, icon: Option<String>, open: bool) -> Result<u32> {
+        let number = self.looks.versions(k).iter().map(|v| v.number).max().unwrap_or(0) + 1;
+        let file = format!("{FOLDER}/{}-{number}.{extension}", name(k));
+        std::fs::create_dir_all(self.dir.join(FOLDER))?;
+        self.write_version(&file, bytes)?;
+        let v = Version { number, file, from, loaded: now(), icon, open };
+        self.take(k, Some(&v));
+        self.looks.versions_mut(k).push(v);
+        Ok(number)
+    }
+
+    fn write_version(&self, file: &str, bytes: &[u8]) -> Result<()> {
+        let (to, part) = (self.dir.join(file), self.dir.join(format!("{file}.part")));
+        std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, &to)).with_context(|| format!("cannot write {}", to.display()))
+    }
+
+    /// Takes a settings file into use, as a new version unless one is the same. Returns its kind and number.
+    pub fn load_look(&mut self, from: &Path, icon: Option<String>) -> Result<(Kind, u32)> {
+        let k = Settings::read(from, icon.as_deref())?.settings.kind();
+        let icon = icon.filter(|_| k == Kind::Colour);
+        let bytes = std::fs::read(from)?;
+        let same = |v: &&Version| v.icon == icon && std::fs::read(self.dir.join(&v.file)).is_ok_and(|b| b == bytes);
+        if let Some(n) = self.looks.versions(k).iter().rev().find(same).map(|v| v.number) {
+            self.use_version(k, n)?;
+            return Ok((k, n));
+        }
+        let extension = from.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        let extension = if ["xml", "xpsm", "json"].contains(&extension.as_str()) { extension } else { "txt".into() };
+        Ok((k, self.add(k, &extension, &bytes, from.display().to_string(), icon, false)?))
+    }
+
+    /// Takes changed settings into use. The version in use is changed if no video has it yet, otherwise a new one begins. Settings that
+    /// another version has are that version again. Returns whether anything is different now.
+    pub fn adjust(&mut self, new: &Settings) -> Result<bool> {
+        new.check()?;
+        let k = new.kind();
+        let has = |s: &Session, n: u32| s.version(k, n).is_ok_and(|r| r.settings == *new);
+        let current = self.looks.number(k, &self.looks.used());
+        if current.is_some_and(|n| has(self, n)) {
+            return Ok(false);
+        }
+        let open = self.looks.current(k).filter(|v| v.open).cloned();
+        let others = self.looks.versions(k).iter().rev().map(|v| v.number).chain((k == Kind::Colour).then_some(0));
+        if let Some(n) = others.filter(|n| Some(*n) != current).find(|n| has(self, *n)) {
+            if let Some(v) = open {
+                self.looks.versions_mut(k).retain(|x| x.number != v.number);
+                let _ = std::fs::remove_file(self.dir.join(v.file));
             }
+            self.use_version(k, n)?;
+            return Ok(true);
         }
-    }
-
-    fn put(&mut self, p: Program, v: Version) {
-        match p {
-            Program::Imppg => self.looks.imppg_versions.push(v),
-            Program::PixInsight => self.looks.pixinsight_versions.push(v),
-        }
-    }
-
-    /// The user's own settings file: the one they chose, or the session's working copy.
-    pub fn watched(&self, p: Program) -> Option<PathBuf> {
-        let from = PathBuf::from(match p {
-            Program::Imppg => &self.looks.imppg_from,
-            Program::PixInsight => &self.looks.pixinsight_from,
-        });
-        let own = self.dir.join(p.working_copy());
-        [from, own].into_iter().find(|f| f.is_absolute() && f.is_file())
-    }
-
-    fn version_of(&self, p: Program, bytes: &[u8], icon: &Option<String>) -> Option<u32> {
-        let same = |v: &&Version| v.icon == *icon && std::fs::read(self.dir.join(&v.file)).is_ok_and(|b| b == bytes);
-        self.looks.versions(p).iter().rev().find(same).map(|v| v.number)
-    }
-
-    /// When the user's file was saved, if it holds settings that were never loaded.
-    pub fn look_changed(&self, p: Program) -> Option<i64> {
-        let f = self.watched(p)?;
-        let bytes = std::fs::read(&f).ok()?;
-        let known = self.looks.versions(p).iter().any(|v| std::fs::read(self.dir.join(&v.file)).is_ok_and(|b| b == bytes));
-        (!known).then(|| changed_at(&f)).flatten()
-    }
-
-    /// Takes a settings file into use, as a new version unless one is the same. Returns its number.
-    pub fn load_look(&mut self, p: Program, from: &Path, icon: Option<String>) -> Result<u32> {
-        let bytes = std::fs::read(from).with_context(|| format!("cannot read {}", from.display()))?;
-        let n = match self.version_of(p, &bytes, &icon) {
-            Some(n) => n,
+        match open.filter(|v| v.file.ends_with(".json")) {
+            Some(v) => {
+                self.write_version(&v.file, new.to_text().as_bytes())?;
+                self.looks.versions_mut(k).iter_mut().filter(|x| x.number == v.number).for_each(|x| x.loaded = now());
+            }
             None => {
-                let n = self.looks.versions(p).iter().map(|v| v.number).max().unwrap_or(0) + 1;
-                let file = p.file(n);
-                std::fs::create_dir_all(self.dir.join(FOLDER))?;
-                std::fs::write(self.dir.join(&file), &bytes).with_context(|| format!("cannot write {file}"))?;
-                self.put(p, Version { number: n, file, from: from.display().to_string(), loaded: now(), icon });
-                n
+                self.add(k, "json", new.to_text().as_bytes(), String::new(), None, true)?;
             }
-        };
-        match p {
-            Program::Imppg => self.looks.imppg_from = from.display().to_string(),
-            Program::PixInsight => self.looks.pixinsight_from = from.display().to_string(),
         }
-        self.use_version(p, n)?;
-        Ok(n)
+        Ok(true)
     }
 
-    /// Uses a version that was loaded before; 0 is the built-in colour.
-    pub fn use_version(&mut self, p: Program, n: u32) -> Result<()> {
-        let v = match (p, n) {
-            (Program::PixInsight, 0) => None,
-            _ => Some(self.looks.versions(p).iter().find(|v| v.number == n).cloned().with_context(|| format!("there are no settings {n}"))?),
+    /// Uses a version that is there; 0 is the orange of version 0.1.
+    pub fn use_version(&mut self, k: Kind, n: u32) -> Result<()> {
+        let v = match (k, n) {
+            (Kind::Colour, 0) => None,
+            _ => Some(self.looks.versions(k).iter().find(|v| v.number == n).cloned().with_context(|| format!("there is no {} {n}", name(k)))?),
         };
-        match p {
-            Program::Imppg => self.looks.imppg = v.map(|v| v.file),
-            Program::PixInsight => {
-                self.looks.pixinsight_icon = v.as_ref().and_then(|v| v.icon.clone());
-                self.looks.pixinsight = v.map(|v| v.file);
-            }
-        }
+        self.take(k, v.as_ref());
         Ok(())
+    }
+
+    /// These versions go into a video now and stay as they are.
+    pub fn close_versions(&mut self, used: &Used) {
+        for k in KINDS {
+            let Some(n) = self.looks.number(k, used) else { continue };
+            self.looks.versions_mut(k).iter_mut().filter(|v| v.number == n).for_each(|v| v.open = false);
+        }
+    }
+
+    /// Where a version's settings are, for another session to begin with.
+    pub fn look_file(&self, k: Kind) -> Option<(PathBuf, Option<String>)> {
+        let v = self.looks.current(k)?;
+        Some((self.dir.join(&v.file), v.icon.clone())).filter(|f| f.0.is_file())
     }
 }
 
@@ -226,56 +315,81 @@ mod tests {
         )
     }
 
+    fn sharp(sigma: f32) -> Settings {
+        Settings::Sharpening(Sharpening { sigma, ..Sharpening::default() })
+    }
+
+    fn numbers(s: &Session, k: Kind) -> (Option<u32>, Vec<u32>) {
+        (s.looks.number(k, &s.looks.used()), s.looks.versions(k).iter().map(|v| v.number).collect())
+    }
+
     #[test]
-    fn every_change_that_is_loaded_becomes_a_version_and_the_old_ones_stay() {
-        let mut s = session("versions");
-        let mine = s.dir.join("mine.xml");
-        std::fs::write(&mine, "one").unwrap();
-        assert_eq!(s.load_look(Program::Imppg, &mine, None).unwrap(), 1);
-        assert_eq!(s.look_changed(Program::Imppg), None);
-        std::fs::write(&mine, "two").unwrap();
-        // noticed, and not loaded by itself
-        assert!(s.look_changed(Program::Imppg).is_some());
-        assert_eq!(std::fs::read(s.dir.join(s.looks.imppg.clone().unwrap())).unwrap(), b"one");
-        assert_eq!(s.load_look(Program::Imppg, &mine, None).unwrap(), 2);
-        assert_eq!(s.load_look(Program::Imppg, &mine, None).unwrap(), 2);
-        s.use_version(Program::Imppg, 1).unwrap();
-        assert_eq!(s.looks.number(Program::Imppg, &s.looks.used()), Some(1));
-        // the file still has version 2: going back is no change of the file
-        assert_eq!(s.look_changed(Program::Imppg), None);
-        assert!(s.use_version(Program::Imppg, 3).is_err() && s.use_version(Program::Imppg, 0).is_err());
+    fn a_version_changes_until_a_video_has_it() {
+        let mut s = session("adjust");
+        assert!(s.adjust(&sharp(1.0)).unwrap() && s.adjust(&sharp(2.0)).unwrap() && !s.adjust(&sharp(2.0)).unwrap());
+        assert_eq!(numbers(&s, Kind::Sharpening), (Some(1), vec![1]));
+        assert_eq!(s.sharpening().unwrap().settings.sigma, 2.0);
+        let used = s.looks.used();
+        s.close_versions(&used);
+        assert!(!s.adjust(&sharp(2.0)).unwrap() && s.adjust(&sharp(3.0)).unwrap() && s.adjust(&sharp(3.5)).unwrap());
+        assert_eq!(numbers(&s, Kind::Sharpening), (Some(2), vec![1, 2]));
+        assert_eq!(s.version(Kind::Sharpening, 1).unwrap().settings, sharp(2.0));
+        // back at what the video has: that version again, and the one that was begun is not needed
+        assert!(s.adjust(&sharp(2.0)).unwrap());
+        assert_eq!(numbers(&s, Kind::Sharpening), (Some(1), vec![1]));
+        assert!(!s.dir.join("looks/sharpening-2.json").exists());
+        // looking at another version does not lose the one that is being made
+        s.adjust(&sharp(4.0)).unwrap();
+        s.use_version(Kind::Sharpening, 1).unwrap();
+        s.use_version(Kind::Sharpening, 2).unwrap();
+        s.adjust(&sharp(5.0)).unwrap();
+        assert_eq!(numbers(&s, Kind::Sharpening), (Some(2), vec![1, 2]));
+        s.use_version(Kind::Sharpening, 1).unwrap();
+        assert!(s.adjust(&sharp(5.0)).unwrap());
+        assert_eq!(numbers(&s, Kind::Sharpening), (Some(2), vec![1, 2]));
+        s.adjust(&Settings::Colour(Colour::default())).unwrap();
+        s.adjust(&Settings::Colour(Colour::of_version_0_1())).unwrap();
+        assert_eq!(numbers(&s, Kind::Colour), (Some(0), vec![]));
+        assert!(s.adjust(&sharp(-1.0)).is_err() && s.use_version(Kind::Sharpening, 9).is_err() && s.use_version(Kind::Sharpening, 0).is_err());
+        std::fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    const ICONS: &str = r#"<xpsm><instance class="CurvesTransformation" id="a"/><icon id="one" instance="a"/><icon id="two" instance="a"/></xpsm>"#;
+
+    #[test]
+    fn files_of_other_programs_become_versions_as_they_are() {
+        let mut s = session("files");
+        assert_eq!(numbers(&s, Kind::Colour).0, Some(0));
+        let (xml, xpsm) = (s.dir.join("a.xml"), s.dir.join("b.xpsm"));
+        std::fs::write(&xml, "<imppg><lucy-richardson sigma=\"1.5\" iterations=\"9\" deringing=\"true\"/></imppg>").unwrap();
+        std::fs::write(&xpsm, ICONS).unwrap();
+        assert_eq!(s.load_look(&xml, None).unwrap(), (Kind::Sharpening, 1));
+        assert_eq!(s.load_look(&xpsm, None).unwrap(), (Kind::Colour, 1));
+        assert_eq!(s.load_look(&xpsm, Some("two".into())).unwrap(), (Kind::Colour, 2));
+        assert_eq!(s.load_look(&xpsm, None).unwrap(), (Kind::Colour, 1));
+        assert_eq!(s.looks.sharpening.as_deref(), Some("looks/sharpening-1.xml"));
+        // a change makes one of ours and leaves the file alone
+        s.adjust(&sharp(1.7)).unwrap();
+        assert_eq!((numbers(&s, Kind::Sharpening).0, s.looks.sharpening.as_deref()), (Some(2), Some("looks/sharpening-2.json")));
+        std::fs::write(&xml, "<html/>").unwrap();
+        assert!(s.load_look(&xml, None).unwrap_err().to_string().contains("no adjustments"));
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 
     #[test]
-    fn the_built_in_colour_is_number_0_and_an_icon_makes_a_version_of_its_own() {
-        let mut s = session("icons");
-        assert_eq!(s.looks.number(Program::PixInsight, &s.looks.used()), Some(0));
-        let mine = s.dir.join("mine.xpsm");
-        std::fs::write(&mine, "icons").unwrap();
-        assert_eq!(s.load_look(Program::PixInsight, &mine, None).unwrap(), 1);
-        assert_eq!(s.load_look(Program::PixInsight, &mine, Some("strong".into())).unwrap(), 2);
-        assert_eq!(s.look_changed(Program::PixInsight), None);
-        s.use_version(Program::PixInsight, 1).unwrap();
-        assert_eq!(s.looks.pixinsight_icon, None);
-        s.use_version(Program::PixInsight, 0).unwrap();
-        assert_eq!(s.looks.pixinsight, None);
-        std::fs::remove_dir_all(&s.dir).unwrap();
-    }
-
-    #[test]
-    fn a_session_without_versions_gets_its_settings_as_the_first_one() {
+    fn a_session_of_version_0_1_is_read() {
         let mut s = session("adopt");
-        std::fs::write(s.dir.join("imppg.xml"), "one").unwrap();
-        (s.looks.imppg, s.looks.imppg_from) = (Some("imppg.xml".into()), "a neutral default".into());
         s.save().unwrap();
-        let t = Session::load(&s.dir).unwrap();
-        assert_eq!((t.looks.imppg.as_deref(), t.looks.imppg_versions.len()), (Some("looks/imppg-1.xml"), 1));
-        // saved over before the session was: the first copy counts
-        std::fs::write(s.dir.join("imppg.xml"), "two").unwrap();
-        let t = Session::load(&s.dir).unwrap();
-        assert_eq!(std::fs::read(t.dir.join("looks/imppg-1.xml")).unwrap(), b"one");
-        assert!(t.look_changed(Program::Imppg).is_some());
+        std::fs::write(s.dir.join("imppg.xml"), "<imppg/>").unwrap();
+        let file = s.dir.join(crate::session::FILE);
+        let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        v["looks"] = serde_json::json!({ "imppg": "imppg.xml", "imppg_from": "a default", "pixinsight": "looks/pixinsight-1.xpsm", "pixinsight_icon": "one",
+            "pixinsight_versions": [{ "number": 1, "file": "looks/pixinsight-1.xpsm", "from": "/x", "loaded": 5, "icon": "one" }] });
+        v["finished_with"] = serde_json::json!("pixinsight");
+        std::fs::write(&file, v.to_string()).unwrap();
+        s = Session::load(&s.dir).unwrap();
+        assert_eq!((s.looks.sharpening.as_deref(), numbers(&s, Kind::Sharpening)), (Some("looks/sharpening-1.xml"), (Some(1), vec![1])));
+        assert_eq!((numbers(&s, Kind::Colour), s.looks.colour_versions[0].open), ((Some(1), vec![1]), false));
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 }

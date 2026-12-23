@@ -1,6 +1,6 @@
 [package]
 name = "sunlapse-tools"
-description = "Runs the stages of a sunlapse session with ImPPG, PixInsight and ffmpeg"
+description = "Runs the stages of a sunlapse session, and ffmpeg for the video"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,12 +11,10 @@ repository.workspace = true
 anyhow.workspace = true
 limb-align.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 sunlapse-core.workspace = true
-sunlapse-stacks.workspace = true
+sunlapse-develop.workspace = true
 fs4 = "0.13"
 jpeg-encoder = "0.6"
 rayon = "1"
-roxmltree = "0.21"
 toml = "0.8"
 toml_edit = "0.22"

@@ -16,7 +16,7 @@
   <symbol id="i-busy" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 4.3 4.3"/></symbol>
   <symbol id="i-wait" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 .01 0zM5.5 3.2v2.5l1.8 1"/></symbol>
   <symbol id="i-old" viewBox="0 0 11 11"><path d="M5.5 1v5.2M5.5 8.6v1.2"/></symbol>
-  <symbol id="i-reload" viewBox="0 0 13 13"><path d="M11.4 5.2A5.1 5.1 0 1 0 11.6 7.6M11.7 1.6v3.7H8"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 11 11"><path d="M2 2l7 7M9 2l-7 7"/></symbol>
   <symbol id="i-gear" viewBox="0 0 16 16"><path d="M8 5.6a2.4 2.4 0 1 0 .01 0zM6.9 1.6h2.2l.4 1.9 1.4.8 1.8-.6 1.1 1.9-1.4 1.3v1.6l1.4 1.3-1.1 1.9-1.8-.6-1.4.8-.4 1.9H6.9l-.4-1.9-1.4-.8-1.8.6-1.1-1.9 1.4-1.3V6.9L2.2 5.6l1.1-1.9 1.8.6 1.4-.8z"/></symbol>
 </svg>
 
@@ -39,7 +39,6 @@
       <div id="steps" role="group" aria-label="Step shown"></div>
       <button id="contrast" aria-pressed="false" title="Makes faint tiles and smudges obvious (C)">Local contrast</button>
       <span class="gap"></span>
-      <button id="try"><span class="long">Try the new settings here</span><span class="short">Try here</span></button>
       <div id="compare" class="seg" role="group" aria-label="Compare with the video">
         <button data-v="before" title="As it is in the video (hold B)"><span class="long">In the video</span><span class="short">Video</span></button>
         <button data-v="split" title="Both, with a line to drag">Split</button>
@@ -71,18 +70,16 @@
   <aside>
     <div id="tabs" role="tablist">
       <button role="tab" id="tab-frames" aria-controls="frames">Frames <span class="num" id="n-out"></span></button>
-      <button role="tab" id="tab-look" aria-controls="look">Look <span id="look-note"></span></button>
+      <button role="tab" id="tab-sharpening" aria-controls="adjust">Sharpening <span class="blue" id="note-sharpening"></span></button>
+      <button role="tab" id="tab-colour" aria-controls="adjust">Colour <span class="blue" id="note-colour"></span></button>
     </div>
     <div id="frames" role="tabpanel" aria-labelledby="tab-frames">
       <div id="list"></div>
       <div id="size-line" class="soft"><p></p><button id="realign" hidden></button></div>
     </div>
-    <div id="look" role="tabpanel" aria-labelledby="tab-look">
-      <div id="programs">
-        <div><h3>Sharp frames to tune on</h3><div id="best"></div></div>
-        <section class="program" data-program="imppg" aria-labelledby="h-imppg"></section>
-        <section class="program" data-program="pixinsight" aria-labelledby="h-pixinsight"></section>
-      </div>
+    <div id="adjust" role="tabpanel">
+      <div id="best" role="group" aria-label="Sharp frames to adjust on"></div>
+      <div id="knobs"></div>
       <div id="revert-line"><button id="revert">Go back to the video’s settings</button></div>
     </div>
   </aside>
@@ -101,7 +98,7 @@
   </div>
   <canvas id="time" tabindex="0" role="slider" aria-label="Frame" aria-valuemin="1"></canvas>
   <div id="legend" class="soft">
-    <span><i class="kept"></i>kept, by sharpness</span><span><i class="check"></i>to check</span><span><i class="out"></i>left out</span><span><i class="best"></i>sharp, to tune on</span><span id="legend-new"><i class="new"></i>has the new settings</span>
+    <span><i class="kept"></i>kept, by sharpness</span><span><i class="check"></i>to check</span><span><i class="out"></i>left out</span><span><i class="best"></i>sharp, to adjust on</span><span id="legend-new"><i class="new"></i>has the new settings</span>
     <span class="gap"></span><span>Drag to move, Shift+drag to select</span><button id="keys" class="link" aria-expanded="false" aria-controls="keys-menu">All keys</button>
   </div>
 </footer>
@@ -118,14 +115,11 @@
   <dt>← →</dt><dd>one frame; with Shift, select</dd>
   <dt>X</dt><dd>leave out or take back</dd>
   <dt>N</dt><dd>next problem; Shift+N the one before</dd>
-  <dt>S</dt><dd>next sharp frame to tune on</dd>
+  <dt>S</dt><dd>next sharp frame to adjust on</dd>
   <dt>1 2 3 4</dt><dd>which step is shown</dd>
   <dt>C</dt><dd>local contrast</dd>
   <dt>Z</dt><dd>every pixel, and back</dd>
   <dt>B</dt><dd>hold to see what the video has</dd>
-  <dt>T</dt><dd>try the new settings on this frame</dd>
-  <dt>R</dt><dd>reload the settings that changed</dd>
-  <dt>I, P</dt><dd>open the frame in ImPPG, PixInsight</dd>
   <dt id="key-undo"></dt><dd>undo</dd>
   <dt id="key-settings"></dt><dd>settings</dd>
 </dl>

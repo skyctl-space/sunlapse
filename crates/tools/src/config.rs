@@ -1,6 +1,7 @@
 //! The settings file: where the data and the programs are.
 
 use anyhow::{Context, Result};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,11 +17,14 @@ pub struct Config {
     /// Where the sessions go, one folder per day (YYMMDD).
     pub sessions: Option<PathBuf>,
     pub allow_internal_disk: bool,
-    pub imppg: Option<PathBuf>,
-    pub pixinsight: Option<PathBuf>,
     pub ffmpeg: Option<PathBuf>,
     pub rules: Rules,
     pub video: Video,
+    /// Programs that version 0.1 needed. A settings file that names them is still good.
+    #[serde(skip_serializing)]
+    pub imppg: Option<IgnoredAny>,
+    #[serde(skip_serializing)]
+    pub pixinsight: Option<IgnoredAny>,
 }
 
 /// What SkyCtl calls its data folder on a drive; the second is its earlier name.
@@ -28,21 +32,15 @@ const DATA: [&str; 2] = ["skyctl", "rustflare"];
 
 #[cfg(target_os = "macos")]
 mod usual {
-    pub const IMPPG: &[&str] = &["/Applications/ImPPG.app"];
-    pub const PIXINSIGHT: &[&str] = &["/Applications/PixInsight/PixInsight.app"];
     // a program opened from the Finder does not get the PATH of the shell
     pub const FFMPEG: &[&str] = &["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
 }
 #[cfg(windows)]
 mod usual {
-    pub const IMPPG: &[&str] = &[r"C:\Program Files\ImPPG\imppg.exe"];
-    pub const PIXINSIGHT: &[&str] = &[r"C:\Program Files\PixInsight\bin\PixInsight.exe"];
     pub const FFMPEG: &[&str] = &[];
 }
 #[cfg(not(any(target_os = "macos", windows)))]
 mod usual {
-    pub const IMPPG: &[&str] = &[];
-    pub const PIXINSIGHT: &[&str] = &["/opt/PixInsight/bin/PixInsight"];
     pub const FFMPEG: &[&str] = &[];
 }
 
@@ -134,14 +132,6 @@ impl Config {
         days.into_iter().collect()
     }
 
-    pub fn imppg_program(&self) -> Option<PathBuf> {
-        program(&self.imppg, usual::IMPPG, "imppg")
-    }
-
-    pub fn pixinsight_program(&self) -> Option<PathBuf> {
-        program(&self.pixinsight, usual::PIXINSIGHT, "PixInsight")
-    }
-
     /// The one of the settings, the one that came with the app, or an installed one.
     pub fn ffmpeg_program(&self) -> Option<PathBuf> {
         let own = Config::own_ffmpeg().filter(|_| self.ffmpeg.is_none());
@@ -213,7 +203,7 @@ mod tests {
     #[test]
     fn a_misspelled_setting_is_refused() {
         assert!(toml::from_str::<Config>("sesions = \"/x\"").is_err());
-        let c: Config = toml::from_str("sessions = \"/x\"\n[rules]\norient = \"after\"\n").unwrap();
+        let c: Config = toml::from_str("sessions = \"/x\"\nimppg = \"/of/version/0.1\"\n[rules]\norient = \"after\"\n").unwrap();
         assert_eq!(c.rules.orient, sunlapse_core::scan::Orient::After);
         assert_eq!(c.session_dir("2026-12-22").unwrap(), PathBuf::from("/x").join("261222"));
     }
@@ -231,13 +221,13 @@ mod tests {
         let f = d.join("new/config.toml");
         assert_eq!(Config::change(&f, "sessions", Some("/a".into())).unwrap().sessions, Some("/a".into()));
         std::fs::write(&f, "# mine\nsessions = \"/x\" # here\n\n[video]\nfps = 30.0\n").unwrap();
-        let c = Config::change(&f, "imppg", Some("/y".into())).unwrap();
-        assert_eq!((c.imppg, c.video.fps), (Some("/y".into()), 30.0));
+        let c = Config::change(&f, "ffmpeg", Some("/y".into())).unwrap();
+        assert_eq!((c.ffmpeg, c.video.fps), (Some("/y".into()), 30.0));
         let c = Config::change(&f, "sessions", None).unwrap();
         let text = std::fs::read_to_string(&f).unwrap();
-        assert!(c.sessions.is_none() && text.contains("imppg = \"/y\"") && text.contains("fps = 30.0"), "{text}");
+        assert!(c.sessions.is_none() && text.contains("ffmpeg = \"/y\"") && text.contains("fps = 30.0"), "{text}");
         std::fs::write(&f, "sesions = \"/x\"\n").unwrap();
-        assert!(Config::change(&f, "imppg", None).is_err(), "a file with a mistake is not written over");
+        assert!(Config::change(&f, "ffmpeg", None).is_err(), "a file with a mistake is not written over");
         std::fs::remove_dir_all(d).unwrap();
     }
 

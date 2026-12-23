@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 pub const FILE: &str = "session.json";
 const VERSION: u32 = 1;
-/// Frames made with settings that are only tried, one folder for each combination of settings.
+/// Version 0.1 kept frames here that it had made only to try settings on.
 pub const TRIES: &str = ".tries";
 /// Two writers in one program (a run and the window) take turns.
 static WRITING: Mutex<()> = Mutex::new(());
@@ -185,8 +185,6 @@ pub struct Session {
     pub cuts: Vec<Cut>,
     pub skipped: Vec<(String, String)>,
     pub done: Vec<Done>,
-    /// How the last `processed` pictures were coloured: `pixinsight` or `built-in`.
-    pub finished_with: String,
     #[serde(default)]
     pub in_video: Option<InVideo>,
     /// Seconds that a frame took in each stage the last time.
@@ -239,7 +237,6 @@ impl Session {
             cuts: scan.cuts,
             skipped: scan.skipped,
             done: vec![],
-            finished_with: String::new(),
             in_video: None,
             pace: BTreeMap::new(),
             dir: dir.into(),
@@ -273,7 +270,7 @@ impl Session {
     /// Writes what a run has made. What was decided meanwhile stays for the next one.
     pub fn save_work(&self) -> Result<()> {
         Session::update(&self.dir, |d| {
-            (d.done, d.finished_with) = (self.done.clone(), self.finished_with.clone());
+            d.done = self.done.clone();
             (d.in_video, d.pace) = (self.in_video.clone(), self.pace.clone());
             Ok(())
         })?;
@@ -367,15 +364,9 @@ impl Session {
         self.done.retain(|d| d.stage != stage || !d.frames.is_empty());
     }
 
-    /// The folder of the pictures tried with the settings of `key`.
-    pub fn tries(&self, key: &str) -> PathBuf {
-        self.dir.join(TRIES).join(key)
-    }
-
-    /// A frame's file of a stage if there is one made with the settings of `key`: by a run, or as a try.
+    /// A frame's file of a stage if it was made with the settings of `key`.
     pub fn find_made(&self, stage: Stage, frame: &str, key: &str) -> Option<PathBuf> {
-        let own = (self.made(stage, frame) == Some(key)).then(|| self.path(stage, frame));
-        own.into_iter().chain([self.tries(key).join(stage.file(frame))]).find(|p| p.is_file())
+        (self.made(stage, frame) == Some(key)).then(|| self.path(stage, frame)).filter(|p| p.is_file())
     }
 
     pub fn set_done(&mut self, stage: Stage, frames: BTreeSet<String>) {
@@ -404,11 +395,11 @@ impl Session {
             Stage::Blink | Stage::Align => self.key(stage, &self.kept_names()),
             Stage::Calibrate => {
                 let before = self.done(Stage::Align).map(|d| d.key.as_str()).unwrap_or_default();
-                fingerprint([s.as_bytes(), before.as_bytes(), &self.look_bytes(&u.imppg)])
+                fingerprint([s.as_bytes(), before.as_bytes(), &self.look_bytes(&u.sharpening)])
             }
             Stage::Finish => {
-                let icon = u.pixinsight_icon.as_deref().unwrap_or_default();
-                fingerprint([s.as_bytes(), self.wanted_with(Stage::Calibrate, u).as_bytes(), &self.look_bytes(&u.pixinsight), icon.as_bytes()])
+                let icon = u.colour_icon.as_deref().unwrap_or_default();
+                fingerprint([s.as_bytes(), self.wanted_with(Stage::Calibrate, u).as_bytes(), &self.look_bytes(&u.colour), icon.as_bytes()])
             }
             Stage::Render => self.key(stage, &self.kept_names()),
         }
@@ -490,23 +481,13 @@ impl Session {
         stage <= Stage::Align || self.is_current_for(Stage::Align)
     }
 
-    /// The name under which the pace of a stage is remembered: PixInsight takes much longer than the built-in colour.
-    pub fn pace_name(&self, stage: Stage) -> String {
-        if stage == Stage::Finish && self.looks.pixinsight.is_some() {
-            "finish with PixInsight".into()
-        } else {
-            stage.to_string()
-        }
-    }
-
     /// The time a stage takes for a frame: as the last time, or as measured on an M-series Mac.
     pub fn seconds_each(&self, stage: Stage) -> f64 {
-        self.pace.get(&self.pace_name(stage)).copied().unwrap_or(match stage {
+        self.pace.get(&stage.to_string()).copied().unwrap_or(match stage {
             Stage::Blink | Stage::Render => 0.2,
             Stage::Align => 0.1,
-            Stage::Calibrate => 1.8,
-            Stage::Finish if self.looks.pixinsight.is_some() => 2.3,
-            Stage::Finish => 0.1,
+            Stage::Calibrate => 0.6,
+            Stage::Finish => 0.2,
         })
     }
 
@@ -597,7 +578,7 @@ impl Session {
         let files: Vec<PathBuf> = stages.iter().flat_map(|s| self.files(*s)).collect();
         ensure!(files.iter().all(|f| f.starts_with(&self.dir) && !f.starts_with(&self.source)), "refusing to remove files outside the session");
         let bytes = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
-        let _ = std::fs::remove_dir_all(self.dir.join(TRIES)); // made in seconds, and of no use without the aligned pictures
+        let _ = std::fs::remove_dir_all(self.dir.join(TRIES));
         if !files.is_empty() {
             #[allow(unused_mut)]
             let mut t = trash::TrashContext::default();
@@ -707,8 +688,8 @@ mod tests {
         let mut s = session("look");
         std::fs::write(s.dir.join("a.xml"), "one").unwrap();
         std::fs::write(s.dir.join("b.xpsm"), "one").unwrap();
-        s.looks.imppg = Some("a.xml".into());
-        s.looks.pixinsight = Some("b.xpsm".into());
+        s.looks.sharpening = Some("a.xml".into());
+        s.looks.colour = Some("b.xpsm".into());
         built(&mut s);
         std::fs::write(s.dir.join("b.xpsm"), "two").unwrap();
         assert_eq!(s.first_stale(), Some(Stage::Finish));
@@ -721,36 +702,33 @@ mod tests {
         let mut s = session("stopped");
         std::fs::write(s.dir.join("a.xml"), "one").unwrap();
         std::fs::write(s.dir.join("b.xml"), "two").unwrap();
-        s.looks.imppg = Some("a.xml".into());
+        s.looks.sharpening = Some("a.xml".into());
         built(&mut s);
         let names: Vec<String> = s.kept_names().into_iter().collect();
-        s.looks.imppg = Some("b.xml".into());
+        s.looks.sharpening = Some("b.xml".into());
         let new = s.wanted(Stage::Calibrate);
         assert_eq!(s.lacking(Stage::Calibrate).len(), 6);
         s.set_made(Stage::Calibrate, &new, names[..2].to_vec());
         assert_eq!((s.first_stale(), s.lacking(Stage::Calibrate).len()), (Some(Stage::Calibrate), 4));
         assert_eq!(s.plan().iter().map(|p| (p.stage, p.frames)).collect::<Vec<_>>(), [(Stage::Calibrate, 4), (Stage::Finish, 6), (Stage::Render, 6)]);
         // the video still has the old settings, so with these it is up to date although two sharpened files were replaced
-        s.looks.imppg = Some("a.xml".into());
+        s.looks.sharpening = Some("a.xml".into());
         assert_eq!(s.first_stale(), None);
         assert_eq!(s.lacking(Stage::Calibrate).len(), 2);
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 
     #[test]
-    fn a_tried_picture_is_found_by_its_settings() {
-        let mut s = session("tries");
+    fn a_picture_is_found_by_its_settings() {
+        let mut s = session("found");
         std::fs::write(s.dir.join("a.xml"), "one").unwrap();
-        s.looks.imppg = Some("a.xml".into());
+        s.looks.sharpening = Some("a.xml".into());
         built(&mut s);
         let (old, name) = (s.wanted(Stage::Calibrate), s.frames[0].name.clone());
         std::fs::write(s.dir.join("b.xml"), "two").unwrap();
-        let new = s.wanted_with(Stage::Calibrate, &Used { imppg: Some("b.xml".into()), ..Used::default() });
+        let new = s.wanted_with(Stage::Calibrate, &Used { sharpening: Some("b.xml".into()), ..Used::default() });
         assert_eq!(s.find_made(Stage::Calibrate, &name, &old), Some(s.path(Stage::Calibrate, &name)));
         assert_eq!(s.find_made(Stage::Calibrate, &name, &new), None);
-        std::fs::create_dir_all(s.tries(&new)).unwrap();
-        std::fs::write(s.tries(&new).join(Stage::Calibrate.file(&name)), b"x").unwrap();
-        assert_eq!(s.find_made(Stage::Calibrate, &name, &new).unwrap().parent().unwrap(), s.tries(&new));
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 
@@ -778,7 +756,7 @@ mod tests {
         s.decide(&[0], false, "");
         assert_eq!(s.first_stale(), Some(Stage::Render));
         std::fs::write(s.dir.join("a.xml"), "new").unwrap();
-        s.looks.imppg = Some("a.xml".into());
+        s.looks.sharpening = Some("a.xml".into());
         assert_eq!(s.first_stale(), Some(Stage::Blink));
     }
 

@@ -9,7 +9,7 @@ use sunlapse_core::session::{Frame, Session, Stage};
 pub const FOLDER: &str = ".previews";
 /// Changes when the pictures are made in another way.
 const EDITION: &str = "2";
-const WIDTH: usize = 1100;
+pub const WIDTH: usize = 1100;
 const THUMB: u32 = 112;
 
 /// What can be looked at: the stack as it was recorded (turned if the session turns it), or the result of a stage.
@@ -138,27 +138,31 @@ impl Picture<'_> {
 
     fn read(&self, p: &Path, small: bool) -> Result<RgbImage> {
         let light = self.session.light;
-        // One brightness for the whole day, so that a dim frame looks dim: the sharpened values are what ImPPG wrote, the others are
+        // One brightness for the whole day, so that a dim frame looks dim: the sharpened values are used as they are, the others are
         // measured against the usual brightest part of the disc.
         let top = match self.show {
             Show::Stage(Stage::Finish) => return finished(p, if small { WIDTH as u32 } else { u32::MAX }),
-            Show::Stage(Stage::Calibrate) => 65535.0,
             Show::Stack if light.peak > 0.0 => light.peak as f32,
             Show::Stack => 0.0,
             _ => 1.0,
         };
         let turned = self.show == Show::Stack && self.frame.rotate;
-        Ok(Grey::fits(p, self.show == Show::Stage(Stage::Calibrate), turned, small)?.into_rgb(self.contrast, top))
+        let read = if self.show == Show::Stage(Stage::Calibrate) {
+            sunlapse_core::fits::read_sharpened(p)?
+        } else {
+            sunlapse_stacks::fits::read(p).map_err(anyhow::Error::msg)?
+        };
+        Ok(Grey::new(read, turned, small).into_rgb(self.contrast, top))
     }
 }
 
-fn encode(i: &RgbImage, quality: u8) -> Result<Vec<u8>> {
+pub fn encode(i: &RgbImage, quality: u8) -> Result<Vec<u8>> {
     let mut out = vec![];
     JpegEncoder::new_with_quality(&mut out, quality).encode_image(i)?;
     Ok(out)
 }
 
-fn narrow(i: &RgbImage, width: u32) -> RgbImage {
+pub fn narrow(i: &RgbImage, width: u32) -> RgbImage {
     let w = width.min(i.width());
     let h = (i.height() as f64 * w as f64 / i.width() as f64).round().max(1.0) as u32;
     imageops::thumbnail(i, w, h)
@@ -176,9 +180,8 @@ struct Grey {
 }
 
 impl Grey {
-    /// Read and averaged down. ImPPG's files do not say that their first row is the bottom one, hence `flip`.
-    fn fits(p: &Path, flip: bool, turn: bool, small: bool) -> Result<Grey> {
-        let (w, h, v) = sunlapse_stacks::fits::read(p).map_err(anyhow::Error::msg)?;
+    /// Averaged down, and turned by 180 degrees if asked.
+    fn new((w, h, v): (usize, usize, Vec<f32>), turn: bool, small: bool) -> Grey {
         let k = if small { w.div_ceil(WIDTH).max(1) } else { 1 };
         let (ow, oh) = (w / k, h / k);
         let mut out = Vec::with_capacity(ow * oh);
@@ -191,10 +194,7 @@ impl Grey {
         if turn {
             out.reverse();
         }
-        if flip {
-            out = out.chunks_exact(ow).rev().flatten().copied().collect();
-        }
-        Ok(Grey { w: ow, h: oh, v: out })
+        Grey { w: ow, h: oh, v: out }
     }
 
     /// `top` is the value shown as white; 0 takes it from the picture.

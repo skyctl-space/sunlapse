@@ -1,8 +1,8 @@
-//! The window around `sunlapse-review`: it passes calls and pictures on, and opens the file dialog, the video and the programs to tune with (ADR 0010).
+//! The window around `sunlapse-review`: it passes calls and pictures on, and opens the file dialog and the video (ADR 0010).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use serde_json::Value;
+use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use sunlapse_review::Review;
@@ -28,7 +28,8 @@ fn call(r: State<Shared>, name: &str, args: Value) -> Result<Value, String> {
 
 #[tauri::command(async)]
 fn choose_look(app: tauri::AppHandle) -> Option<String> {
-    let f = app.dialog().file().add_filter("ImPPG settings or PixInsight process icons", &["xml", "xpsm"]).blocking_pick_file()?;
+    let f =
+        app.dialog().file().add_filter("Adjustments, ImPPG settings or PixInsight process icons", &["json", "xml", "xpsm"]).blocking_pick_file()?;
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
@@ -78,37 +79,12 @@ fn open_video(r: State<Shared>, date: &str, full: bool) -> Result<(), String> {
     hand_over(&review(&r)?.video(date, full).map_err(|e| format!("{e:#}"))?, false)
 }
 
-/// Shows the video or a program's settings file in the file manager.
+/// Shows the video or the settings in use in the file manager.
 #[tauri::command(async)]
 fn reveal(r: State<Shared>, date: &str, what: &str) -> Result<(), String> {
     let r = review(&r)?;
     let f = if what == "video" { r.video(date, false) } else { r.settings_file(date, what) };
     hand_over(&f.map_err(|e| format!("{e:#}"))?, true)
-}
-
-/// Opens a frame in ImPPG or PixInsight. One that is already running gets the frame. Returns whether it was running, and whether it got the
-/// frame: a program that takes no files is started, and the frame is shown in the file manager.
-#[tauri::command(async)]
-fn tune(r: State<Shared>, date: &str, frame: &str, program: &str) -> Result<Value, String> {
-    let t = review(&r)?.to_tune(date, frame, program).map_err(|e| format!("{e:#}"))?;
-    let files: Vec<PathBuf> = if t.takes_files { vec![t.picture.clone()] } else { vec![] };
-    let mut running = false;
-    if cfg!(target_os = "macos") {
-        // the settings go along only when the program starts: in one that is open, somebody may be changing them
-        let there = Command::new("pgrep").arg("-f").arg(t.program.join("Contents/MacOS")).output();
-        running = there.is_ok_and(|o| o.status.success());
-        let settings = t.settings.filter(|_| !running && t.takes_files);
-        let ok = Command::new("open").arg("-a").arg(&t.program).args(files).args(settings).status().map_err(|e| e.to_string())?.success();
-        if !ok {
-            return Err(format!("{} could not be opened", t.program.display()));
-        }
-    } else {
-        Command::new(&t.program).args(files).spawn().map_err(|e| format!("{} could not be opened: {e}", t.program.display()))?;
-    }
-    if !t.takes_files {
-        hand_over(&t.picture, true)?;
-    }
-    Ok(json!({ "running": running, "opened": t.takes_files }))
 }
 
 /// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`
@@ -134,11 +110,11 @@ fn main() {
                 answer.respond(b.body(body).expect("a valid response"));
             });
         })
-        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, open_help, open_video, reveal, tune])
+        .invoke_handler(tauri::generate_handler![call, choose_look, choose_path, open_help, open_video, reveal])
         .build(tauri::generate_context!())
         .expect("the window could not be opened")
         .run(|app, e| {
-            // the programs that were started must not go on without a window that shows them
+            // ffmpeg must not go on without a window that shows them
             if let (tauri::RunEvent::Exit, Some(Ok(r))) = (e, app.state::<Shared>().get()) {
                 r.close();
             }

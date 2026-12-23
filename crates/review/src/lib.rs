@@ -1,8 +1,10 @@
-//! The review of a session, as plain calls with JSON in and out: what a window needs and nothing about windows (ADR 0010, 0011).
+//! The review of a session, as plain calls with JSON in and out: what a window needs and nothing about windows (ADR 0010, 0014).
 
+mod live;
 pub mod picture;
 
 use anyhow::{bail, ensure, Context, Result};
+use live::Live;
 use picture::{Picture, Show, Size};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -11,16 +13,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
-use sunlapse_core::looks::{self, Program};
+use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::session::{Session, Stage, Step, Verdict};
 use sunlapse_core::space;
-use sunlapse_tools::imppg::Imppg;
-use sunlapse_tools::{config, settings, Config, Event, Pipeline, Stopped};
+use sunlapse_develop::{Colour, Kind, Sharpening, Tone};
+use sunlapse_tools::{config, Config, Event, Pipeline, Stopped};
 
 /// What a run is doing, for the window's progress line.
 #[derive(Clone, Default)]
 struct Work {
     running: bool,
+    /// Only the stacks are read, so that the day can be adjusted; nothing is made of it yet.
+    opening: bool,
     /// The last run was ended by the user.
     stopped: bool,
     date: String,
@@ -49,22 +53,10 @@ impl Work {
     fn json(&self) -> Value {
         let step = self.plan.iter().position(|p| Some(p.stage) == self.stage).map(|n| n + 1);
         json!({
-            "running": self.running, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
-            "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "imppg": self.looks.0, "pixinsight": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
+            "running": self.running, "opening": self.opening, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
+            "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "colour": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
         })
     }
-}
-
-/// One frame that is made with new settings, to look at.
-#[derive(Clone, Default)]
-struct Try {
-    running: bool,
-    date: String,
-    frame: String,
-    stage: Option<Stage>,
-    error: Option<String>,
-    /// Counts finished tries.
-    tries: u32,
 }
 
 pub struct Review {
@@ -73,11 +65,7 @@ pub struct Review {
     file: PathBuf,
     work: Arc<Mutex<Work>>,
     stop: Arc<AtomicBool>,
-    tried: Arc<Mutex<Try>>,
-    /// Ends the present try: only the frame on the screen matters.
-    stop_try: Mutex<Arc<AtomicBool>>,
-    /// Held by the try that works, so that the next one waits until its programs are gone.
-    turn: Arc<Mutex<()>>,
+    live: Live,
     /// The session last used, so that a picture does not need `session.json` to be read again.
     open: Mutex<Option<Arc<Session>>>,
 }
@@ -88,18 +76,12 @@ struct Change {
     verdict: Verdict,
 }
 
-/// A program and what to open in it.
-pub struct ToTune {
-    /// What to open; on a Mac the bundle.
-    pub program: PathBuf,
-    /// Whether it opens a picture it is given. Otherwise the user opens it there.
-    pub takes_files: bool,
-    pub picture: PathBuf,
-    pub settings: Option<PathBuf>,
-}
-
 fn stage(name: &str) -> Result<Stage> {
     Stage::ALL.into_iter().find(|s| s.to_string() == name).with_context(|| format!("there is no stage \"{name}\""))
+}
+
+fn kind(name: &str) -> Result<Kind> {
+    looks::KINDS.into_iter().find(|k| looks::name(*k) == name).with_context(|| format!("there are no settings called \"{name}\""))
 }
 
 fn is_day(d: &str) -> bool {
@@ -140,9 +122,7 @@ impl Review {
             file: Config::path(),
             work: Arc::default(),
             stop: Arc::default(),
-            tried: Arc::default(),
-            stop_try: Mutex::default(),
-            turn: Arc::default(),
+            live: Live::default(),
             open: Mutex::default(),
         }
     }
@@ -176,47 +156,59 @@ impl Review {
             }
             // a file the user has chosen
             "look" => {
-                let file = PathBuf::from(a["file"].as_str().context("which file?")?);
-                self.change(date()?, |s| Pipeline::load_look(s, &file, None).map(|_| ()))
+                let (file, icon) = (PathBuf::from(a["file"].as_str().context("which file?")?), a["icon"].as_str().map(String::from));
+                self.change(date()?, |s| s.load_look(&file, icon).map(|_| ()))
             }
-            // the user's file once more, because it was saved again; or another icon of it
-            "reload" => {
-                let program = a["program"].as_str().and_then(Program::parse).context("which program?")?;
-                let icon = a["icon"].as_str().map(String::from);
+            // another process icon of the PixInsight file in use
+            "icon" => {
+                let icon = a["icon"].as_str().context("which icon?")?.to_string();
                 self.change(date()?, |s| {
-                    let f = s.watched(program).context("the settings file is not there any more; choose another one")?;
-                    let icon = icon
-                        .or_else(|| s.looks.versions(program).last().and_then(|v| v.icon.clone()))
-                        .filter(|i| settings::icons(&f).is_ok_and(|all| all.iter().any(|x| x.name == *i)));
-                    let (found, _) = Pipeline::load_look(s, &f, icon)?;
-                    ensure!(found == program, "{} has settings of another program", f.display());
-                    Ok(())
+                    let (file, _) = s.look_file(Kind::Colour).context("there is no file with icons")?;
+                    s.load_look(&file, Some(icon)).map(|_| ())
                 })
             }
-            // settings that were loaded before
+            // settings as they are in the window now
+            "adjust" => {
+                let new = [
+                    a.get("sharpening").map(|v| serde_json::from_value(v.clone()).map(Settings::Sharpening)).transpose()?,
+                    a.get("colour").map(|v| serde_json::from_value(v.clone()).map(Settings::Colour)).transpose()?,
+                ];
+                self.change(date()?, |s| new.iter().flatten().try_for_each(|n| s.adjust(n).map(|_| ())))
+            }
+            // a version that is there
             "use" => {
-                let (sharp, colour) = (number("imppg"), number("pixinsight"));
+                let (sharp, colour) = (number("sharpening"), number("colour"));
                 self.change(date()?, |s| {
-                    sharp.map(|n| s.use_version(Program::Imppg, n)).transpose()?;
-                    colour.map(|n| s.use_version(Program::PixInsight, n)).transpose()?;
+                    sharp.map(|n| s.use_version(Kind::Sharpening, n)).transpose()?;
+                    colour.map(|n| s.use_version(Kind::Colour, n)).transpose()?;
                     Ok(())
                 })
             }
-            "watch" => {
-                let s = self.session(date()?)?;
-                Ok(json!({ "imppg": s.look_changed(Program::Imppg), "pixinsight": s.look_changed(Program::PixInsight) }))
+            // the frame on the screen with settings that need not be saved yet
+            "live" => {
+                let (sharpening, colour): (Sharpening, Colour) =
+                    (serde_json::from_value(a["sharpening"].clone())?, serde_json::from_value(a["colour"].clone())?);
+                sharpening.check()?;
+                colour.check()?;
+                let date = date()?;
+                // the lock has to be free again before the session is read
+                let open = lock(&self.open).clone().filter(|s| s.date == date);
+                let s = open.map_or_else(|| self.session(date), Ok)?;
+                let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
+                let how = live::Wanted { sharpening: &sharpening, colour: (a["show"] != "calibrated").then_some(&colour), full: a["full"] == true };
+                self.live.make(&s, f, &how)
             }
-            "try" => self.try_frame(date()?, a["frame"].as_str().context("which frame?")?),
-            "stop_try" => {
-                self.end_try();
-                Ok(json!({}))
+            "curve" => {
+                let tone: Tone = serde_json::from_value(a["tone"].clone())?;
+                Ok(json!(live::curve(&tone, a["wide"] == true, number("n").unwrap_or(100) as usize)))
             }
+            // settings to begin with
+            "usual" => Ok(json!({ "sharpening": Sharpening::default(), "colour": Colour::default() })),
             "drop" => {
                 let stages =
                     a["stages"].as_array().context("which stages?")?.iter().map(|s| stage(s.as_str().unwrap_or(""))).collect::<Result<Vec<_>>>()?;
                 ensure!(!lock(&self.work).running, "Wait until the video is made: it needs these files");
-                self.end_try();
-                let _turn = lock(&self.turn);
+                self.live.clear();
                 self.change(date()?, |s| {
                     ensure!(!stages.contains(&Stage::Render), "the videos are kept");
                     s.drop_files(&stages)?;
@@ -225,17 +217,14 @@ impl Review {
                     Ok(())
                 })
             }
-            "run" => self.run(date()?, a["from"].as_str()),
+            "run" => self.run(date()?, a["from"].as_str(), false),
+            // a new day: its stacks are read and judged, and then it waits for its adjustments
+            "prepare" => self.run(date()?, None, true),
             "stop" => {
                 self.stop.store(true, Ordering::Relaxed);
                 Ok(json!({}))
             }
-            "work" => {
-                let t = lock(&self.tried).clone();
-                let mut w = lock(&self.work).json();
-                w["try"] = json!({ "running": t.running, "date": t.date, "frame": t.frame, "stage": t.stage.map(|s| s.to_string()), "error": t.error, "tries": t.tries });
-                Ok(w)
-            }
+            "work" => Ok(lock(&self.work).json()),
             _ => bail!("there is no call \"{name}\""),
         }
     }
@@ -261,31 +250,21 @@ impl Review {
             Some(p) if !c.allow_internal_disk && space::on_internal_disk(p).unwrap_or(false) => "internal",
             Some(_) => "ok",
         };
-        let imppg = c.imppg_program();
-        let sharpens = match &imppg {
-            None => "missing",
-            Some(p) if Imppg::new(Some(p.clone())).is_err() => "old",
-            Some(_) => "ok",
-        };
-        let (pixinsight, ffmpeg) = (c.pixinsight_program(), c.ffmpeg_program());
-        let there = |p: &Option<PathBuf>| if p.is_some() { "ok" } else { "missing" };
+        let ffmpeg = c.ffmpeg_program();
         json!({
-            "file": self.file, "ready": sessions == "ok" && sharpens == "ok" && ffmpeg.is_some(),
+            "file": self.file, "ready": sessions == "ok" && ffmpeg.is_some(),
             "stacks": { "chosen": c.source, "found": stacks },
             "sessions": { "path": c.sessions, "state": sessions, "free": c.sessions.as_ref().and_then(|p| config::free(p)) },
-            "imppg": { "chosen": c.imppg, "path": imppg, "state": sharpens },
-            "pixinsight": { "chosen": c.pixinsight, "path": pixinsight, "state": there(&pixinsight) },
-            "ffmpeg": { "chosen": c.ffmpeg, "path": ffmpeg, "state": there(&ffmpeg), "own": ffmpeg.is_some() && ffmpeg == Config::own_ffmpeg() },
+            "ffmpeg": { "chosen": c.ffmpeg, "path": ffmpeg, "state": if ffmpeg.is_some() { "ok" } else { "missing" }, "own": ffmpeg.is_some() && ffmpeg == Config::own_ffmpeg() },
         })
     }
 
     /// Changes one setting (`null` goes back to what is found by itself) and writes it to the settings file.
     fn set(&self, key: &str, value: &Value) -> Result<Value> {
         ensure!(!lock(&self.work).running, "Wait until the video is made: it uses these settings");
-        self.end_try();
         let path = |p: &Path| p.to_string_lossy().to_string().into();
         let new = match (key, value) {
-            ("source" | "imppg" | "pixinsight" | "ffmpeg", Value::Null) => None,
+            ("source" | "ffmpeg", Value::Null) => None,
             ("allow_internal_disk", Value::Bool(b)) => Some((*b).into()),
             (_, Value::String(p)) if Path::new(p).is_absolute() => {
                 let p = Path::new(p);
@@ -295,7 +274,7 @@ impl Review {
                         ensure!(p.is_dir(), "there is no folder {}", p.display());
                         Some(path(p))
                     }
-                    "imppg" | "pixinsight" | "ffmpeg" => {
+                    "ffmpeg" => {
                         config::executable(p).with_context(|| format!("{} is not a program", p.display()))?;
                         Some(path(p))
                     }
@@ -316,9 +295,8 @@ impl Review {
     /// Ends everything that was started, and waits a moment for it: the window is closing.
     pub fn close(&self) {
         self.stop.store(true, Ordering::Relaxed);
-        self.end_try();
         let t = Instant::now();
-        while (lock(&self.work).running || self.turn.try_lock().is_err()) && t.elapsed().as_secs() < 8 {
+        while lock(&self.work).running && t.elapsed().as_secs() < 8 {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
@@ -332,37 +310,10 @@ impl Review {
         Ok(v)
     }
 
-    /// The user's settings file of a program, to show it in the Finder.
-    pub fn settings_file(&self, date: &str, program: &str) -> Result<PathBuf> {
+    /// The file of the settings in use, to show it in the Finder.
+    pub fn settings_file(&self, date: &str, what: &str) -> Result<PathBuf> {
         ensure!(is_day(date), "which day?");
-        let p = Program::parse(program).context("which program?")?;
-        self.session(date)?.watched(p).context("the settings file is not there any more")
-    }
-
-    /// The program and the files to open in it for tuning on a frame: the aligned picture and the user's settings in ImPPG, the picture
-    /// sharpened with the present settings in PixInsight.
-    pub fn to_tune(&self, date: &str, frame: &str, program: &str) -> Result<ToTune> {
-        ensure!(is_day(date), "which day?");
-        let s = self.session(date)?;
-        let f = &s.frames[index(&s, frame)?];
-        let which = Program::parse(program).with_context(|| format!("there is no program \"{program}\""))?;
-        let found = match which {
-            Program::Imppg => self.config().imppg_program(),
-            Program::PixInsight => self.config().pixinsight_program(),
-        };
-        let p = found.with_context(|| format!("{program} was not found; choose it in the settings"))?;
-        let picture = match which {
-            Program::Imppg => s.path(Stage::Align, &f.name),
-            Program::PixInsight => {
-                s.find_made(Stage::Calibrate, &f.name, &s.wanted(Stage::Calibrate)).unwrap_or_else(|| s.path(Stage::Calibrate, &f.name))
-            }
-        };
-        ensure!(picture.is_file(), "this frame has no picture for it: it was left out, or the files were removed to free space");
-        let settings = s.watched(which);
-        // on a Mac it is the bundle that is opened
-        let takes_files = which == Program::PixInsight || Imppg::takes_files(&p);
-        let bundle = p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf);
-        Ok(ToTune { program: bundle.unwrap_or(p), takes_files, picture, settings })
+        Ok(self.session(date)?.look_file(kind(what)?).context("these settings have no file")?.0)
     }
 
     fn session(&self, date: &str) -> Result<Arc<Session>> {
@@ -377,6 +328,9 @@ impl Review {
     pub fn picture(&self, date: &str, frame: &str, show: &str, key: &str, size: Size, contrast: bool) -> Result<Vec<u8>> {
         ensure!(is_day(date), "which day?");
         ensure!(key == "-" || key.bytes().all(|b| b.is_ascii_hexdigit()), "which settings?");
+        if show == "live" {
+            return self.live.picture(key);
+        }
         let show = Show::parse(show)?;
         let get = |s: &Session| Picture { session: s, frame: &s.frames[index(s, frame)?], show, key, size, contrast }.jpeg();
         let open = lock(&self.open).clone().filter(|s| s.date == date);
@@ -462,13 +416,13 @@ impl Review {
                 })
             })
             .collect();
-        // frames that have a picture with these settings besides the one in the stage's folder: tried, or kept as a preview
+        // frames that have a picture with these settings besides the one in the stage's folder: kept as a preview
         let mut also = Map::new();
         for t in [Stage::Calibrate, Stage::Finish] {
             for k in [s.wanted(t), if t == Stage::Calibrate { video.calibrate.clone() } else { video.finish.clone() }] {
-                let (tried, seen) = (names_in(&s.tries(&k)), names_in(&picture::kept(s, Show::Stage(t), &k)));
-                let has = |n: &str| tried.contains(&t.file(n)) || seen.contains(&format!("{n}.jpg"));
-                let list: Vec<usize> = s.frames.iter().enumerate().filter(|(_, f)| has(&f.name)).map(|(i, _)| i).collect();
+                let seen = names_in(&picture::kept(s, Show::Stage(t), &k));
+                let list: Vec<usize> =
+                    s.frames.iter().enumerate().filter(|(_, f)| seen.contains(&format!("{}.jpg", f.name))).map(|(i, _)| i).collect();
                 also.insert(k, json!(list));
             }
         }
@@ -481,13 +435,12 @@ impl Review {
         let made = s.in_video.as_ref().filter(|_| small.is_file());
         let kept: HashSet<&String> = s.kept().map(|f| &f.name).collect();
         let used = s.looks.used();
-        let differs = |p: Program, t: Stage, was: &str| match (s.looks.number(p, &video.looks), s.looks.number(p, &used)) {
+        let differs = |p: Kind, t: Stage, was: &str| match (s.looks.number(p, &video.looks), s.looks.number(p, &used)) {
             (Some(a), Some(b)) => a != b,
             _ => s.wanted(t) != was,
         };
         let plan = s.plan();
         let again: f64 = [Stage::Blink, Stage::Align, Stage::Calibrate].into_iter().map(|t| s.seconds_each(t) * kept.len() as f64).sum();
-        let config = self.config();
         let videos = size_of(&small).unwrap_or(0) + size_of(&full).unwrap_or(0);
         Ok(json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
@@ -502,40 +455,49 @@ impl Review {
             "video": made.map(|v| json!({ "at": v.at, "small": size_of(&small), "full": size_of(&full) })),
             "next": {
                 "stale": s.first_stale().map(|t| t.to_string()),
-                "sharpening": made.is_some() && differs(Program::Imppg, Stage::Calibrate, &video.calibrate),
-                "colour": made.is_some() && differs(Program::PixInsight, Stage::Finish, &video.finish),
+                "sharpening": made.is_some() && differs(Kind::Sharpening, Stage::Calibrate, &video.calibrate),
+                "colour": made.is_some() && differs(Kind::Colour, Stage::Finish, &video.finish),
                 "left_out": video.frames.iter().filter(|f| !kept.contains(f)).count(),
                 "taken_back": if made.is_some() { kept.iter().filter(|f| !video.frames.contains(**f)).count() } else { 0 },
                 "seconds": plan.iter().map(|p| p.seconds).sum::<f64>(),
             },
             "disk": { "stages": disk, "again": again, "videos": videos },
-            "looks": {
-                "imppg": self.look(s, Program::Imppg, &video.looks), "pixinsight": self.look(s, Program::PixInsight, &video.looks),
-                "finished_with": s.finished_with, "imppg_there": config.imppg_program().is_some(), "pixinsight_there": config.pixinsight_program().is_some(),
-            },
+            "looks": { "sharpening": self.look(s, Kind::Sharpening, made.map(|v| &v.looks)), "colour": self.look(s, Kind::Colour, made.map(|v| &v.looks)) },
         }))
     }
 
-    /// One program's settings: the user's file, the versions, what is in them, and what the video has.
-    fn look(&self, s: &Session, p: Program, video: &looks::Used) -> Value {
-        let used = s.looks.used();
-        let (now, was) = (s.looks.number(p, &used), s.looks.number(p, video));
-        let file = |n: Option<u32>| s.looks.versions(p).iter().find(|v| Some(v.number) == n).map(|v| s.dir.join(&v.file));
-        let versions: Vec<Value> = s.looks.versions(p).iter().map(|v| json!({ "number": v.number, "loaded": v.loaded, "icon": v.icon })).collect();
-        let mut v = json!({ "file": s.watched(p), "versions": versions, "now": now, "video": was, "changed": s.look_changed(p) });
-        match p {
-            Program::Imppg => {
-                let read = |n| file(n).and_then(|f| settings::imppg(&f).ok());
-                (v["settings"], v["settings_of_video"]) = (json!(read(now)), json!(read(was)));
-            }
-            Program::PixInsight => {
-                // with the built-in colour in use, the icons of the last file can still be looked at
-                let f = file(now).or_else(|| file(s.looks.versions(p).last().map(|v| v.number)));
-                let icons = f.and_then(|f| settings::icons(&f).ok()).unwrap_or_default();
-                v["icon"] = json!(used.pixinsight_icon.clone().or_else(|| settings::usual_icon(&icons).map(|i| i.name.clone())));
-                v["icons"] = json!(icons);
+    /// The versions of one kind of settings, what is in the one in use, and what the video has.
+    fn look(&self, s: &Session, k: Kind, video: Option<&looks::Used>) -> Value {
+        let (now, was) = (s.looks.number(k, &s.looks.used()), video.and_then(|u| s.looks.number(k, u)));
+        let versions: Vec<Value> = s
+            .looks
+            .versions(k)
+            .iter()
+            .map(|v| {
+                let from = Path::new(&v.from).file_name().map(|n| n.to_string_lossy().to_string());
+                json!({ "number": v.number, "loaded": v.loaded, "icon": v.icon, "open": v.open, "from": from })
+            })
+            .collect();
+        let mut v = json!({ "versions": versions, "now": now, "video": was });
+        let read = |n: Option<u32>| s.version(k, n.context("there are no settings yet")?);
+        let plain = |x: &Settings| match x {
+            Settings::Sharpening(x) => json!(x),
+            Settings::Colour(x) => json!(x),
+        };
+        match read(now) {
+            Ok(r) => (v["settings"], v["left_out"]) = (plain(&r.settings), json!(r.left_out)),
+            // the window shows the usual ones, and why
+            Err(e) => {
+                v["settings"] = if k == Kind::Sharpening { json!(Sharpening::default()) } else { json!(Colour::default()) };
+                v["error"] = json!(format!("{e:#}"));
             }
         }
+        // to draw the curves of the video behind the ones in use
+        v["of_video"] = json!(was.filter(|n| now != Some(*n)).and_then(|n| read(Some(n)).ok()).map(|r| plain(&r.settings)));
+        let text = s.look_file(k).filter(|f| f.0.extension().is_some_and(|e| e == "xpsm")).and_then(|f| std::fs::read_to_string(f.0).ok());
+        let icons = text.and_then(|t| sunlapse_develop::icons(&t).ok()).unwrap_or_default();
+        v["icon"] = json!(s.looks.colour_icon.clone().or_else(|| icons.first().cloned()));
+        v["icons"] = json!(icons);
         v
     }
 
@@ -549,55 +511,19 @@ impl Review {
         self.view(&s)
     }
 
-    fn end_try(&self) {
-        lock(&self.stop_try).store(true, Ordering::Relaxed);
-        lock(&self.tried).running = false;
-    }
-
-    /// Makes one frame with the present settings in the background, in place of any other try; `work` tells how it goes.
-    fn try_frame(&self, date: &str, frame: &str) -> Result<Value> {
-        let s = self.session(date)?;
-        index(&s, frame)?;
-        self.end_try();
-        let stop = Arc::new(AtomicBool::new(false));
-        *lock(&self.stop_try) = stop.clone();
-        {
-            let mut t = lock(&self.tried);
-            *t = Try { running: true, date: date.into(), frame: frame.into(), tries: t.tries, ..Try::default() };
-        }
-        let (tried, turn, config, frame) = (self.tried.clone(), self.turn.clone(), self.config(), frame.to_string());
-        std::thread::spawn(move || {
-            let _turn = lock(&turn);
-            let events = |e: Event| {
-                if let (Event::Start(s, _), false) = (e, stop.load(Ordering::Relaxed)) {
-                    lock(&tried).stage = Some(s);
-                }
-            };
-            let p = Pipeline { config: &config, events: &events, stop: &stop };
-            let r = guarded(|| p.try_frame(&s, &frame));
-            let mut t = lock(&tried);
-            // otherwise somebody else's try is on by now
-            if !stop.load(Ordering::Relaxed) {
-                (t.running, t.error) = (false, r.err().map(|e| format!("{e:#}")));
-                t.tries += 1;
-            }
-        });
-        Ok(json!({}))
-    }
-
     /// Starts a run in the background; `work` tells how it goes.
-    fn run(&self, date: &str, from: Option<&str>) -> Result<Value> {
+    fn run(&self, date: &str, from: Option<&str>, only_open: bool) -> Result<Value> {
         let from = from.map(stage).transpose()?;
         let dir = self.dir(date)?;
         {
             let mut w = lock(&self.work);
             ensure!(!w.running, "a video is already being made");
-            *w = Work { running: true, date: date.into(), runs: w.runs, ..Work::default() };
+            *w = Work { running: true, opening: only_open, date: date.into(), runs: w.runs, ..Work::default() };
         }
         self.stop.store(false, Ordering::Relaxed);
         let (work, stop, config, date) = (self.work.clone(), self.stop.clone(), self.config(), date.to_string());
         std::thread::spawn(move || {
-            let r = guarded(|| run(&config, &date, &dir, from, &work, &stop));
+            let r = guarded(|| run(&config, &date, &dir, from, only_open, &work, &stop));
             let mut w = lock(&work);
             let stopped = r.as_ref().is_err_and(|e| e.is::<Stopped>());
             (w.stopped, w.error) = (stopped, r.err().filter(|_| !stopped).map(|e| format!("{e:#}")));
@@ -613,7 +539,7 @@ fn guarded(f: impl FnOnce() -> Result<()>) -> Result<()> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(anyhow::anyhow!("SunLapse failed unexpectedly")))
 }
 
-fn run(config: &Config, date: &str, dir: &Path, from: Option<Stage>, work: &Mutex<Work>, stop: &AtomicBool) -> Result<()> {
+fn run(config: &Config, date: &str, dir: &Path, from: Option<Stage>, only_open: bool, work: &Mutex<Work>, stop: &AtomicBool) -> Result<()> {
     let events = |e: Event| {
         let mut w = lock(work);
         match e {
@@ -624,6 +550,9 @@ fn run(config: &Config, date: &str, dir: &Path, from: Option<Stage>, work: &Mute
     };
     let p = Pipeline { config, events: &events, stop };
     let mut s = p.open(date, dir, None, None)?;
+    if only_open {
+        return Ok(());
+    }
     if let Some(from) = from {
         Stage::ALL.into_iter().filter(|x| *x >= from).for_each(|x| s.forget(x));
         s.save_work()?;
@@ -631,7 +560,7 @@ fn run(config: &Config, date: &str, dir: &Path, from: Option<Stage>, work: &Mute
     {
         let (mut w, u) = (lock(work), s.looks.used());
         w.plan = s.plan();
-        w.looks = (s.looks.number(Program::Imppg, &u), s.looks.number(Program::PixInsight, &u));
+        w.looks = (s.looks.number(Kind::Sharpening, &u), s.looks.number(Kind::Colour, &u));
     }
     p.run(&mut s)?;
     picture::clean(&s);
@@ -693,16 +622,14 @@ mod tests {
         std::fs::write(root.join("drive/skyctl/stacks/2026-12-22/Sun/stack_burst_1_b1.fits"), "").unwrap();
         let v = set("source", json!(root.join("drive"))).unwrap();
         assert_eq!(v["stacks"]["found"], json!([{ "path": root.join("drive").join("skyctl"), "there": true, "days": 1, "last": "2026-12-22" }]));
-        std::fs::write(root.join("old-imppg"), "no window").unwrap();
-        std::fs::write(root.join("new-imppg"), "it has --run-script").unwrap();
-        assert_eq!(set("imppg", json!(root.join("old-imppg"))).unwrap()["imppg"]["state"], "old");
-        assert_eq!(set("imppg", json!(root.join("new-imppg"))).unwrap()["imppg"]["state"], "ok");
+        std::fs::write(root.join("own-ffmpeg"), "").unwrap();
+        assert_eq!(set("ffmpeg", json!(root.join("own-ffmpeg"))).unwrap()["ffmpeg"]["path"], json!(root.join("own-ffmpeg")));
         for (key, value) in [
             ("source", json!(root.join("261222"))),
             ("sessions", json!(root.join("nowhere"))),
             ("sessions", json!("relative")),
             ("sessions", Value::Null),
-            ("imppg", json!(root.join("nothing"))),
+            ("ffmpeg", json!(root.join("nothing"))),
             ("rules", json!("x")),
             ("allow_internal_disk", json!("yes")),
         ] {
@@ -729,9 +656,11 @@ mod tests {
             ("session", json!({ "date": "../../etc" })),
             ("session", json!({ "date": "2026-12-23" })),
             ("decide", json!({ "date": "2026-12-22", "frames": ["stack_burst_100009_b9"], "keep": false })),
-            ("try", json!({ "date": "2026-12-22", "frame": "../x" })),
-            ("use", json!({ "date": "2026-12-22", "imppg": 7 })),
-            ("reload", json!({ "date": "2026-12-22", "program": "imppg" })),
+            ("live", json!({ "date": "2026-12-22", "frame": "../x", "sharpening": {}, "colour": {} })),
+            ("live", json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": { "iterations": 1e6 }, "colour": {} })),
+            ("use", json!({ "date": "2026-12-22", "sharpening": 7 })),
+            ("adjust", json!({ "date": "2026-12-22", "sharpening": { "sigma": -1 } })),
+            ("icon", json!({ "date": "2026-12-22", "icon": "x" })),
             ("drop", json!({ "date": "2026-12-22", "stages": ["render"] })),
             ("look", json!({ "date": "2026-12-22", "file": "/etc/hosts" })),
             ("format", json!({})),
@@ -740,7 +669,7 @@ mod tests {
         }
         let picture = |frame: &str, key: &str| r.picture("2026-12-22", frame, "processed", key, Size::Preview, false);
         assert!(picture(FIRST, "00ff").is_err() && picture("../x", "00ff").is_err() && picture(FIRST, "../..").is_err());
-        assert!(r.to_tune("2026-12-22", FIRST, "imppg").is_err() && r.to_tune("2026-12-22", FIRST, "/bin/sh").is_err());
+        assert!(picture(FIRST, "7").is_err() && r.settings_file("2026-12-22", "/etc/hosts").is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -756,34 +685,44 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_settings_file_is_noticed_and_loaded_only_when_asked() {
-        let (r, root) = review("look");
-        let (day, f) = (json!({ "date": "2026-12-22" }), root.join("mine.xml"));
-        let xml = include_str!("../../tools/assets/default-imppg.xml");
-        std::fs::write(&f, xml).unwrap();
-        let v = r.call("look", &json!({ "date": "2026-12-22", "file": f })).unwrap();
-        assert_eq!((&v["looks"]["imppg"]["now"], &v["looks"]["imppg"]["settings"]["values"][0]), (&json!(1), &json!(["L–R sigma", "1.70"])));
-        assert_eq!(r.call("watch", &day).unwrap()["imppg"], json!(null));
-        std::fs::write(&f, xml.replace("1.70000", "1.57000")).unwrap();
-        assert!(r.call("watch", &day).unwrap()["imppg"].is_i64());
-        assert_eq!(r.call("session", &day).unwrap()["looks"]["imppg"]["now"], json!(1));
-        let v = r.call("reload", &json!({ "date": "2026-12-22", "program": "imppg" })).unwrap();
-        assert_eq!((&v["looks"]["imppg"]["now"], &v["looks"]["imppg"]["settings"]["values"][0]), (&json!(2), &json!(["L–R sigma", "1.57"])));
-        let v = r.call("use", &json!({ "date": "2026-12-22", "imppg": 1 })).unwrap();
-        assert_eq!((&v["looks"]["imppg"]["now"], &v["looks"]["imppg"]["changed"]), (&json!(1), &json!(null)));
+    fn a_new_day_is_adjusted_on_its_stacks_before_anything_is_made() {
+        let (r, root) = review("live");
+        let d: Vec<f32> = (0..100 * 80).map(|i| if (i % 100) > 40 { 0.6 + ((i * 7) % 5) as f32 * 0.02 } else { 0.01 }).collect();
+        sunlapse_stacks::fits::write(&root.join("none.fits"), 100, 80, &d, true, &[]).unwrap();
+        let live = |sharpening: Value, show: &str| {
+            let a = json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": sharpening, "colour": Colour::default(), "show": show });
+            let v = r.call("live", &a).unwrap();
+            (r.picture("2026-12-22", FIRST, "live", &v["id"].to_string(), Size::Preview, false).unwrap(), v)
+        };
+        let (one, v) = live(json!(Sharpening::default()), "processed");
+        assert_eq!(
+            (v["stack"].clone(), v["before_tone"]["wide"].as_array().unwrap().len()),
+            (json!(true), v["before_colour"]["even"].as_array().unwrap().len())
+        );
+        let i = image::load_from_memory(&one).unwrap();
+        assert_eq!((i.width(), i.height()), (100, 80));
+        let (two, _) = live(json!({ "iterations": 5 }), "processed");
+        assert!(one != two && one != live(json!(Sharpening::default()), "calibrated").0);
+        // saved: it is the session's version 1, and nothing was made
+        let v = r.call("adjust", &json!({ "date": "2026-12-22", "sharpening": { "iterations": 5 }, "colour": Colour::default() })).unwrap();
+        assert_eq!((&v["looks"]["sharpening"]["now"], &v["looks"]["sharpening"]["settings"]["iterations"]), (&json!(1), &json!(5)));
+        assert_eq!((&v["looks"]["colour"]["now"], &v["next"]["stale"], &v["video"]), (&json!(1), &json!("blink"), &Value::Null));
+        assert_eq!(r.settings_file("2026-12-22", "sharpening").unwrap(), root.join("261222/looks/sharpening-1.json"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn a_try_without_an_aligned_picture_says_why() {
-        let (r, root) = review("try");
-        r.call("try", &json!({ "date": "2026-12-22", "frame": FIRST })).unwrap();
-        let t = Instant::now();
-        while r.call("work", &json!({})).unwrap()["try"]["running"] == json!(true) && t.elapsed().as_secs() < 10 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let w = r.call("work", &json!({})).unwrap();
-        assert!(w["try"]["error"].as_str().unwrap().contains("no aligned picture"), "{w}");
+    fn a_settings_file_is_loaded_and_older_versions_can_be_used_again() {
+        let (r, root) = review("look");
+        let f = root.join("mine.xml");
+        std::fs::write(&f, "<imppg><lucy-richardson sigma=\"1.7\" iterations=\"40\" deringing=\"true\"/></imppg>").unwrap();
+        let v = r.call("look", &json!({ "date": "2026-12-22", "file": f })).unwrap();
+        let sharp = &v["looks"]["sharpening"];
+        assert_eq!((&sharp["now"], &sharp["versions"][0]["from"], &sharp["settings"]["iterations"]), (&json!(1), &json!("mine.xml"), &json!(40)));
+        let v = r.call("adjust", &json!({ "date": "2026-12-22", "sharpening": { "iterations": 9 } })).unwrap();
+        assert_eq!((&v["looks"]["sharpening"]["now"], &v["looks"]["sharpening"]["versions"][1]["open"]), (&json!(2), &json!(true)));
+        let v = r.call("use", &json!({ "date": "2026-12-22", "sharpening": 1 })).unwrap();
+        assert_eq!(v["looks"]["sharpening"]["settings"]["iterations"], json!(40));
         std::fs::remove_dir_all(root).unwrap();
     }
 

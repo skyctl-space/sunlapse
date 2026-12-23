@@ -7,11 +7,12 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
-use sunlapse_core::looks::Program;
+use sunlapse_core::looks;
 use sunlapse_core::scan::Orient;
 use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::space;
-use sunlapse_tools::{imppg, pixinsight, Config, Event, Pipeline};
+use sunlapse_develop::Kind;
+use sunlapse_tools::{Config, Event, Pipeline};
 
 #[derive(Parser)]
 #[command(version, about = "From a day of solar stacks to a timelapse, with one command")]
@@ -112,19 +113,22 @@ enum Command {
         #[arg(short, long = "frame", required = true, num_args = 1..)]
         frames: Vec<String>,
     },
-    /// Use new ImPPG settings (.xml) or PixInsight icons (.xpsm), or show which frames to tune on
+    /// Use adjustments from a file, or tell which ones are in use
     Look {
         #[command(flatten)]
         day: Day,
-        /// Settings saved by ImPPG (.xml)
-        #[arg(long)]
-        imppg: Option<PathBuf>,
-        /// Process icons saved by PixInsight (.xpsm)
-        #[arg(long)]
-        pixinsight: Option<PathBuf>,
-        /// The icon to use when the file has several
+        /// Adjustments saved by SunLapse (.json), settings of ImPPG (.xml), or process icons of PixInsight (.xpsm)
+        #[arg(short, long)]
+        file: Option<PathBuf>,
+        /// The icon to use when a PixInsight file has several
         #[arg(long)]
         icon: Option<String>,
+        /// Use an earlier version of the sharpening
+        #[arg(long)]
+        sharpening: Option<u32>,
+        /// Use an earlier version of the colour
+        #[arg(long)]
+        colour: Option<u32>,
     },
     /// Move files of finished stages to the Trash (default: all but the pictures of the video)
     Drop {
@@ -266,23 +270,18 @@ fn real_main() -> Result<()> {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
             decide(&mut s, &frames, true, "")?;
         }
-        Command::Look { day, imppg, pixinsight, icon } => {
+        Command::Look { day, file, icon, sharpening, colour } => {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
-            if imppg.is_none() && pixinsight.is_none() && icon.is_none() {
-                return tune(&s);
+            anyhow::ensure!(file.is_some() || icon.is_none(), "--icon needs the --file it is in");
+            if let Some(f) = &file {
+                s.load_look(&absolute(f)?, icon)?;
             }
-            if let Some(f) = imppg {
-                anyhow::ensure!(imppg::is_look(&f), "{} is not a settings file of ImPPG", f.display());
-                Pipeline::load_look(&mut s, &absolute(&f)?, None)?;
+            sharpening.map(|n| s.use_version(Kind::Sharpening, n)).transpose()?;
+            colour.map(|n| s.use_version(Kind::Colour, n)).transpose()?;
+            if file.is_some() || sharpening.is_some() || colour.is_some() {
+                s.save()?;
             }
-            let own = s.watched(Program::PixInsight).filter(|_| icon.is_some());
-            if let Some(f) = pixinsight.or(own) {
-                anyhow::ensure!(pixinsight::is_look(&f), "{} holds no PixInsight process icons", f.display());
-                Pipeline::load_look(&mut s, &absolute(&f)?, icon)?;
-            } else {
-                anyhow::ensure!(icon.is_none(), "there are no PixInsight icons yet to choose from; give the file with --pixinsight");
-            }
-            s.save()?;
+            look(&s);
             next(&s);
         }
         Command::Drop { day, stage, dry_run } => {
@@ -358,11 +357,7 @@ fn report(s: &Session, all: bool) {
         }
     }
     s.skipped.iter().for_each(|(f, why)| println!("  not used: {f}: {why}"));
-    println!("ImPPG look: {}", s.looks.imppg_from);
-    println!(
-        "colour: {}",
-        if s.finished_with == "pixinsight" { s.looks.pixinsight_from.as_str() } else { "built-in draft (no PixInsight look used)" }
-    );
+    look(s);
     let used: Vec<String> = Stage::ALL
         .iter()
         .filter_map(|x| x.folder())
@@ -377,14 +372,17 @@ fn report(s: &Session, all: bool) {
     }
 }
 
-/// Which frames to tune on: the sharpest of the middle of the day.
-fn tune(s: &Session) -> Result<()> {
-    println!("The sharpest frames of the middle of the day, for ImPPG (first) and PixInsight (second):");
-    for f in s.to_tune_on().into_iter().map(|i| &s.frames[i]) {
-        println!("  {}\n  {}\n", s.path(Stage::Align, &f.name).display(), s.path(Stage::Calibrate, &f.name).display());
+/// The adjustments in use, and what could not be taken over from the file they came from.
+fn look(s: &Session) {
+    for k in looks::KINDS {
+        let n = s.looks.number(k, &s.looks.used());
+        let v = s.looks.versions(k).iter().find(|v| Some(v.number) == n);
+        let from =
+            v.map_or("the orange of version 0.1".into(), |v| if v.from.is_empty() { v.file.clone() } else { format!("{}, from {}", v.file, v.from) });
+        println!("{} {}: {from}", looks::name(k), n.unwrap_or(0));
+        let left_out = n.context("no version").and_then(|n| s.version(k, n)).map_or_else(|e| vec![format!("{e:#}")], |r| r.left_out);
+        left_out.iter().for_each(|l| println!("  not taken over: {l}"));
     }
-    println!("Save the settings anywhere, then:\n  sunlapse look {0} --imppg settings.xml\n  sunlapse look {0} --pixinsight icons.xpsm", s.date);
-    Ok(())
 }
 
 #[cfg(test)]

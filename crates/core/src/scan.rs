@@ -24,7 +24,7 @@ pub enum Orient {
     Off,
 }
 
-/// What aligns the frames.
+/// What aligned the frames. Now it is always the limb fit; version 0.1 could also use ImPPG.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Aligner {

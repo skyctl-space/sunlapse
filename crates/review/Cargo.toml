@@ -13,6 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 sunlapse-stacks.workspace = true
 sunlapse-core.workspace = true
+sunlapse-develop.workspace = true
 sunlapse-tools.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
