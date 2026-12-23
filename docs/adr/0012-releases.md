@@ -25,4 +25,4 @@ SunLapse could only be used by building it, on a Mac, with a settings file writt
 
 ## Consequences
 
-The first start needs one more step on both systems. The installers are 30 to 50 MB larger, and whoever publishes them also distributes ffmpeg under the GPL, so the notice about its source has to stay. The Windows version is only as good as its automatic tests until somebody has used it with ImPPG and PixInsight.
+The first start needs one more step on both systems. The installers are about 30 MB each, most of it ffmpeg, and whoever publishes them also distributes ffmpeg under the GPL, so the notice about its source has to stay. The Windows version is only as good as its automatic tests until somebody has used it with ImPPG and PixInsight.

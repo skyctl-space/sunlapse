@@ -44,4 +44,6 @@ The table in the [README](README.md#inside) has the crates. The [decisions](docs
 2. When CI has passed: `git tag v0.2.0 && git push origin v0.2.0`.
 3. The workflow *Release* makes a draft with the installers. Try them, then publish it on GitHub.
 
+GitHub sometimes has no Mac free for hours. The Mac installers can then be built on a Mac (see [docs/install.md](docs/install.md#building-sunlapse-yourself)) and added to a draft made by hand.
+
 To make the installers without a release, start the workflow by hand; they are attached to its run.

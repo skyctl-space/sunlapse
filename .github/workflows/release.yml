@@ -72,6 +72,13 @@ jobs:
           path: out
           merge-multiple: true
       - run: cd out && sha256sum SunLapse-* > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "SunLapse ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md out/*
+      - name: Make the draft
+        run: |
+          # publishing a draft that was made by hand also makes the tag, and starts this
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME has a release already"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "SunLapse ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md out/*
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
