@@ -3611,6 +3611,7 @@ dependencies = [
  "limb-align",
  "rayon",
  "serde",
+ "serde_json",
  "sunlapse-core",
  "sunlapse-develop",
  "toml 0.8.23",

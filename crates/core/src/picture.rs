@@ -35,6 +35,21 @@ pub fn read(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     Ok((w, h, d))
 }
 
+/// Writes a picture with 16 bits as a TIFF, for another program to go on with: grey, or with three values for each pixel.
+pub fn write_tiff(to: &Path, w: usize, h: usize, d: &[u16]) -> Result<()> {
+    use tiff::encoder::{colortype, TiffEncoder};
+    let failed = || format!("cannot write {}", to.display());
+    let part = to.with_extension("part");
+    let mut e = TiffEncoder::new(std::io::BufWriter::new(std::fs::File::create(&part).with_context(failed)?)).with_context(failed)?;
+    if d.len() == w * h {
+        e.write_image::<colortype::Gray16>(w as u32, h as u32, d).with_context(failed)?;
+    } else {
+        e.write_image::<colortype::RGB16>(w as u32, h as u32, d).with_context(failed)?;
+    }
+    drop(e);
+    std::fs::rename(&part, to).with_context(failed)
+}
+
 /// The header of a FITS file. The other kinds have none that tells about the recording: the date in a TIFF file is that of the stacking.
 pub fn cards(p: &Path) -> Vec<(String, String)> {
     if is_fits(p) {

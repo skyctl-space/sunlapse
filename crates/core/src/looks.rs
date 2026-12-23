@@ -1,12 +1,12 @@
 //! The adjustments of a session: sharpening and color. Each is kept as numbered versions, one file each, in the session's `looks` folder.
 //! A version can be changed until a video is made with it; from then on a change begins a new one (ADR 0014).
 
-use crate::session::Session;
-use anyhow::{bail, Context, Result};
+use crate::session::{fingerprint, Session};
+use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use sunlapse_develop::{Color, Kind, Read, Sharpening};
+use sunlapse_develop::{Color, Kind, Process, Read, Sharpening};
 
 pub const FOLDER: &str = "looks";
 pub const KINDS: [Kind; 2] = [Kind::Sharpening, Kind::Color];
@@ -143,6 +143,13 @@ impl Settings {
         }
     }
 
+    fn process(&self) -> Option<&Process> {
+        match self {
+            Settings::Color(c) => c.pixinsight.as_ref(),
+            Settings::Sharpening(_) => None,
+        }
+    }
+
     pub fn read(p: &Path, icon: Option<&str>) -> Result<Read<Settings>> {
         let text = std::fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?;
         match sunlapse_develop::kind(&text) {
@@ -223,7 +230,18 @@ impl Session {
 
     /// Takes a settings file into use, as a new version unless one is the same. Returns its kind and number.
     pub fn load_look(&mut self, from: &Path, icon: Option<String>) -> Result<(Kind, u32)> {
-        let k = Settings::read(from, icon.as_deref())?.settings.kind();
+        let settings = Settings::read(from, icon.as_deref())?.settings;
+        let k = settings.kind();
+        if let Some(p) = settings.process() {
+            let (theirs, ours) = (from.with_file_name(&p.file), self.process_file(p));
+            if !ours.is_file() {
+                let bytes = std::fs::read(&theirs).with_context(|| {
+                    format!("the color uses the process icon \"{}\" of PixInsight, and its file is not beside it: {}", p.icon, theirs.display())
+                })?;
+                self.keep_process(&bytes)?;
+                ensure!(ours.is_file(), "{} is not the file that these settings were made with", theirs.display());
+            }
+        }
         let icon = icon.filter(|_| k == Kind::Color);
         let bytes = std::fs::read(from)?;
         let same = |v: &&Version| v.icon == icon && std::fs::read(self.dir.join(&v.file)).is_ok_and(|b| b == bytes);
@@ -236,10 +254,47 @@ impl Session {
         Ok((k, self.add(k, &extension, &bytes, from.display().to_string(), icon, false)?))
     }
 
+    fn process_file(&self, p: &Process) -> PathBuf {
+        self.dir.join(FOLDER).join(&p.file)
+    }
+
+    /// Keeps a file with process icons in the session, and returns its name there.
+    fn keep_process(&self, bytes: &[u8]) -> Result<String> {
+        let name = Process::name(&fingerprint([bytes]));
+        std::fs::create_dir_all(self.dir.join(FOLDER))?;
+        self.write_version(&format!("{FOLDER}/{name}"), bytes)?;
+        Ok(name)
+    }
+
+    /// The process icon of PixInsight that the color in use has, and the file it is in.
+    pub fn process(&self) -> Option<(Process, PathBuf)> {
+        let p = self.color().ok()?.settings.pixinsight?;
+        let f = self.process_file(&p);
+        Some((p, f))
+    }
+
+    /// Lets a process icon of PixInsight color the frames, alone or after our color. Without a name it is the one that `icons` has first.
+    pub fn use_process(&mut self, from: &Path, icon: Option<String>, alone: bool) -> Result<bool> {
+        let bytes = std::fs::read(from).with_context(|| format!("cannot read {}", from.display()))?;
+        let icons = sunlapse_develop::icons(&String::from_utf8_lossy(&bytes)).unwrap_or_default();
+        let first = icons.first().with_context(|| {
+            format!("{} has no process icons. In PixInsight, save them with Process > Process Icons > Save Process Icons", from.display())
+        })?;
+        let icon = icon.unwrap_or_else(|| first.clone());
+        ensure!(icons.contains(&icon), "there is no icon \"{icon}\", only {}", icons.join(", "));
+        let from = from.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let mut c = self.color()?.settings;
+        c.pixinsight = Some(Process { file: self.keep_process(&bytes)?, icon, alone, from });
+        self.adjust(&Settings::Color(c))
+    }
+
     /// Takes changed settings into use. The version in use is changed if no video has it yet, otherwise a new one begins. Settings that
     /// another version has are that version again. Returns whether anything is different now.
     pub fn adjust(&mut self, new: &Settings) -> Result<bool> {
         new.check()?;
+        if let Some(p) = new.process() {
+            ensure!(self.process_file(p).is_file(), "the file with the process icon \"{}\" is gone; choose it again", p.icon);
+        }
         let k = new.kind();
         let has = |s: &Session, n: u32| s.version(k, n).is_ok_and(|r| r.settings == *new);
         let current = self.looks.number(k, &self.looks.used());
@@ -318,6 +373,36 @@ mod tests {
 
     fn numbers(s: &Session, k: Kind) -> (Option<u32>, Vec<u32>) {
         (s.looks.number(k, &s.looks.used()), s.looks.versions(k).iter().map(|v| v.number).collect())
+    }
+
+    #[test]
+    fn a_process_icon_goes_along_with_the_color() {
+        let (mut s, mut other) = (session("process"), session("process-other"));
+        let f = s.dir.join("mine.xpsm");
+        std::fs::write(&f, ICONS).unwrap();
+        s.adjust(&Settings::Color(Color::default())).unwrap();
+        let plain = s.wanted(crate::session::Stage::Finish);
+        assert!(s.use_process(&f, Some("three".into()), true).is_err() && s.use_process(Path::new("/etc/hosts"), None, true).is_err());
+        assert!(s.use_process(&f, None, true).unwrap() && !s.use_process(&f, None, true).unwrap());
+        let (p, kept) = s.process().unwrap();
+        assert_eq!((p.icon.as_str(), p.from.as_str(), std::fs::read_to_string(kept).unwrap().as_str()), ("one", "mine.xpsm", ICONS));
+        let first = s.wanted(crate::session::Stage::Finish);
+        s.use_process(&f, Some("two".into()), true).unwrap();
+        assert!(first != plain && first != s.wanted(crate::session::Stage::Finish));
+        // another day that begins with this color gets the file too
+        let (look, _) = s.look_file(Kind::Color).unwrap();
+        other.load_look(&look, None).unwrap();
+        assert_eq!((other.process().unwrap().0.icon.as_str(), other.process().unwrap().1.is_file()), ("two", true));
+        // without its file it is refused with a reason, and so is a file that was changed
+        std::fs::remove_dir_all(&other.dir).unwrap();
+        let kept = s.process().unwrap().1;
+        std::fs::write(&kept, "changed").unwrap();
+        assert!(session("process-other").load_look(&look, None).is_err());
+        std::fs::remove_file(&kept).unwrap();
+        assert!(session("process-other").load_look(&look, None).unwrap_err().to_string().contains("two"));
+        let gone = s.color().unwrap().settings;
+        assert!(s.adjust(&Settings::Color(Color { red: gone.green.clone(), ..gone })).is_err());
+        [s.dir, other.dir].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
     }
 
     #[test]

@@ -9,6 +9,8 @@ use sunlapse_core::session::{Frame, Session, Stage};
 pub const FOLDER: &str = ".previews";
 /// Changes when the pictures are made in another way.
 const EDITION: &str = "2";
+/// In the folder of the previews: pictures that were given to PixInsight.
+pub const HANDED: &str = "for-pixinsight";
 pub const WIDTH: usize = 1100;
 const THUMB: u32 = 112;
 
@@ -63,6 +65,23 @@ pub fn kept(s: &Session, show: Show, key: &str) -> PathBuf {
     s.dir.join(FOLDER).join(EDITION).join(show.name()).join(key)
 }
 
+/// Keeps a finished picture that was made for this frame alone, in both sizes.
+pub fn keep(s: &Session, frame: &str, key: &str, finished_file: &Path) -> Result<()> {
+    let dir = kept(s, Show::Stage(Stage::Finish), key);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::copy(finished_file, dir.join(whole(frame)))?;
+    // the window looks for this one
+    let part = dir.join(format!("{frame}.part"));
+    std::fs::write(&part, encode(&finished(finished_file, WIDTH as u32)?, 88)?)?;
+    std::fs::rename(part, dir.join(format!("{frame}.jpg")))?;
+    Ok(())
+}
+
+/// What a finished picture with every pixel is called among the previews.
+fn whole(frame: &str) -> String {
+    format!("{frame}-f.jpg")
+}
+
 /// Removes the previews of settings that are neither used nor in the video.
 pub fn clean(s: &Session) {
     let old = s.in_video.clone().unwrap_or_default();
@@ -77,6 +96,7 @@ pub fn clean(s: &Session) {
             }
         }
     }
+    let _ = std::fs::remove_dir_all(s.dir.join(FOLDER).join(HANDED));
     // those of the first edition were not sorted by settings
     for n in ["stack", "aligned", "calibrated", "processed"] {
         let _ = std::fs::remove_dir_all(s.dir.join(FOLDER).join(n));
@@ -116,6 +136,9 @@ impl Picture<'_> {
         match (self.size, &from) {
             (Size::Full, Some(p)) if self.show == Show::Stage(Stage::Finish) => Ok(std::fs::read(p)?),
             (Size::Full, Some(p)) => encode(&self.read(p, false)?, 93),
+            (Size::Full, None) if kept(Size::Preview).1 && kept(Size::Preview).0.with_file_name(whole(&f.name)).is_file() => {
+                Ok(std::fs::read(kept(Size::Preview).0.with_file_name(whole(&f.name)))?)
+            }
             (size, _) => {
                 let (own, good) = kept(size);
                 if good {

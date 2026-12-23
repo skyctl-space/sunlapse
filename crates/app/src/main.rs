@@ -51,6 +51,7 @@ fn choose_path(app: tauri::AppHandle, what: &str, title: &str) -> Option<String>
     let d = app.dialog().file().set_title(title);
     let f = match what {
         "folder" => d.blocking_pick_folder()?,
+        "icons" => d.add_filter("Process icons", &["xpsm"]).blocking_pick_file()?,
         _ if cfg!(target_os = "macos") => d.set_directory("/Applications").add_filter("Applications", &["app"]).blocking_pick_file()?,
         _ if cfg!(windows) => d.add_filter("Programs", &["exe"]).blocking_pick_file()?,
         _ => d.blocking_pick_file()?,
@@ -80,6 +81,19 @@ fn choose_export(
     let d = app.dialog().file().set_title("Export the video").set_directory(folder).set_file_name(name);
     let f = d.add_filter("Video", &["mp4", "mov"]).blocking_save_file();
     Ok(f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string()))
+}
+
+/// Opens a frame in the user's own PixInsight, the one that runs already if there is one.
+#[tauri::command(async)]
+fn open_in_pixinsight(r: State<Shared>, date: &str, frame: &str, alone: bool) -> Result<(), String> {
+    let (program, file) = review(&r)?.for_pixinsight(date, frame, alone).map_err(|e| format!("{e:#}"))?;
+    let failed = |why: String| format!("{} could not be opened: {why}", program.display());
+    // on a Mac it is the bundle that is opened
+    if let (true, Some(app)) = (cfg!(target_os = "macos"), program.ancestors().find(|a| a.extension().is_some_and(|e| e == "app"))) {
+        let o = Command::new("open").arg("-a").arg(app).arg(&file).output().map_err(|e| failed(e.to_string()))?;
+        return if o.status.success() { Ok(()) } else { Err(failed(String::from_utf8_lossy(&o.stderr).trim().into())) };
+    }
+    Command::new(&program).arg(&file).spawn().map(|_| ()).map_err(|e| failed(e.to_string()))
 }
 
 /// Opens one of our pages in the browser.
@@ -194,6 +208,7 @@ fn main() {
             choose_path,
             choose_logo,
             choose_export,
+            open_in_pixinsight,
             open_page,
             open_video,
             reveal,

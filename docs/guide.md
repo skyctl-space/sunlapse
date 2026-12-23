@@ -15,6 +15,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 
 # source = "/Volumes/ASTRODRIVE/skyctl"       # SkyCtl's data
 # ffmpeg = "/path/to/ffmpeg"
+# pixinsight = "/path/to/PixInsight.app"      # only if it is not where it is usually installed
 # allow_internal_disk = true
 
 [rules]
@@ -169,6 +170,30 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 |---|---|
 | Color curves | one for each of red, green and blue, and one for all three after them. *Start from…* has a few colors to begin with |
 | Local contrast | brings out faint structure of the size *Radius*. *Amount* is how much of it is mixed in; a lower *Limit* keeps noise down |
+
+### Color with PixInsight
+
+If you have [PixInsight](https://pixinsight.com), a process icon of yours can run on every frame. *Color with* at the top of the panel has the choice:
+
+| | |
+|---|---|
+| SunLapse | the curves and the local contrast of the panel. Nothing else is needed |
+| PixInsight | the icon gets the frame sharpened and gray, and makes the color |
+| Both | the icon gets the frame in the color of the panel |
+
+To make a process icon from what you did to one frame:
+
+1. *Open in PixInsight* takes the frame there, as the icon will get it.
+2. Process it as you like. Work on the picture itself, not on a preview, and without masks: every frame comes alone.
+3. Right-click the picture and choose *Load History Explorer*. Drag the small triangle at the lower left of that window onto the workspace. This makes one icon with all your steps.
+4. In the menu, *Process*, *Process Icons*, *Save Process Icons*.
+5. *Choose…* that file in SunLapse. If it has several icons, a menu lets you pick one. An icon called `sunlapse` is taken first.
+
+PixInsight is too slow to follow your hand, so the frame is shown without it. *Try on this frame* runs the icon on that one, in about 15 seconds. *Update video* runs it on all, at about two seconds a frame. SunLapse starts a PixInsight of its own for this and ends it afterwards; the one you have open is left alone.
+
+An icon made on a gray frame is for *PixInsight*, one made on a frame in color for *Both*.
+
+On the command line it is `sunlapse look 2026-12-22 --pixinsight icons.xpsm`, with `--icon NAME` for one of several and `--after-color` for *Both*. `--no-pixinsight` goes back.
 
 ### Curves
 

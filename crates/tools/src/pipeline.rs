@@ -2,6 +2,7 @@
 
 use crate::develop::{self, Job};
 use crate::export::{self, Export};
+use crate::pixinsight::{PixInsight, Task};
 use crate::process::go_on;
 use crate::{render, Config};
 use anyhow::{bail, ensure, Context, Result};
@@ -181,6 +182,10 @@ impl Pipeline<'_> {
     /// Runs what is out of date, and only that. `s` is what was decided when it began; what the user changes meanwhile is for the next run.
     pub fn run(&self, s: &mut Session) -> Result<()> {
         ensure!(s.kept().count() >= 2, "only {} frames are kept: nothing to make a video of", s.kept().count());
+        if s.process().is_some() && s.first_stale().is_some_and(|t| t <= Stage::Finish) {
+            // to know it now is better than after the sharpening
+            self.pixinsight()?;
+        }
         // from here on a change of the settings begins a new version
         let used = s.looks.used();
         s.close_versions(&used);
@@ -200,7 +205,7 @@ impl Pipeline<'_> {
                 Stage::Render => self.render(s),
             };
             if r.is_ok() && n >= 5 {
-                s.pace.insert(stage.to_string(), t.elapsed().as_secs_f64() / n as f64);
+                s.pace.insert(s.pace_name(stage), t.elapsed().as_secs_f64() / n as f64);
             }
             // also after an error: some frames may be finished
             s.save_work()?;
@@ -353,9 +358,36 @@ impl Pipeline<'_> {
         self.note(format!("color {}", s.looks.number(Kind::Color, &s.looks.used()).unwrap_or(0)));
         self.note_left_out("color", &look.left_out);
         let b = self.begin(s, Stage::Calibrate, Stage::Finish)?;
-        let r = develop::color(&b.jobs, &look.settings, self.stop, &|n| b.done(n));
+        let r = if look.settings.pixinsight.is_some() {
+            let targets: Vec<PathBuf> = b.jobs.iter().map(|j| j.1.clone()).collect();
+            self.in_pixinsight(s, &b.part, &targets, &|n| fits::read_sharpened(&b.jobs[n].0), &|n| b.done(n))
+        } else {
+            develop::color(&b.jobs, &look.settings, self.stop, &|n| b.done(n))
+        };
         b.end(s);
         r
+    }
+
+    fn pixinsight(&self) -> Result<PixInsight> {
+        let p = self.config.pixinsight_program();
+        p.map(PixInsight).context("The color uses PixInsight, which was not found. Choose it in the settings, or color with SunLapse alone")
+    }
+
+    /// Colors sharpened pictures (width, height, pixels) with the process icon that the session uses. `work` is a folder for what is in between.
+    pub fn in_pixinsight(
+        &self,
+        s: &Session,
+        work: &Path,
+        targets: &[PathBuf],
+        sharpened: &(dyn Fn(usize) -> Result<(usize, usize, Vec<f32>)> + Sync),
+        done: &dyn Fn(usize) -> Result<()>,
+    ) -> Result<()> {
+        let color = s.color()?.settings;
+        let (p, icons) = s.process().context("no process icon is chosen")?;
+        ensure!(icons.is_file(), "the file with the process icon \"{}\" is gone; choose it again", p.icon);
+        self.note(format!("PixInsight runs \"{}\" of {}", p.icon, p.from));
+        let make = |n: usize, to: &Path| develop::for_pixinsight(&color, p.alone, sharpened(n)?, to);
+        self.pixinsight()?.finish(&Task { icons: &icons, icon: &p.icon, make: &make, targets, work }, self.stop, done)
     }
 
     /// The video of a session. Versions before 1.0 also made a small one, and could leave this one out: then it is that one.

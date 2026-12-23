@@ -215,7 +215,7 @@ async function show() {                                    // one at a time; wha
   }
   busy = false;
 }
-const sized = l => l.p.show === 'stack' || l.p.show === 'live' && facts.stack ? s.size.stack : s.size.aligned || s.size.now;
+const sized = l => l.p.show === 'stack' || l.p.show === 'live' && facts.stack || l.p.show === 'processed' && !s.size.aligned ? s.size.stack : s.size.aligned || s.size.now;
 /** Where the picture goes, in CSS pixels. */
 function place(l, zoomed = zoom) {
   const c = $('picture'), w = c.clientWidth, h = c.clientHeight, b = l.main.ready;
@@ -360,7 +360,7 @@ const choose = attempt(async () => { const file = tauri ? await shell('choose_lo
 
 // ---- the header ----------------------------------------------------------------------------------------------------------------
 const nameOf = path => path.split(/[\\/]/).pop();
-const runsHere = () => work.running && !work.export && s && work.date === s.date;
+const runsHere = () => work.running && !work.export && !work.trying && s && work.date === s.date;
 function news() {                                          // what is decided but not in the video
   const n = s.next, p = [];
   if (n.sharpening) p.push('new sharpening');
@@ -375,17 +375,17 @@ function head() {
   document.body.classList.toggle('empty', !s);
   $('day').firstElementChild.textContent = s ? called(s.date, true) : 'Choose a day'; $('day').title = s?.pictures?.folder || '';
   $('going').hidden = $('stop').hidden = !running; $('doing-more').hidden = !s; $('next').hidden = running; $('run').hidden = running || !s; $('video').hidden = !s;
-  $('doing-more').hidden ||= !!work.export;
+  $('doing-more').hidden ||= !!work.export || work.trying; $('bar').hidden = !!work.trying;
   $('stop').disabled = stopping; $('stop').textContent = stopping ? 'Stopping…' : 'Stop';
   if (running) {
     const part = work.part || 0, n = Math.round(part * work.frames);
     $('bar').setAttribute('aria-valuenow', Math.round(part * 100)); $('bar').firstElementChild.style.transform = `scaleX(${part})`;
-    const t = [work.export ? `Exporting ${nameOf(work.export)}, ${Math.round(part * 100)} %` : work.step ? `${DOING[work.stage]}${work.stage === 'render' || !work.frames ? '' : ` ${n} of ${work.frames}`}` : `Reading the stacks, ${Math.round(part * 100)} %`];
+    const t = [work.trying ? 'PixInsight is working on one frame' : work.export ? `Exporting ${nameOf(work.export)}, ${Math.round(part * 100)} %` : work.step ? `${work.stage === 'finish' && s?.date === work.date && s.looks.color.settings.pixinsight ? 'Coloring in PixInsight' : DOING[work.stage]}${work.stage === 'render' || !work.frames ? '' : ` ${n} of ${work.frames}`}` : `Reading the stacks, ${Math.round(part * 100)} %`];
     if (work.step) t.push(`step ${work.step} of ${work.steps}`);
     if (work.left != null) t.push(`${about(work.left)} left`);
     $('doing').textContent = (s?.date === work.date ? '' : called(work.date) + ': ') + t.join(', ');
   } else if (s) {
-    const n = kept().length, stopped = work.stopped && !work.export && work.date === s.date && fresh && stoppedAt === turn;
+    const n = kept().length, stopped = work.stopped && !work.export && !work.trying && work.date === s.date && fresh && stoppedAt === turn;
     $('next').replaceChildren(...(stopped ? ['Stopped. Finished frames are kept, the next video goes on from there. ']
       : !s.video ? [s.frames.some(f => f.processed) ? 'No video yet. ' : `Adjust the picture, then make the video of ${count(n, 'frame')}. `] : !fresh ? [el('span', { className: 'soft', textContent: `The video is up to date: ${count(n, 'frame')}, ${Math.round(n / s.fps)} s` })]
       : [`Not in the video yet: ${fresh}. `]), ...(s.next.stale ? [el('span', { className: 'soft num', textContent: big(about(s.next.seconds)) })] : []));
@@ -443,6 +443,7 @@ function badge() {
   let text = '', color = '';
   if (making) [text, color] = ['Making this picture…', 'blue'];
   else if (!f.verdict.keep) [text, color] = [f.verdict.by_user ? 'Left out by you' : `Left out: ${cause(f).toLowerCase()}, ${brief(f.verdict.reason)}`, 'coral'];
+  else if (view === 'processed' && p.show === 'live' && draft.color.pixinsight) [text, color] = [painter() === 'alone' ? 'Gray: PixInsight has not colored this frame yet' : 'Not finished: PixInsight comes after this', 'amber'];
   else if (p.lost) [text, color] = [`There is no ${NAMES[view].toLowerCase()} picture of this frame yet. This is the stack.`, 'amber'];
   else if (adjusted(view)) {
     if (p.show !== 'live' && p.key !== s.keys.new[view]) text = 'As in the video';
@@ -522,7 +523,7 @@ function list() {
         const f = s.frames[i];
         return el('div', { className: 'item' },
           el('button', { className: 'row', title: (f.verdict.keep ? f.note : f.verdict.reason) || '', data: { id: 'f' + i, frame: i }, onclick: () => go(i) },
-            el('img', { src: address(i, small(i), 'thumb'), alt: '', loading: 'lazy', decoding: 'async' }), el('span', { className: 'num', textContent: time(f.clock) }), el('span', { className: 'why soft cut', textContent: why(f) })),
+            seen(el('img', { alt: '', decoding: 'async', data: { src: address(i, small(i), 'thumb') } })), el('span', { className: 'num', textContent: time(f.clock) }), el('span', { className: 'why soft cut', textContent: why(f) })),
           el('button', { textContent: g.keep ? 'Take back' : 'Leave out', tabIndex: -1, aria: { label: `${g.keep ? 'Take back' : 'Leave out'} ${time(f.clock)}` }, onclick: () => decide([i], g.keep) }));
       })]), ...(s.skipped.length ? [el('div', { className: 'group' }, el('h3', {}, 'Files not used ', el('span', { className: 'soft num', textContent: s.skipped.length }))),
         ...s.skipped.slice(0, 200).map(([name, reason]) => el('p', { className: 'unused', title: `${name}: ${reason}` }, el('span', { className: 'cut', textContent: name }), el('span', { className: 'soft', textContent: reason })))] : []), !groups.length && el('p', { className: 'soft', textContent: 'Every frame is in the video, and none looked worse than the others.' }));
@@ -550,6 +551,10 @@ function list() {
   $('realign').hidden = s.next.field || gain < 1 || !z.aligned || work.running; $('realign').textContent = `Align again for ${gain} % more picture`;
   $('realign').title = 'Makes every frame again, ' + about(s.disk.again);
 }
+
+/** A small picture is fetched when its row comes into view: hundreds of them at once would keep the large one waiting. */
+const looker = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { e.target.src = e.target.dataset.src; looker.unobserve(e.target); } }, { root: $('list'), rootMargin: '300px' });
+const seen = img => (looker.observe(img), img);
 
 const SORTS = { header: 'time in the headers', clock: 'time in the names', name: 'name', file: 'date of the files' };
 /** How the pictures of a folder were put in order, and what else could be taken. */
@@ -712,7 +717,8 @@ const sharpeningParts = d => [
 ];
 let channel = 'all';
 const CHANNELS = { all: 'All', red: 'Red', green: 'Green', blue: 'Blue' };
-const colorParts = d => [
+const colorParts = d => [painters(), ...(painter() ? [processPart()] : []), ...(painter() === 'alone' ? [] : ownColor(d))];
+const ownColor = d => [
   part('Color curves', el('select', { aria: { label: 'Start from a color' }, data: { id: 'tint' }, onchange: e => { const [red, green, blue] = TINTS[e.target.value](); edit('the color curves', d => Object.assign(d, { all: flat(), red, green, blue })); look(); } },
       el('option', { textContent: 'Start from…', value: '', selected: true, disabled: true }), ...Object.keys(TINTS).map(t => el('option', { textContent: t, value: t }))),
     el('div', { className: 'curvetabs' }, el('div', { className: 'seg', role: 'group', aria: { label: 'Curve' } }, ...Object.entries(CHANNELS).map(([c, t]) => el('button', { className: c, textContent: t, aria: { pressed: c === channel }, data: { id: 'channel ' + c }, onclick: () => { channel = c; look(); } }))),
@@ -726,6 +732,51 @@ const colorParts = d => [
       knob('Limit', what, d => d.contrast[i]?.limit, (d, v) => (d.contrast[i].limit = v), { min: 1, max: 10, most: 64, step: .1, digits: 1, tip: 'How strong the contrast may get in even areas. Less keeps noise down' })); }),
     !d.contrast.length && el('p', { className: 'soft', textContent: 'None. Add one to bring out faint structure.' })),
 ];
+// ---- color with PixInsight ---------------------------------------------------------------------------------------------------------
+let wish = '', howTo = null;                               // what was chosen before there is a process icon; whether the steps are open
+/** What colors the picture: SunLapse (''), a process icon of PixInsight ('alone'), or one after the other ('after'). */
+const painter = () => { const p = draft.color.pixinsight; return p ? p.alone ? 'alone' : 'after' : wish; };
+function paintWith(w) {
+  const p = draft.color.pixinsight, last = p || mem.process?.date === s.date && mem.process.process;
+  if (p) keep('process', { date: s.date, process: plain(p) }); // to come back to it
+  wish = last ? '' : w; if (view !== 'processed') view = 'processed';
+  if (last && (p || w)) edit(w ? 'coloring with PixInsight' : 'coloring without PixInsight', d => { if (w) d.pixinsight = { ...last, alone: w === 'alone' }; else delete d.pixinsight; });
+  look();
+}
+const chooseIcons = attempt(async () => {
+  const file = await pickPath('icons', 'Choose the file with your process icons'); if (!file) return;
+  if (playing) play(false);
+  await flush(); const old = plain(draft.color), alone = painter() !== 'after';
+  await change('process', { file, alone }); wish = ''; howTo = null; view = 'processed'; compare = 'after';
+  undo.push({ text: 'the process icon', run: () => change('adjust', { color: old }) }); refresh();
+});
+const tryOne = attempt(async () => { view = 'processed'; compare = 'after'; await start('try', { date: s.date, frame: s.frames[at].name }); });
+const openThere = attempt(async () => { await flush(); await shell('open_in_pixinsight', { date: s.date, frame: s.frames[at].name, alone: painter() !== 'after' }); });
+const painters = () => el('div', { className: 'paint' }, el('span', { className: 'soft', textContent: 'Color with' }), el('div', { className: 'seg', role: 'group', aria: { label: 'Color with' } },
+  ...[['', 'SunLapse', 'The curves and the local contrast here'], ['alone', 'PixInsight', 'A process icon of yours makes the color'], ['after', 'Both', 'First the curves here, then a process icon of yours']]
+    .map(([w, textContent, title]) => el('button', { textContent, title, aria: { pressed: w === painter() }, data: { id: 'paint ' + w }, onclick: () => w !== painter() && paintWith(w) }))));
+function processPart() {
+  const w = painter(), p = draft.color.pixinsight, icons = s.looks.color.process?.icons || [], b = t => el('b', { textContent: t });
+  const one = el('button', { textContent: 'Try on this frame', data: { id: 'try' }, onclick: tryOne });
+  syncs.push(() => {
+    const has = !unsaved('processed') && made(at, 'processed', s.keys.new.processed), on = work.running && work.trying;
+    one.disabled = !p || !s.pixinsight || work.running || has; one.textContent = on ? 'Trying…' : 'Try on this frame';
+    one.title = !p ? 'Choose a process icon first' : has ? 'This frame has it already' : work.running && !on ? 'Wait until the work that is going on is done' : 'Runs the icon on this frame alone. PixInsight takes a while to start';
+  });
+  return part('Process icon', el('button', { className: 'flat', textContent: p ? 'Change…' : 'Choose…', title: 'A file with process icons (.xpsm)', data: { id: 'icons' }, onclick: chooseIcons }),
+    !s.pixinsight && el('p', { className: 'amber' }, 'PixInsight was not found. ', el('button', { className: 'link', textContent: 'Choose it in the settings', data: { id: 'where' }, onclick: settings })),
+    p && el('div', { className: 'icon' }, el('span', { className: 'cut', textContent: p.from, title: p.from }), icons.length > 1
+      ? el('select', { aria: { label: 'Process icon' }, data: { id: 'process' }, onchange: e => { edit('the process icon', d => (d.pixinsight.icon = e.target.value)); look(); } }, ...icons.map(i => el('option', { textContent: i, value: i, selected: i === p.icon })))
+      : el('span', { className: 'soft cut', textContent: p.icon })),
+    el('p', { className: 'soft', textContent: w === 'after' ? 'It gets every frame with the color made below.' : 'It gets every frame sharpened and gray, and makes the color.' }),
+    el('div', { className: 'two' }, el('button', { textContent: 'Open in PixInsight', title: 'Opens this frame there, as the icon will get it', disabled: !s.pixinsight, data: { id: 'open there' }, onclick: openThere }), one),
+    el('details', { className: 'how', open: howTo ?? !p, ontoggle: e => (howTo = e.target.open === !p ? null : e.target.open) }, el('summary', { data: { id: 'how' } }, icon('down'), 'How to make a process icon'),
+      el('ol', {}, el('li', {}, b('Open in PixInsight'), ' takes this frame there.'),
+        el('li', {}, 'Process it as you like. Work on the picture itself, not on a preview, and without masks: every frame comes alone.'),
+        el('li', {}, 'Right-click the picture and choose ', b('Load History Explorer'), '. Drag the small triangle at the lower left of that window onto the workspace. This makes one icon with all your steps.'),
+        el('li', {}, 'In the menu, ', b('Process, Process Icons, Save Process Icons'), '.'),
+        el('li', {}, b(p ? 'Change' : 'Choose'), ' that file here, and try it on a frame.'))));
+}
 /** The versions of these settings, what they came from, and where they are used. */
 function versions(k) {
   const v = s.looks[k], list = [...(k === 'color' && (v.now === 0 || v.video === 0) ? [{ number: 0 }] : []), ...v.versions], one = list.find(x => x.number === v.now);
@@ -751,7 +802,7 @@ function look() {
   $('export-end').hidden = true; $('revert-line').hidden = !(s.next.sharpening || s.next.color) || n.sharpening.video == null || n.color.video == null;
   all('#best button').forEach(b => b.setAttribute('aria-current', +b.dataset.frame === at));
   // the panel is built again only when its parts are others; a value moves in the slider that is there
-  const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString()].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
+  const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString(), painter(), draft.color.pixinsight, s.pixinsight].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
   if (sign !== looked && !pressed) {
     looked = sign; syncs = []; editor = null;
     refill($('best'), el('span', { className: 'soft', textContent: 'Sharp frames' }), ...s.tune_on.map(i => el('button', { className: 'num', textContent: time(s.frames[i].clock), title: 'Shows this frame, one of the sharpest of the day (S)', data: { id: 'best' + i, frame: i }, aria: { current: i === at }, onclick: () => go(i) })));
@@ -839,7 +890,7 @@ async function put(key, value) {
   settingRows();
 }
 function settingRows() {
-  const { stacks, sessions, ffmpeg } = set, setup = sessions.state === 'unset';
+  const { stacks, sessions, ffmpeg, pixinsight } = set, setup = sessions.state === 'unset';
   const ask = (key, what, title) => el('button', { textContent: 'Choose…', aria: { label: title }, data: { id: 'set ' + key }, onclick: async () => { const p = await pickPath(what, title); if (p) await put(key, p); } });
   const clear = (key, text) => el('button', { textContent: text, data: { id: 'clear ' + key }, onclick: () => put(key, null) });
   const help = () => el('button', { textContent: 'How to get it', data: { id: 'help' }, onclick: attempt(() => openPage('install')) });
@@ -861,6 +912,9 @@ function settingRows() {
       ask('sessions', 'folder', 'Choose where the videos and working files go'), sessions.state === 'internal' && el('button', { textContent: 'Use it anyway', data: { id: 'internal' }, onclick: () => put('allow_internal_disk', true) })),
     ffmpeg.own ? row(true, 'ffmpeg', ', makes the video file', [say('Comes with SunLapse.')])
       : program('ffmpeg', ffmpeg, 'ffmpeg', 'ffmpeg', ', makes the video file', ffmpeg.state === 'ok' ? [] : [say('It was not found, and no video can be made without it.', 'amber')]),
+    row(pixinsight.state === 'ok' || !pixinsight.chosen, 'PixInsight', ', only if you want its color', [pixinsight.path && path(pixinsight.path),
+      pixinsight.state !== 'ok' && say(pixinsight.chosen ? `${pixinsight.chosen} is not there now.` : 'Not found, and not needed: SunLapse colors by itself.', pixinsight.chosen ? 'amber' : 'soft'),
+      say('In Color, a process icon of yours can run on every frame.')].filter(Boolean), ask('pixinsight', 'program', 'Choose PixInsight'), pixinsight.chosen && clear('pixinsight', 'Find it again')),
     row(true, 'New versions', '', [updates(), say('GitHub is asked when SunLapse starts, and once a day. Nothing is installed before you say so.')]));
   $('set-title').textContent = setup ? 'Set up SunLapse' : 'Settings';
   $('set-text').textContent = setup ? 'It needs a folder for the videos and the files they are made of.' : ''; $('set-text').hidden = !setup;
@@ -926,7 +980,7 @@ async function open(date) {
   if (playing) play(false);
   await flush();
   const v = await call('session', { date });
-  undo = []; base = {}; from = null; asking = false; edition++; broken.clear(); facts = { i: -1 }; compare = 'after'; drawn = null; looked = listed = ''; turn++; toast();
+  undo = []; base = {}; from = null; asking = false; wish = ''; howTo = null; edition++; broken.clear(); facts = { i: -1 }; compare = 'after'; drawn = null; looked = listed = ''; turn++; toast();
   for (const c of Object.values(caches)) c.blobs.clear();
   const fresh = !v.video && !v.frames.some(f => f.processed), last = v.frames.findIndex(f => f.name === mem.frames?.[date]);
   view = !fresh && VIEWS.includes(mem.view) ? mem.view : 'processed';

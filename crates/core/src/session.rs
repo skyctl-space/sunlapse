@@ -511,9 +511,18 @@ impl Session {
         stage <= Stage::Align || self.is_current_for(Stage::Align)
     }
 
+    /// What the time of a stage is kept under: with PixInsight, coloring takes much longer.
+    pub fn pace_name(&self, stage: Stage) -> String {
+        if stage == Stage::Finish && self.process().is_some() {
+            return format!("{stage} in PixInsight");
+        }
+        stage.to_string()
+    }
+
     /// The time a stage takes for a frame: as the last time, or as measured on an M-series Mac.
     pub fn seconds_each(&self, stage: Stage) -> f64 {
-        self.pace.get(&stage.to_string()).copied().unwrap_or(match stage {
+        self.pace.get(&self.pace_name(stage)).copied().unwrap_or(match stage {
+            Stage::Finish if self.process().is_some() => 2.6,
             Stage::Blink | Stage::Render => 0.2,
             Stage::Align => 0.1,
             Stage::Calibrate => 0.6,

@@ -16,7 +16,7 @@ SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-spac
 3. sharpens them and gives them their color, the way you adjusted it,
 4. and makes the video.
 
-**It does all of this itself.** You do not need ImPPG or any other program. You adjust one frame, press *Make video*, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
+**It does all of this itself.** You do not need any other program. You adjust one frame, press *Make video*, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
 
 ## Your stacks
 
@@ -37,7 +37,7 @@ The days that SkyCtl recorded are found by themselves. For any other program, **
 - **Sharpening:** deconvolution, unsharp masks and a tone curve. **Color:** curves for red, green and blue, and local contrast. The frame follows your hand.
 - **Compare with the video** before all frames are made again, whole or split by a line.
 - **Go back and forth.** The settings of every video are kept with the day, and the next day starts with your last ones.
-- **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) can be imported, and give practically the same picture.
+- **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) can be imported, and give practically the same picture. If you have PixInsight, one of your process icons can make the color, or go on from it. The window shows how to make one.
 
 ## Export
 
@@ -65,7 +65,7 @@ SunLapse is in beta. It has been used on a Mac, with one telescope and one camer
 | [`sunlapse-develop`](crates/develop) | The adjustments: how they are saved, imported, and applied step by step |
 | [`sunlapse-stacks`](crates/stacks) | Grades the stacks and reads SkyCtl's notes about them; copied from SkyCtl and compared with it in a test |
 | [`sunlapse-core`](crates/core) | The session: verdicts, orientation, crop, what is out of date |
-| [`sunlapse-tools`](crates/tools) | Makes a day, stage by stage, and runs ffmpeg |
+| [`sunlapse-tools`](crates/tools) | Makes a day, stage by stage, and runs ffmpeg, and PixInsight if you want it |
 | [`sunlapse`](crates/cli) | The command line |
 | [`sunlapse-review`](crates/review) | What the review window shows and does, and its interface |
 | [`sunlapse-app`](crates/app) | The window (Tauri) |

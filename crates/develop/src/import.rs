@@ -92,7 +92,7 @@ pub fn pixinsight(text: &str, icon: Option<&str>) -> Result<Read<Color>> {
         children(d.root_element(), "instance").find(|n| instance.is_some() && n.attribute("id") == instance).context("the icon has no process")?;
     let steps: Vec<Node> = if class(&top) == "ProcessContainer" { children(top, "instance").collect() } else { vec![top] };
     let same = Tone::through(&[(0.0, 0.0), (1.0, 1.0)], Joined::Akima);
-    let mut c = Color { contrast: vec![], all: same.clone(), red: same.clone(), green: same.clone(), blue: same };
+    let mut c = Color { contrast: vec![], all: same.clone(), red: same.clone(), green: same.clone(), blue: same, pixinsight: None };
     let (mut left_out, mut curves) = (vec![], false);
     for n in steps.iter().filter(|n| n.attribute("enabled") != Some("false")) {
         let value = |id: &str| -> Result<f32> {

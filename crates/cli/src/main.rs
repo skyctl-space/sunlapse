@@ -12,7 +12,7 @@ use sunlapse_core::looks;
 use sunlapse_core::scan::{span, Derotate, Orient};
 use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::space;
-use sunlapse_develop::Kind;
+use sunlapse_develop::{Color, Kind};
 use sunlapse_tools::export::{Export, Mark};
 use sunlapse_tools::{Config, Event, Pipeline};
 
@@ -170,6 +170,15 @@ enum Command {
         /// The icon to use when a file has several
         #[arg(long)]
         icon: Option<String>,
+        /// Color every frame in PixInsight, with a process icon of this file (.xpsm)
+        #[arg(long, value_name = "FILE", conflicts_with = "file")]
+        pixinsight: Option<PathBuf>,
+        /// The process icon runs after our color, not instead of it
+        #[arg(long, requires = "pixinsight")]
+        after_color: bool,
+        /// Color without PixInsight again
+        #[arg(long, conflicts_with = "pixinsight")]
+        no_pixinsight: bool,
         /// Use an earlier version of the sharpening
         #[arg(long)]
         sharpening: Option<u32>,
@@ -387,15 +396,21 @@ fn real_main() -> Result<()> {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
             decide(&mut s, &frames, true, "")?;
         }
-        Command::Look { day, file, icon, sharpening, color } => {
+        Command::Look { day, file, icon, pixinsight, after_color, no_pixinsight, sharpening, color } => {
             let mut s = Session::load(&session_dir(&config, &day)?.1)?;
-            anyhow::ensure!(file.is_some() || icon.is_none(), "--icon needs the --file it is in");
+            anyhow::ensure!(file.is_some() || pixinsight.is_some() || icon.is_none(), "--icon needs the file it is in: --pixinsight or --file");
             if let Some(f) = &file {
-                s.load_look(&absolute(f)?, icon)?;
+                s.load_look(&absolute(f)?, icon.clone())?;
             }
             sharpening.map(|n| s.use_version(Kind::Sharpening, n)).transpose()?;
             color.map(|n| s.use_version(Kind::Color, n)).transpose()?;
-            if file.is_some() || sharpening.is_some() || color.is_some() {
+            if let Some(f) = &pixinsight {
+                s.use_process(&absolute(f)?, icon, !after_color)?;
+            }
+            if no_pixinsight {
+                s.adjust(&looks::Settings::Color(Color { pixinsight: None, ..s.color()?.settings }))?;
+            }
+            if file.is_some() || sharpening.is_some() || color.is_some() || pixinsight.is_some() || no_pixinsight {
                 s.save()?;
             }
             look(&s);
@@ -537,6 +552,9 @@ fn look(s: &Session) {
         println!("{} {}: {from}", looks::name(k), n.unwrap_or(0));
         let left_out = n.context("no version").and_then(|n| s.version(k, n)).map_or_else(|e| vec![format!("{e:#}")], |r| r.left_out);
         left_out.iter().for_each(|l| println!("  not taken over: {l}"));
+    }
+    if let Some((p, _)) = s.process() {
+        println!("PixInsight: \"{}\" of {}, {}", p.icon, p.from, if p.alone { "instead of the color" } else { "after the color" });
     }
 }
 

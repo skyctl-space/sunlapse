@@ -19,13 +19,13 @@ pub struct Config {
     pub sessions: Option<PathBuf>,
     pub allow_internal_disk: bool,
     pub ffmpeg: Option<PathBuf>,
+    /// Only for those who let it color their frames.
+    pub pixinsight: Option<PathBuf>,
     pub rules: Rules,
     pub video: Video,
-    /// Programs that version 0.1 needed. A settings file that names them is still good.
+    /// A program that version 0.1 needed. A settings file that names it is still good.
     #[serde(skip_serializing)]
     pub imppg: Option<IgnoredAny>,
-    #[serde(skip_serializing)]
-    pub pixinsight: Option<IgnoredAny>,
 }
 
 /// What SkyCtl calls its data folder on a drive; the second is its earlier name.
@@ -35,14 +35,17 @@ const DATA: [&str; 2] = ["skyctl", "rustflare"];
 mod usual {
     // a program opened from the Finder does not get the PATH of the shell
     pub const FFMPEG: &[&str] = &["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
+    pub const PIXINSIGHT: &[&str] = &["/Applications/PixInsight/PixInsight.app"];
 }
 #[cfg(windows)]
 mod usual {
     pub const FFMPEG: &[&str] = &[];
+    pub const PIXINSIGHT: &[&str] = &[r"C:\Program Files\PixInsight\bin\PixInsight.exe"];
 }
 #[cfg(not(any(target_os = "macos", windows)))]
 mod usual {
     pub const FFMPEG: &[&str] = &[];
+    pub const PIXINSIGHT: &[&str] = &["/opt/PixInsight/bin/PixInsight"];
 }
 
 impl Config {
@@ -137,6 +140,10 @@ impl Config {
     pub fn ffmpeg_program(&self) -> Option<PathBuf> {
         let own = Config::own_ffmpeg().filter(|_| self.ffmpeg.is_none());
         own.or_else(|| program(&self.ffmpeg, usual::FFMPEG, "ffmpeg"))
+    }
+
+    pub fn pixinsight_program(&self) -> Option<PathBuf> {
+        program(&self.pixinsight, usual::PIXINSIGHT, "PixInsight")
     }
 
     /// The ffmpeg that was installed together with this program.

@@ -1,9 +1,11 @@
-//! Running a session's stages. Only ffmpeg is a separate program, started and watched here; nothing of it is linked.
+//! Running a session's stages. ffmpeg, and PixInsight for those who want it, are separate programs, started and watched here; nothing of them
+//! is linked.
 
 pub mod config;
 pub mod develop;
 pub mod export;
 pub mod pipeline;
+pub mod pixinsight;
 pub mod process;
 pub mod render;
 

@@ -4,7 +4,7 @@ use crate::process::go_on;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use sunlapse_core::fits;
+use sunlapse_core::{fits, picture};
 use sunlapse_develop::{Color, Sharpening};
 
 /// A file to read and one to write.
@@ -51,6 +51,11 @@ pub fn color(jobs: &[Job], c: &Color, stop: &AtomicBool, done: &(dyn Fn(usize) -
         let (w, h, d) = fits::read_sharpened(from)?;
         write_jpeg(to, w, h, &c.apply(&d, w))
     })
+}
+
+/// Writes a sharpened picture (width, height, pixels) the way PixInsight gets it: grey, or in our color.
+pub fn for_pixinsight(c: &Color, alone: bool, (w, h, d): (usize, usize, Vec<f32>), to: &Path) -> Result<()> {
+    picture::write_tiff(to, w, h, &c.for_pixinsight(&d, w, alone))
 }
 
 fn write_jpeg(target: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<()> {

@@ -140,6 +140,35 @@ pub struct Color {
     pub red: Tone,
     pub green: Tone,
     pub blue: Tone,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixinsight: Option<Process>,
+}
+
+/// A process icon of PixInsight that runs on every frame (ADR 0019).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Process {
+    /// The file with the icon, which is kept beside the file with these settings.
+    pub file: String,
+    pub icon: String,
+    /// On the sharpened grey picture, instead of the color made here. Otherwise after that color.
+    pub alone: bool,
+    /// What the file was called when it was chosen.
+    #[serde(default)]
+    pub from: String,
+}
+
+impl Process {
+    /// The name under which a file is kept: from its content, given as a fingerprint.
+    pub fn name(fingerprint: &str) -> String {
+        format!("pixinsight-{fingerprint}.xpsm")
+    }
+
+    fn check(&self) -> Result<()> {
+        let middle = self.file.strip_prefix("pixinsight-").and_then(|f| f.strip_suffix(".xpsm"));
+        ensure!(middle.is_some_and(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_hexdigit())), "\"{}\" is no file with process icons", self.file);
+        ensure!(!self.icon.is_empty(), "no process icon is chosen");
+        Ok(())
+    }
 }
 
 impl Default for Color {
@@ -152,6 +181,7 @@ impl Default for Color {
             red: curve(&[(0.0, 0.0), (0.27, 0.49), (1.0, 1.0)]),
             green: curve(&[(0.0, 0.0), (1.0, 1.0)]),
             blue: curve(&[(0.0, 0.0), (0.48, 0.3), (1.0, 1.0)]),
+            pixinsight: None,
         }
     }
 }
@@ -267,7 +297,7 @@ impl Color {
             (1.0, [246.0, 236.0, 220.0]),
         ];
         let [red, green, blue] = [0, 1, 2].map(|c| Tone::through(&RAMP.map(|(x, rgb)| (x, rgb[c] / 255.0)), Joined::Straight));
-        Color { contrast: vec![], all: Tone::default(), red, green, blue }
+        Color { contrast: vec![], all: Tone::default(), red, green, blue, pixinsight: None }
     }
 
     pub fn check(&self) -> Result<()> {
@@ -277,6 +307,7 @@ impl Color {
             ensure!((1.0..=64.0).contains(&c.limit), "the limit of a local contrast is not between 1 and 64");
             ensure!((0.0..=1.0).contains(&c.amount), "the amount of a local contrast is not between 0 and 1");
         }
+        self.pixinsight.as_ref().map_or(Ok(()), Process::check)?;
         [(&self.all, "curve"), (&self.red, "red curve"), (&self.green, "green curve"), (&self.blue, "blue curve")]
             .into_iter()
             .try_for_each(|(t, name)| t.check(name))
@@ -319,6 +350,15 @@ impl Color {
 
     pub fn apply(&self, d: &[f32], w: usize) -> Vec<u8> {
         self.color(&self.local(d, w))
+    }
+
+    /// What PixInsight gets of a sharpened picture, with 16 bits: the grey picture itself, or three values for each pixel in our color.
+    pub fn for_pixinsight(&self, d: &[f32], w: usize, alone: bool) -> Vec<u16> {
+        if alone {
+            return d.iter().map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16).collect();
+        }
+        let c = [&self.red, &self.green, &self.blue].map(Tone::curve);
+        tone_curves::color16(&self.local(d, w), [&c[0], &c[1], &c[2]], &self.all.curve())
     }
 }
 
@@ -371,5 +411,11 @@ mod tests {
             assert!(s.check().is_err(), "{s:?}");
         }
         assert!(Sharpening::default().check().is_ok() && Color::default().check().is_ok());
+        let with = |file: &str| {
+            let p = Process { file: file.into(), icon: "a".into(), alone: true, from: String::new() };
+            Color { pixinsight: Some(p), ..Color::default() }.check()
+        };
+        assert!(with(&Process::name("00ff")).is_ok());
+        assert!(["../pixinsight-00.xpsm", "pixinsight-/../a.xpsm", "pixinsight-.xpsm", "/etc/hosts"].iter().all(|f| with(f).is_err()));
     }
 }

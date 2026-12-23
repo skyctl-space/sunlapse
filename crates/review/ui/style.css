@@ -104,6 +104,9 @@ aside{display:flex;flex-direction:column;min-width:0;min-height:0;background:var
 .versions small{font-size:11.5px;color:var(--soft)}.versions [aria-pressed=true] small{color:#e0e0e0}
 .versions select{width:84px;padding:0 4px}
 .icon{display:flex;align-items:center;gap:10px}.icon select{flex:1;min-width:0}
+.paint{display:flex;align-items:center;gap:10px;padding:0 0 10px}.paint .seg{flex:1}.paint .seg button{flex:1}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 4px}.two button{padding:0 6px}
+.how summary::-webkit-details-marker{display:none}.how .i{width:9px;height:6px;margin-right:8px;color:var(--soft)}.how:not([open]) .i{transform:rotate(-90deg)}.how summary{list-style:none;display:flex;align-items:center;cursor:default;min-height:26px;line-height:26px;color:#cfcfcf}.how summary:hover{color:#fff}.how ol{margin:2px 0 4px;padding-left:20px;display:grid;gap:6px;color:#cfcfcf;text-wrap:pretty}.how li::marker{color:var(--soft)}.how b{color:var(--text)}
 .part{border-top:1px solid var(--line);padding:9px 0 12px;display:grid;gap:4px}
 .name{display:flex;align-items:center;gap:8px;min-height:28px}.name h2{flex:1}.fold{display:flex;align-items:center;gap:8px;height:28px;margin-left:-6px;padding:0 6px;border:0;background:none;font-size:14px;font-weight:600}.fold .i{width:9px;height:6px;color:var(--soft)}.fold[aria-expanded=false] .i{transform:rotate(-90deg)}
 .name h3{flex:1;font-weight:400;color:#cfcfcf}

@@ -16,9 +16,10 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0010](0010-review-window.md) | The review is a crate of its own, with a Tauri window around it | Accepted |
 | [0011](0011-looks-have-versions.md) | Settings are loaded on request, kept as versions, and tried on one frame | Partly superseded by 0014 |
 | [0012](0012-releases.md) | Installers for Mac and Windows, unsigned, with ffmpeg inside | Accepted |
-| [0013](0013-own-sharpening-and-color.md) | Sharpen and color with crates of our own | Accepted |
+| [0013](0013-own-sharpening-and-color.md) | Sharpen and color with crates of our own | Accepted, revised by 0019 |
 | [0014](0014-adjust-live-and-first.md) | Adjustments are seen live, and come first on a new day | Accepted |
 | [0015](0015-full-video-and-export.md) | A run makes the full video; a smaller copy is an extra step | Accepted |
 | [0016](0016-derotation-from-the-pictures.md) | The turning of the field is measured in the pictures | Accepted |
 | [0017](0017-updates.md) | The app updates itself when it is told to | Accepted |
 | [0018](0018-any-folder-of-pictures.md) | Any folder of pictures can be a day | Accepted |
+| [0019](0019-pixinsight-for-those-who-have-it.md) | PixInsight can color the frames, for those who have it | Accepted |

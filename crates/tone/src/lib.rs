@@ -27,14 +27,22 @@ pub fn histogram(d: &[f32], bins: usize) -> Vec<u32> {
 /// Colors a grey picture: a curve for red, green and blue each, then one for all three, as PixInsight does it. Three bytes a pixel.
 pub fn color(d: &[f32], rgb: [&Curve; 3], all: &Curve) -> Vec<u8> {
     // more grey levels than a byte has, because the curves can be steep
-    const LEVELS: usize = 1 << 14;
-    let table: Vec<[u8; 3]> = (0..=LEVELS)
+    colored::<_, { 1 << 14 }>(d, rgb, all, |v| (v * 255.0).round() as u8)
+}
+
+/// The same with 16 bits for each color, for a program that goes on with it.
+pub fn color16(d: &[f32], rgb: [&Curve; 3], all: &Curve) -> Vec<u16> {
+    colored::<_, { 1 << 16 }>(d, rgb, all, |v| (v * 65535.0).round() as u16)
+}
+
+fn colored<T: Copy + Default + Send + Sync, const LEVELS: usize>(d: &[f32], rgb: [&Curve; 3], all: &Curve, put: impl Fn(f32) -> T) -> Vec<T> {
+    let table: Vec<[T; 3]> = (0..=LEVELS)
         .map(|i| {
             let v = i as f32 / LEVELS as f32;
-            rgb.map(|c| (all.at(c.at(v)) * 255.0).round() as u8)
+            rgb.map(|c| put(all.at(c.at(v))))
         })
         .collect();
-    let mut o = vec![0; d.len() * 3];
+    let mut o = vec![T::default(); d.len() * 3];
     o.par_chunks_mut(3 << 14).zip(d.par_chunks(1 << 14)).for_each(|(o, d)| {
         o.as_chunks_mut::<3>().0.iter_mut().zip(d).for_each(|(o, v)| o.copy_from_slice(&table[(v.clamp(0.0, 1.0) * LEVELS as f32).round() as usize]));
     });
@@ -58,5 +66,6 @@ mod tests {
         let red = Curve::new(&[(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)], Join::Straight);
         let (same, none) = (Curve::default(), Curve::new(&[(0.0, 0.0)], Join::Straight));
         assert_eq!(color(&[0.0, 0.25, 1.0], [&red, &same, &none], &same), [0, 0, 0, 128, 64, 0, 255, 255, 0]);
+        assert_eq!(color16(&[0.25, 1.0], [&red, &same, &none], &same), [32768, 16384, 0, 65535, 65535, 0]);
     }
 }

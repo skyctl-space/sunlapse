@@ -29,6 +29,8 @@ struct Work {
     running: bool,
     /// Only the stacks are read, so that the day can be adjusted; nothing is made of it yet.
     opening: bool,
+    /// One frame is colored in PixInsight, to see what comes out.
+    trying: bool,
     /// The finished video is copied to this file, in another size.
     export: Option<PathBuf>,
     /// The last run was ended by the user.
@@ -63,7 +65,7 @@ impl Work {
     fn json(&self) -> Value {
         let step = self.plan.iter().position(|p| Some(p.stage) == self.stage).map(|n| n + 1);
         json!({
-            "running": self.running, "opening": self.opening, "export": self.export, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
+            "running": self.running, "opening": self.opening, "trying": self.trying, "export": self.export, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
             "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "color": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
         })
     }
@@ -199,6 +201,13 @@ impl Review {
                     s.load_look(&file, Some(icon)).map(|_| ())
                 })
             }
+            // a file with process icons of PixInsight, to run one of them instead of our color or after it
+            "process" => {
+                let (file, alone) = (PathBuf::from(a["file"].as_str().context("which file?")?), a["alone"].as_bool().context("alone or not?")?);
+                self.change(date()?, |s| s.use_process(&file, None, alone).map(|_| ()))
+            }
+            // one frame through PixInsight
+            "try" => self.try_one(date()?, a["frame"].as_str().context("which frame?")?),
             // settings as they are in the window now
             "adjust" => {
                 let new = [
@@ -227,7 +236,9 @@ impl Review {
                 let open = lock(&self.open).clone().filter(|s| s.date == date);
                 let s = open.map_or_else(|| self.session(date), Ok)?;
                 let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
-                let how = live::Wanted { sharpening: &sharpening, color: (a["show"] != "calibrated").then_some(&color), full: a["full"] == true };
+                // PixInsight takes its time: here is only what it gets
+                let grey = a["show"] == "calibrated" || color.pixinsight.as_ref().is_some_and(|p| p.alone);
+                let how = live::Wanted { sharpening: &sharpening, color: (!grey).then_some(&color), full: a["full"] == true };
                 self.live.make(&s, f, &how)
             }
             "curve" => {
@@ -307,11 +318,12 @@ impl Review {
             Some(p) if !c.allow_internal_disk && space::on_internal_disk(p).unwrap_or(false) => "internal",
             Some(_) => "ok",
         };
-        let ffmpeg = c.ffmpeg_program();
+        let (ffmpeg, pixinsight) = (c.ffmpeg_program(), c.pixinsight_program());
         json!({
             "file": self.file, "ready": sessions == "ok" && ffmpeg.is_some(),
             "stacks": { "chosen": c.source, "found": stacks },
             "sessions": { "path": c.sessions, "state": sessions, "free": c.sessions.as_ref().and_then(|p| config::free(p)) },
+            "pixinsight": { "chosen": c.pixinsight, "path": pixinsight, "state": if pixinsight.is_some() { "ok" } else { "missing" } },
             "ffmpeg": { "chosen": c.ffmpeg, "path": ffmpeg, "state": if ffmpeg.is_some() { "ok" } else { "missing" }, "own": ffmpeg.is_some() && ffmpeg == Config::own_ffmpeg() },
         })
     }
@@ -321,7 +333,7 @@ impl Review {
         ensure!(!lock(&self.work).running, "Wait until the video is made: it uses these settings");
         let path = |p: &Path| p.to_string_lossy().to_string().into();
         let new = match (key, value) {
-            ("source" | "ffmpeg", Value::Null) => None,
+            ("source" | "ffmpeg" | "pixinsight", Value::Null) => None,
             ("allow_internal_disk", Value::Bool(b)) => Some((*b).into()),
             (_, Value::String(p)) if Path::new(p).is_absolute() => {
                 let p = Path::new(p);
@@ -331,7 +343,7 @@ impl Review {
                         ensure!(p.is_dir(), "there is no folder {}", p.display());
                         Some(path(p))
                     }
-                    "ffmpeg" => {
+                    "ffmpeg" | "pixinsight" => {
                         config::executable(p).with_context(|| format!("{} is not a program", p.display()))?;
                         Some(path(p))
                     }
@@ -414,6 +426,41 @@ impl Review {
             *lock(&exported) = Some(to);
             Ok(())
         })
+    }
+
+    /// Colors one frame in PixInsight and keeps it as a preview, for a look at it before all of them are done.
+    fn try_one(&self, date: &str, frame: &str) -> Result<Value> {
+        let (s, config) = (self.session(date)?, self.config());
+        let f = s.frames[index(&s, frame)?].clone();
+        ensure!(s.process().is_some(), "no process icon is chosen yet");
+        let start = Work { trying: true, date: date.into(), ..Work::default() };
+        self.start(start, move |work, stop| {
+            lock(work).since = Some(Instant::now());
+            let to = s.dir.join(picture::FOLDER).join("trying");
+            let _ = std::fs::remove_dir_all(&to);
+            std::fs::create_dir_all(&to)?;
+            let p = Pipeline { config: &config, events: &|_| {}, stop };
+            let made = to.join("made.jpg");
+            let r = p
+                .in_pixinsight(&s, &to, std::slice::from_ref(&made), &|_| live::sharpened(&s, &f), &|_| Ok(()))
+                .and_then(|_| picture::keep(&s, &f.name, &s.wanted(Stage::Finish), &made));
+            let _ = std::fs::remove_dir_all(&to);
+            r
+        })
+    }
+
+    /// PixInsight, and a file with the frame as a process icon will get it: sharpened, and in our color unless the icon works `alone`.
+    pub fn for_pixinsight(&self, date: &str, frame: &str, alone: bool) -> Result<(PathBuf, PathBuf)> {
+        ensure!(is_known(date), "which day?");
+        let program = self.config().pixinsight_program().context("PixInsight was not found; choose it in the settings")?;
+        let s = self.session(date)?;
+        let f = &s.frames[index(&s, frame)?];
+        let dir = s.dir.join(picture::FOLDER).join(picture::HANDED);
+        std::fs::create_dir_all(&dir)?;
+        // it is the name of the window there
+        let to = dir.join(format!("SunLapse_{}_{}.tif", f.clock, if alone { "sharpened" } else { "color" }));
+        sunlapse_tools::develop::for_pixinsight(&s.color()?.settings, alone, live::sharpened(&s, f)?, &to)?;
+        Ok((program, to))
     }
 
     /// The file of the settings in use, to show it in the Finder.
@@ -576,6 +623,7 @@ impl Review {
                 "video": made.map(|v| json!({ "calibrated": v.calibrate, "processed": v.finish })),
             },
             "also": also,
+            "pixinsight": self.config().pixinsight_program().is_some(),
             "video": made.map(|v| json!({ "at": v.at, "size": size_of(&file), "seconds": v.frames.len() as f64 / s.video.fps })),
             "next": {
                 "stale": s.first_stale().map(|t| t.to_string()),
@@ -623,6 +671,9 @@ impl Review {
         let icons = text.and_then(|t| sunlapse_develop::icons(&t).ok()).unwrap_or_default();
         v["icon"] = json!(s.looks.color_icon.clone().or_else(|| icons.first().cloned()));
         v["icons"] = json!(icons);
+        if let Some((_, f)) = s.process().filter(|_| k == Kind::Color) {
+            v["process"] = json!({ "icons": std::fs::read_to_string(f).ok().and_then(|t| sunlapse_develop::icons(&t).ok()) });
+        }
         v
     }
 
@@ -871,7 +922,9 @@ mod tests {
         assert_eq!((&v["frames"][1]["clock"], &v["pictures"]["by"], &v["pictures"]["numbered"]), (&json!("145603"), &json!("clock"), &json!(false)));
         assert!(r.at("/2026-12-20%20AS_P25/14_55_18_ap9/stack/-", "thumb").is_ok());
         assert_eq!(open(&pictures).unwrap()["session"], json!(true));
+        // the drives that are connected may have days of their own
         let days = r.call("days", &json!({})).unwrap();
+        let days: Vec<&Value> = days.as_array().unwrap().iter().filter(|d| d["session"] == true).collect();
         assert_eq!((&days[0]["date"], &days[1]["date"], &days[1]["day"]), (&json!("2026-12-22"), &json!("2026-12-20 AS_P25"), &json!("2026-12-20")));
         let order = |date: &str, a: Value| r.call("order", &json!({ "date": date, "by": a["by"], "minutes": a["minutes"] }));
         assert!(order("2026-12-20 AS_P25", json!({ "by": "header" })).is_err() && order("2026-12-22", json!({ "by": "name" })).is_err());
@@ -905,6 +958,10 @@ mod tests {
             ("use", json!({ "date": "2026-12-22", "sharpening": 7 })),
             ("adjust", json!({ "date": "2026-12-22", "sharpening": { "sigma": -1 } })),
             ("icon", json!({ "date": "2026-12-22", "icon": "x" })),
+            ("process", json!({ "date": "2026-12-22", "alone": true })),
+            ("process", json!({ "date": "2026-12-22", "alone": true, "file": "/etc/hosts" })),
+            ("try", json!({ "date": "2026-12-22", "frame": FIRST })),
+            ("adjust", json!({ "date": "2026-12-22", "color": { "pixinsight": { "file": "../x.xpsm", "icon": "a", "alone": true } } })),
             ("drop", json!({ "date": "2026-12-22", "stages": ["render"] })),
             ("look", json!({ "date": "2026-12-22", "file": "/etc/hosts" })),
             ("format", json!({})),
@@ -967,6 +1024,44 @@ mod tests {
         assert_eq!((&v["looks"]["sharpening"]["now"], &v["looks"]["sharpening"]["versions"][1]["open"]), (&json!(2), &json!(true)));
         let v = r.call("use", &json!({ "date": "2026-12-22", "sharpening": 1 })).unwrap();
         assert_eq!(v["looks"]["sharpening"]["settings"]["iterations"], json!(40));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_process_icon_of_pixinsight_is_part_of_the_color() {
+        let (r, root) = review("process");
+        let d: Vec<f32> = (0..100 * 80).map(|i| if (i % 100) > 40 { 0.6 } else { 0.01 }).collect();
+        sunlapse_stacks::fits::write(&root.join("none.fits"), 100, 80, &d, true, &[]).unwrap();
+        std::fs::write(root.join("pi"), "").unwrap();
+        for (key, value) in [("sessions", json!(root)), ("allow_internal_disk", json!(true)), ("pixinsight", json!(root.join("pi")))] {
+            r.call("set", &json!({ "key": key, "value": value })).unwrap();
+        }
+        r.call("adjust", &json!({ "date": "2026-12-22", "sharpening": Sharpening::default(), "color": Color::default() })).unwrap();
+        let f = root.join("mine.xpsm");
+        std::fs::write(&f, "<xpsm><instance class='PixelMath' id='i'/><icon id='P1' instance='i'/><icon id='P2' instance='i'/></xpsm>").unwrap();
+        let v = r.call("process", &json!({ "date": "2026-12-22", "file": f, "alone": true })).unwrap();
+        let color = &v["looks"]["color"];
+        assert_eq!((&color["process"]["icons"], &color["settings"]["pixinsight"]["icon"]), (&json!(["P1", "P2"]), &json!("P1")));
+        assert_eq!((&color["settings"]["pixinsight"]["from"], &v["pixinsight"]), (&json!("mine.xpsm"), &json!(true)));
+        let mut other = color["settings"].clone();
+        (other["pixinsight"]["icon"], other["pixinsight"]["alone"]) = (json!("P2"), json!(false));
+        let v = r.call("adjust", &json!({ "date": "2026-12-22", "color": other })).unwrap();
+        let p = v["looks"]["color"]["settings"]["pixinsight"].clone();
+        assert_eq!((&p["icon"], &p["alone"]), (&json!("P2"), &json!(false)));
+        // what is opened in PixInsight: grey for an icon that colors by itself, our color for one that comes after it
+        for (alone, planes) in [(true, 1), (false, 3)] {
+            let (_, file) = r.for_pixinsight("2026-12-22", FIRST, alone).unwrap();
+            assert_eq!(file.metadata().unwrap().len() / (100 * 80 * 2), planes, "{}", file.display());
+        }
+        // a frame that was tried is found under the settings it was tried with
+        let s = r.session("2026-12-22").unwrap();
+        image::RgbImage::from_pixel(1300, 90, image::Rgb([200, 90, 10])).save(root.join("made.jpg")).unwrap();
+        let key = s.wanted(Stage::Finish);
+        picture::keep(&s, FIRST, &key, &root.join("made.jpg")).unwrap();
+        let v = r.call("session", &json!({ "date": "2026-12-22" })).unwrap();
+        assert_eq!(v["also"][&key], json!([0]));
+        let wide = |size| image::load_from_memory(&r.picture("2026-12-22", FIRST, "processed", &key, size, false).unwrap()).unwrap().width();
+        assert_eq!((wide(Size::Preview), wide(Size::Full), wide(Size::Thumb)), (1100, 1300, 112));
         std::fs::remove_dir_all(root).unwrap();
     }
 
