@@ -12,12 +12,13 @@ Also new:
 - A new day starts with the settings of the day you worked on last, not of the latest date.
 - The line at the meridian flip stands at the flip, and no longer a few frames after it.
 
+**There is no version for Macs with an Intel processor any more.** 1.0 beta 1 was the last one; it goes on working, but finds no updates.
+
 **If you have 1.0 beta 1,** press *Get 1.0 beta 2* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are.
 
 | Your computer | File |
 |---|---|
 | Mac with Apple silicon (M1 and later) | `Mac-Apple-silicon.dmg` |
-| Mac with an Intel processor | `Mac-Intel.dmg` |
 | Windows 10 or 11 | `Windows.exe` |
 
 The files are not signed with a paid certificate, so the system warns you the first time: on a Mac use System Settings, Privacy & Security, *Open Anyway*; on Windows *More info*, *Run anyway*. [Installing SunLapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md) has every step.

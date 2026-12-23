@@ -8,7 +8,6 @@ The builds are those of the Python package imageio-ffmpeg 0.8.2 (https://pypi.or
 file name and, on a Mac, the signature:
 
   Mac, Apple silicon   ffmpeg 9.0
-  Mac, Intel           ffmpeg 9.0.2, built by https://evermeet.cx/ffmpeg/
   Windows              ffmpeg 9.0.2 essentials, built by https://www.gyan.dev/ffmpeg/builds/
 
 "ffmpeg -version" tells how each was configured. The source code of ffmpeg is at https://ffmpeg.org/releases/ (ffmpeg-9.0.tar.xz and

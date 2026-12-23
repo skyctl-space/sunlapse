@@ -21,7 +21,6 @@ jobs:
       matrix:
         include:
           - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: "app,dmg" }
-          - { name: Mac-Intel, os: macos-latest, target: x86_64-apple-darwin, bundle: "app,dmg" }
           - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
     runs-on: ${{ matrix.os == 'macos-latest' && vars.MAC_RUNNER || matrix.os }} # see ci.yml
     defaults:

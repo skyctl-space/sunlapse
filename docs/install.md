@@ -9,8 +9,9 @@ You also need space: a day of 400 stacks takes about 10 GB, most of which can be
 Download the file for your computer from the [releases](https://github.com/skyctl-space/sunlapse/releases):
 
 - **Mac with Apple silicon (M1 and later):** `SunLapse-…-Mac-Apple-silicon.dmg`
-- **Mac with an Intel processor:** `SunLapse-…-Mac-Intel.dmg`
 - **Windows 10 or 11:** `SunLapse-…-Windows.exe`
+
+There is no installer for Macs with an Intel processor; 1.0 beta 1 was the last one. You can still [build it](#building-sunlapse-yourself) there.
 
 Then open it. On a Mac, drag SunLapse to Applications.
 
@@ -65,7 +66,7 @@ cargo tauri build
 The app is then in `target/release/bundle`. It does not contain ffmpeg: install it (`brew install ffmpeg`), or name one in the settings. To build the installer with ffmpeg inside, as the releases are:
 
 ```bash
-scripts/fetch-ffmpeg.sh aarch64-apple-darwin      # or x86_64-apple-darwin, x86_64-pc-windows-msvc
+scripts/fetch-ffmpeg.sh aarch64-apple-darwin      # or x86_64-pc-windows-msvc
 cd crates/app
 cargo tauri build --config tauri.release.conf.json --bundles dmg      # on Windows: nsis
 ```

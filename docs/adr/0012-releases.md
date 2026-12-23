@@ -9,7 +9,7 @@ SunLapse could only be used by building it, on a Mac, with a settings file writt
 
 ## Decision
 
-- A tag `v*` builds a disk image for each kind of Mac and an installer for Windows on GitHub's machines, and puts them into a **draft** release with their checksums. Somebody looks at it and publishes it.
+- A tag `v*` builds a disk image for Macs with Apple silicon and an installer for Windows on GitHub's machines, and puts them into a **draft** release with their checksums. Somebody looks at it and publishes it.
 - The Mac apps have an ad-hoc signature and are not notarised. The installation guide tells how to open them.
 - ffmpeg is inside, as a separate program with its licence beside it. `scripts/fetch-ffmpeg.sh` takes it from PyPI, by a fixed address and checksum. An ffmpeg named in the settings is used instead.
 - ImPPG and PixInsight are not inside. The window tells what is missing and what to do.

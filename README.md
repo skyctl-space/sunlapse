@@ -47,7 +47,7 @@ The video of a day has every pixel. When you want to show it somewhere, export a
 
 ## Install
 
-1. Download SunLapse for Mac or Windows from the [releases](https://github.com/skyctl-space/sunlapse/releases).
+1. Download SunLapse for Mac (Apple silicon) or Windows from the [releases](https://github.com/skyctl-space/sunlapse/releases).
 2. Open it, choose a folder for the videos, and choose a day.
 
 [Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. The [guide](docs/guide.md) has the rest: the keys, the adjustments, the command line, and freeing disk space.
