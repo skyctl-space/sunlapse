@@ -692,7 +692,7 @@ mod tests {
         std::fs::create_dir_all(root.join("drive/skyctl/stacks/2026-12-22/Sun")).unwrap();
         std::fs::write(root.join("drive/skyctl/stacks/2026-12-22/Sun/stack_burst_1_b1.fits"), "").unwrap();
         let v = set("source", json!(root.join("drive"))).unwrap();
-        assert_eq!(v["stacks"]["found"], json!([{ "path": root.join("drive/skyctl"), "there": true, "days": 1, "last": "2026-12-22" }]));
+        assert_eq!(v["stacks"]["found"], json!([{ "path": root.join("drive").join("skyctl"), "there": true, "days": 1, "last": "2026-12-22" }]));
         std::fs::write(root.join("old-imppg"), "no window").unwrap();
         std::fs::write(root.join("new-imppg"), "it has --run-script").unwrap();
         assert_eq!(set("imppg", json!(root.join("old-imppg"))).unwrap()["imppg"]["state"], "old");
