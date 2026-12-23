@@ -1,12 +1,10 @@
-# sunlapse
+<p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
+<h1 align="center">SunLapse</h1>
+<p align="center">From a day of solar stacks to a timelapse, with one command and a window to review it in.</p>
 
-From a day of solar stacks to a timelapse, with one command.
+![The review window: a finished frame of the Sun, the steps it went through, the frames to check, and the day as a time line](docs/images/review.jpg)
 
-```
-sunlapse run 2026-12-22
-```
-
-It takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) recorded and
+SunLapse takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) recorded in a day and
 
 1. leaves out the cloudy and dark frames, and turns the ones taken after the meridian flip,
 2. aligns the frames on the solar limb and crops them to the part they share,
@@ -14,16 +12,33 @@ It takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) record
 4. gives them their final look with your PixInsight process icon, or a built-in orange,
 5. and makes the video.
 
-Nothing asks for approval on the way. You look at the draft, in the review window or in any player, discard what you do not like, and run it again: only what depends on the change is redone. Your stacks are only read.
+Nothing asks for approval on the way. You get a draft, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
 
-- **[Guide](docs/guide.md):** installing, settings, reviewing a session, freeing disk space
-- **[Decisions](docs/adr/README.md):** why it works this way
+## Review
 
-## Status
+- **Play the day** and press `X` on a bad frame. Frames that were left out, or look worse than the others, are listed with the reason.
+- **See where each frame stands.** Its four steps, stack, aligned, sharpened and finished, say whether they are as in the video, new, or still to be made.
+- **Stop at any time.** The finished frames are kept, and you can go on reviewing while the video is made.
 
-Early. It is made for macOS and has been used with one telescope and one camera. `sunlapse` is a working name.
+## Find your look
 
-## Crates
+![Comparing new sharpening settings with the video: the same frame, split by a line, at full size](docs/images/look.jpg)
+
+- **Tune in the programs you know.** Open a sharp frame in ImPPG or PixInsight, save your settings, and press *Reload*.
+- **Try it on one frame first,** and compare it with the video before all frames are made again.
+- **Go back and forth.** Every version of your settings is kept with the session.
+
+## Start
+
+```
+sunlapse run 2026-12-22
+```
+
+or open the app and choose the day. The [guide](docs/guide.md) has the rest: installing, settings, the keys, the command line, and freeing disk space.
+
+SunLapse is early. It is made for macOS and has been used with one telescope and one camera.
+
+## Inside
 
 | Crate | What it does |
 |---|---|
@@ -34,6 +49,8 @@ Early. It is made for macOS and has been used with one telescope and one camera.
 | [`sunlapse-review`](crates/review) | What the review window shows and does, and its interface |
 | [`sunlapse-app`](crates/app) | The window (Tauri) |
 
+Why it works this way is written down in the [decisions](docs/adr/README.md).
+
 ## Licence
 
-[MIT](LICENSE). ImPPG (GPL-3), PixInsight and ffmpeg are separate programs that sunlapse starts; they are not included.
+[MIT](LICENSE). ImPPG (GPL-3), PixInsight and ffmpeg are separate programs that SunLapse starts; they are not included.

@@ -545,7 +545,7 @@ function look() {
     else if (!sharp && !v.versions.length) parts.push(el('p', { className: 'hint', textContent: RECIPE }));
     if (sharp && v.settings) {
       const old = diff && v.settings_of_video, was = new Map(old?.values);
-      parts.push(el('div', { className: 'values' }, el('dl', { className: 'num' }, ...v.settings.values.flatMap(([k, x]) => {
+      parts.push(el('div', { className: 'values' }, el('dl', { className: 'num' }, ...[...v.settings.values, ...[...was.keys()].filter(k => !v.settings.values.some(x => x[0] === k)).map(k => [k, 'none'])].flatMap(([k, x]) => {
         const o = old && was.get(k) !== x ? was.get(k) ?? 'none' : null;
         return [el('dt', { textContent: k }), el('dd', {}, o != null && el('span', { textContent: o + ' → ' }), el('b', { className: o != null ? 'blue' : '', style: 'font-weight:400', textContent: x }))];
       })), v.settings.curve.length && curves(v.settings.curve, old && JSON.stringify(old.curve) !== JSON.stringify(v.settings.curve) ? old.curve : null)));

@@ -530,7 +530,7 @@ impl Review {
 
 /// A mistake of ours in one of the threads must not leave the window waiting for ever.
 fn guarded(f: impl FnOnce() -> Result<()>) -> Result<()> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(anyhow::anyhow!("sunlapse failed unexpectedly")))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(anyhow::anyhow!("SunLapse failed unexpectedly")))
 }
 
 fn run(config: &Config, date: &str, dir: &Path, from: Option<Stage>, work: &Mutex<Work>, stop: &AtomicBool) -> Result<()> {

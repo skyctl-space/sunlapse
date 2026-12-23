@@ -15,7 +15,7 @@ Crates that do what a part of ImPPG does are written from the published methods,
 
 ## Alternatives considered
 
-- **Link ImPPG as a library:** the whole of sunlapse would become GPL.
+- **Link ImPPG as a library:** the whole of SunLapse would become GPL.
 - **Port ImPPG to Rust:** a translation is a derived work and would be GPL too; possible as a separate GPL crate if somebody wants it.
 
 ## Consequences

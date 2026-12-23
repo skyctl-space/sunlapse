@@ -38,7 +38,8 @@ fn read_imppg(text: &str) -> Result<Imppg> {
     }
     let masks: Vec<Node> = d.descendants().filter(|n| n.has_tag_name("unsharp_mask")).collect();
     for (i, n) in masks.iter().enumerate() {
-        let which = if masks.len() > 1 { format!("Unsharp {}", i + 1) } else { "Unsharp".into() };
+        // the first has the same name whether or not there are more, so that two versions can be compared
+        let which = if i > 0 { format!("Unsharp {}", i + 1) } else { "Unsharp".into() };
         say(&format!("{which} sigma"), format!("{:.2}", number(n, "sigma")?));
         let (low, high) = (number(n, "amount_min")?, number(n, "amount_max")?);
         say(&format!("{which} amount"), if on(n, "adaptive") { format!("{low:.2} to {high:.2}") } else { format!("{high:.2}") });
@@ -140,6 +141,9 @@ mod tests {
         let s = read_imppg(crate::imppg::DEFAULT_LOOK).unwrap();
         let v: Vec<String> = s.values.iter().map(|(k, v)| format!("{k} {v}")).collect();
         assert_eq!(v, ["L–R sigma 1.70", "L–R iterations 40", "Deringing on", "Unsharp sigma 1.30", "Unsharp amount 1.30"]);
+        let two = r#"<imppg><unsharp_mask_list><unsharp_mask sigma="1.3" amount_min="1" amount_max="1.5"/><unsharp_mask sigma="0.8" amount_min="1" amount_max="2"/></unsharp_mask_list></imppg>"#;
+        let names: Vec<String> = read_imppg(two).unwrap().values.into_iter().map(|v| v.0).collect();
+        assert_eq!(names, ["Unsharp sigma", "Unsharp amount", "Unsharp 2 sigma", "Unsharp 2 amount"]);
         // the curve goes through its handles
         for h in [(0.015, 0.14), (0.12, 0.82), (1.0, 0.11)] {
             assert!(s.curve.iter().any(|c| (c.0 - h.0).abs() < 1e-9 && (c.1 - h.1).abs() < 1e-9), "{h:?}");

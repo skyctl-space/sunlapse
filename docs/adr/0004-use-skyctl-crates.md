@@ -14,7 +14,7 @@ The stacks come from SkyCtl, which already measures their sharpness, noise and p
 ## Alternatives considered
 
 - **Copy the code:** the two programs would soon disagree on what a bad stack is.
-- **Put sunlapse inside the SkyCtl repository:** it runs on another machine, at another time, and would lengthen the checks of every SkyCtl change.
+- **Put SunLapse inside the SkyCtl repository:** it runs on another machine, at another time, and would lengthen the checks of every SkyCtl change.
 - **Publish the crates on crates.io first:** possible later; a tag is enough now.
 
 ## Consequences

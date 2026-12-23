@@ -55,7 +55,7 @@ jobs:
           tool: tauri-cli
       - run: cargo tauri build --bundles app
         working-directory: crates/app
-      - run: ditto -c -k --keepParent target/release/bundle/macos/sunlapse.app sunlapse-app.zip
+      - run: ditto -c -k --keepParent target/release/bundle/macos/SunLapse.app sunlapse-app.zip
       - uses: actions/upload-artifact@v4
         with:
           name: sunlapse-app
