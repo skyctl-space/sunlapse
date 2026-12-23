@@ -36,14 +36,21 @@ Opening other programs and choosing files only work in the app: `cargo tauri dev
 
 The table in the [README](README.md#inside) has the crates. The [decisions](docs/adr/README.md) tell why it is built this way; add one when you decide something that the code alone does not explain.
 
-`stack-sharpen` and `tone-curves` do what parts of ImPPG and PixInsight do, and are MIT. Write them from published methods and by comparing results, never from ImPPG's source, which is GPL (ADR 0008). `cargo run --release -p sunlapse-develop --example compare` compares them with files that the two programs made.
+`stack-sharpen` and `tone-curves` do what parts of ImPPG and other programs do, and are MIT. Write them from published methods and by comparing results, never from ImPPG's source, which is GPL (ADR 0008). `cargo run --release -p sunlapse-develop --example compare` compares them with files that such programs made.
+
+`disc-roll` was made without a real recording from an alt-azimuth mount. This makes a day of artificial stacks, with the true angles in `truth.csv`:
+
+```bash
+cargo run --release -p sunlapse-core --example altaz -- /path/to/folder
+sunlapse run 2026-06-21 --source /path/to/folder
+```
 
 `crates/stacks` is copied from SkyCtl. Change it there first; a test compares the two.
 
 ## Making a release
 
 1. Set `version` in `Cargo.toml`, run `cargo check` so that `Cargo.lock` follows, write `docs/release-notes.md`, and push.
-2. When CI has passed: `git tag v0.3.0 && git push origin v0.3.0`.
+2. When CI has passed: `git tag v1.0.0 && git push origin v1.0.0`. A version with a hyphen, such as `1.0.0-beta.1`, is marked as a pre-release.
 3. The workflow *Release* makes a draft with the installers. Try them, then publish it on GitHub.
 
 GitHub sometimes has no Mac free for hours. The Mac installers can then be built on a Mac (see [docs/install.md](docs/install.md#building-sunlapse-yourself)) and added to a draft made by hand.

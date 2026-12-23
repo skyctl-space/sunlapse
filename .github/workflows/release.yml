@@ -78,7 +78,10 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             echo "$GITHUB_REF_NAME has a release already"
           else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "SunLapse ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md out/*
+            version="${GITHUB_REF_NAME#v}"
+            case "$version" in *-*) pre=--prerelease ;; *) pre= ;; esac
+            title="$(sed -E 's/^([0-9]+\.[0-9]+)\.0-beta\./\1 beta /' <<< "$version")"      # 1.0.0-beta.1 is called 1.0 beta 1
+            gh release create "$GITHUB_REF_NAME" --draft $pre --verify-tag --title "SunLapse $title" --notes-file docs/release-notes.md out/*
           fi
         env:
           GH_TOKEN: ${{ github.token }}

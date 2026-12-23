@@ -34,7 +34,7 @@ SunLapse opens with its settings and shows for each part what it found:
 - **Stacks:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If yours are somewhere else, choose the folder that has `stacks` in it.
 - **Videos and working files:** choose a folder. SunLapse makes one folder for each day in it. It asks before it uses the computer's own disk.
 
-Press *Done* and choose a day. The [guide](guide.md#a-day) goes on from there. Later, the settings are behind the gear, or Cmd + , (Ctrl + , on Windows).
+Press *Done* and choose a day. [Your first timelapse](walkthrough.md) goes on from there. Later, the settings are behind the gear, or Cmd + , (Ctrl + , on Windows).
 
 ### How the stacks have to be laid out
 
@@ -80,7 +80,7 @@ It has no installer. It reads the same settings as the app; without the app, wri
 
 ## If you used version 0.1
 
-Your days, their settings and their videos stay as they are. ImPPG and PixInsight are not used any more, and can be removed if you do not need them for something else. Frames that you make again can differ from the old ones by less than you can see.
+Your days, their settings and their videos stay as they are. The other programs that it needed are not used any more. Frames that you make again can differ from the old ones by less than you can see. A run now makes only the full video; the smaller `SunLapse DATE.mov` of earlier days stays, but is not brought up to date. [Export](guide.md#exporting-a-copy) a copy instead.
 
 ## Removing it
 

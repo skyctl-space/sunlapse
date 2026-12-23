@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "disc-roll"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "rayon",
 ]
@@ -1879,7 +1879,7 @@ dependencies = [
 
 [[package]]
 name = "limb-align"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 
 [[package]]
 name = "link-section"
@@ -3161,7 +3161,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stack-sharpen"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "rayon",
 ]
@@ -3210,7 +3210,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "sunlapse"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3222,7 +3222,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-app"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "serde_json",
  "sunlapse-review",
@@ -3235,7 +3235,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-core"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3254,7 +3254,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-develop"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "anyhow",
  "jpeg-decoder",
@@ -3268,7 +3268,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-review"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3284,7 +3284,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-stacks"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3293,7 +3293,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-tools"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "anyhow",
  "fs4",
@@ -3946,7 +3946,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tone-curves"
-version = "0.2.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "rayon",
 ]

@@ -1,6 +1,11 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
 <h1 align="center">SunLapse</h1>
-<p align="center">From a day of solar stacks to a timelapse, with one command and a window to review it in.</p>
+<p align="center">From a day of solar stacks to a timelapse you are happy with.</p>
+<p align="center">
+  <a href="https://github.com/skyctl-space/sunlapse/releases"><img src="https://img.shields.io/github/v/release/skyctl-space/sunlapse?include_prereleases&label=download" alt="Download"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://github.com/sponsors/ddompe"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor"></a>
+</p>
 
 ![The review window: a finished frame of the Sun, the steps it went through, the frames to check, and the day as a time line](docs/images/review.jpg)
 
@@ -11,12 +16,14 @@ SunLapse takes the stacks that [SkyCtl](https://github.com/skyctl-space/skyctl) 
 3. sharpens them and gives them their color, the way you adjusted it,
 4. and makes the video.
 
-It does all of this itself; there is nothing else to install. You adjust one frame, press *Make video*, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
+**It does all of this itself.** You do not need ImPPG or any other program. You adjust one frame, press *Make video*, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
 
 ## Review
 
 - **Play the day** and press `X` on a bad frame. Frames that were left out, or look worse than the others, are listed with the reason.
 - **See where each frame stands.** Its four steps, stack, aligned, sharpened and finished, say whether they are as in the video, new, or still to be made.
+- **Zoom into it** by pinching. The place stays the same in every frame.
+- **Alt-azimuth mount?** With the whole Sun in the picture, the turning of the field over the day is measured and taken back. *This is new, and was only tried on artificial pictures; if you have such a day, please [tell](https://github.com/skyctl-space/sunlapse/issues) how it went.*
 - **Stop at any time.** The finished frames are kept, and you can go on reviewing while the video is made.
 
 ## Adjust
@@ -26,22 +33,29 @@ It does all of this itself; there is nothing else to install. You adjust one fra
 - **Sharpening:** deconvolution, unsharp masks and a tone curve. **Color:** curves for red, green and blue, and local contrast. The frame follows your hand.
 - **Compare with the video** before all frames are made again, whole or split by a line.
 - **Go back and forth.** The settings of every video are kept with the day, and the next day starts with your last ones.
-- **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) and process icons of [PixInsight](https://pixinsight.com) with curves and local contrast can be imported, and give practically the same picture.
+- **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) can be imported, and give practically the same picture.
+
+## Export
+
+![Exporting: a tall frame over the picture shows the part that goes into the copy, with a watermark in its corner](docs/images/export.jpg)
+
+The video of a day has every pixel. When you want to show it somewhere, export a copy: choose the size, such as upright for a phone, drag a frame over the part you want, and add your watermark. This is optional, and the full video stays as it is.
 
 ## Install
 
 1. Download SunLapse for Mac or Windows from the [releases](https://github.com/skyctl-space/sunlapse/releases).
 2. Open it, choose a folder for the videos, and choose a day.
 
-[Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. The [guide](docs/guide.md) tells how to work with it: the keys, the adjustments, the command line, and freeing disk space.
+[Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. The [guide](docs/guide.md) has the rest: the keys, the adjustments, the command line, and freeing disk space.
 
-SunLapse is early. It has been used on a Mac, with one telescope and one camera. The Windows version is built and tested automatically, but nobody has made a whole video with it yet.
+SunLapse is in beta. It has been used on a Mac, with one telescope and one camera. The Windows version is built and tested automatically, but nobody has made a whole video with it yet.
 
 ## Inside
 
 | Crate | What it does |
 |---|---|
 | [`limb-align`](crates/align) | Finds the solar limb and places the disc to a fraction of a pixel; no dependencies |
+| [`disc-roll`](crates/roll) | Measures how the solar disc turns in the picture over a day |
 | [`stack-sharpen`](crates/sharpen) | Lucy-Richardson deconvolution and unsharp masks |
 | [`tone-curves`](crates/tone) | Curves, histograms and local contrast |
 | [`sunlapse-develop`](crates/develop) | The adjustments: how they are saved, imported, and applied step by step |
@@ -52,10 +66,20 @@ SunLapse is early. It has been used on a Mac, with one telescope and one camera.
 | [`sunlapse-review`](crates/review) | What the review window shows and does, and its interface |
 | [`sunlapse-app`](crates/app) | The window (Tauri) |
 
-`limb-align`, `stack-sharpen` and `tone-curves` depend on nothing else here and can be used in other programs.
+`limb-align`, `disc-roll`, `stack-sharpen` and `tone-curves` depend on nothing else here and can be used in other programs.
 
 Why it works this way is written down in the [decisions](docs/adr/README.md). How to build, test and change it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Licence
+## Thanks
 
-[MIT](LICENSE). ffmpeg (GPL-3), which makes the video files, is a separate program that SunLapse starts. It is in the installers with [its licence and where its source is](crates/app/licences/ffmpeg.txt).
+SunLapse was inspired by [ImPPG](https://github.com/GreatAttractor/imppg) by Filip Szczerek. The steps it taught us, aligning on the limb, deconvolution, unsharp masks and a tone curve, are the ones SunLapse takes, and its first version ran ImPPG for them. The code here was written anew from published methods. If you work on single pictures, use ImPPG; it is excellent.
+
+[SkyCtl](https://github.com/skyctl-space/skyctl) records and stacks the days, and lends SunLapse its eye for bad frames. [ffmpeg](https://ffmpeg.org) makes the video files.
+
+## Support the project
+
+SunLapse is built in the open, on one person's telescope. If it is useful to you, you can support the work on [GitHub Sponsors](https://github.com/sponsors/ddompe). Telling how it works with your telescope, [issues](https://github.com/skyctl-space/sunlapse/issues) and pull requests help just as much.
+
+## License
+
+[MIT](LICENSE). ffmpeg (GPL-3), which makes the video files, is a separate program that SunLapse starts. It is in the installers with [its license and where its source is](crates/app/licences/ffmpeg.txt).

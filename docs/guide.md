@@ -1,6 +1,6 @@
 # Guide
 
-What you need and how to install it is in [Installing SunLapse](install.md).
+Everything in detail. To install it, see [Installing SunLapse](install.md); to go through a day for the first time, [Your first timelapse](walkthrough.md).
 
 ## Settings
 
@@ -19,6 +19,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 
 [rules]
 # orient = "after"                            # bring the day to the orientation after the meridian flip
+# derotate = "off"                            # for new days: do not turn the frames of an alt-azimuth mount back ("auto", "on", "off")
 
 [video]
 # fps = 30.0
@@ -38,8 +39,7 @@ The session's folder then holds:
 | `aligned` | the same, aligned on the limb and cropped |
 | `calibrated` | sharpened |
 | `processed` | the final pictures, as JPEG |
-| `SunLapse DATE.mov` | 1920 x 1080, H.264 |
-| `SunLapse DATE full.mov` | the full picture size, HEVC |
+| `SunLapse DATE full.mov` | the video, with every pixel of the pictures, HEVC |
 | `looks` | the versions of your adjustments |
 | `session.json` | every decision and its reason |
 
@@ -50,18 +50,31 @@ If it is interrupted, it goes on with the first frame that is not finished.
 - Dark, dim and patchy frames are left out. Soft and noisy ones are kept, and marked.
 - A few frames are left out when the mount was bumped and keeping them would make the common picture much smaller.
 - Frames after the meridian flip are turned by 180 degrees.
+- If the whole Sun is in the picture and it turns over the day, every frame is [turned back](#alt-azimuth-mounts).
 
 `sunlapse status 2026-12-22` lists what was left out or marked, and why.
 
+### Alt-azimuth mounts
+
+On such a mount the camera stays level while the sky turns, so the Sun turns in the picture, by 100 degrees and more over a long summer day. SunLapse measures this in the pictures, without knowing your place or your mount, and turns every frame back to how the first one stands. The Sun's own rotation is told apart from it and stays in the video.
+
+It is done by itself when the whole disc is in the picture and the field turned by a degree or more. The *Frames* tab then says by how much, with a button to leave the frames as recorded. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
+
+It needs something to go by: spots, filaments or other structure. A disc without any is left as it is. If only a part of the Sun is in the picture, nothing is measured either.
+
+> This was only tried on artificial pictures, because there was no recording from such a mount. There the angle was right to 0.15 degrees. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
+
 ## Reviewing in the window
 
-The app opens the latest day. It plays the draft from the finished pictures, so the frame you see is the frame you act on.
+The app opens the day you had open last, at the same frame and with the same tab. It plays the draft from the finished pictures, so the frame you see is the frame you act on.
 
 **At the top** is what you have decided but the video does not have yet, and how long making it will take. *Update video* makes only what your changes need. You can go on working meanwhile: what you change then goes into the next video. *Stop* ends it; the frames that are finished are kept, and *Update video* goes on from there.
 
 **Above the picture** are the four steps of a frame: the stack, aligned, sharpened, finished. Each says how it stands for the frame you see: *as in the video*, *new* (with adjustments that the video does not have), *preview* (nothing is made of this frame yet), or how far a run is.
 
-**On the right**, *Frames* lists what was left out, what you should check, and why. *Sharpening* and *Color* have the adjustments (below).
+**On the right**, *Frames* lists what was left out, what you should check, and why. *Sharpening* and *Color* have the adjustments, and *Export* makes a copy of the video (both below).
+
+**To look closer,** pinch on the trackpad, turn the wheel with Cmd (Ctrl on Windows), or press + and −. Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
 
 **The time line** shows sharpness. Drag to move through the day, Shift+drag to select a stretch. A blue line marks the frames that have the new settings.
 
@@ -74,7 +87,9 @@ The app opens the latest day. It plays the draft from the finished pictures, so 
 | S | the next sharp frame to adjust on |
 | 1 to 4 | stack, aligned, sharpened, finished |
 | C | local contrast, in the first two steps: faint tiles and smudges become obvious |
-| Z, or a double click | every pixel, at the same place in all frames; drag to move |
+| + and − | zoom |
+| Z, or a double click | every pixel, or the whole picture again |
+| 0 | the whole picture |
 | B | hold to see what the video has |
 | Cmd + Z | undo |
 | Cmd + , | the settings |
@@ -130,13 +145,31 @@ Drag a point, or click on a free place to add one. A double click or Delete remo
 
 The settings of each video are kept with a number; click on it to use them again. *Go back to the video's settings* undoes all that is new. A new day starts with the settings of the last one.
 
-### Settings of ImPPG and PixInsight
+### Bringing settings along
 
-*Import…* takes a settings file of ImPPG (`.xml`), or process icons of PixInsight (`.xpsm`, saved with *Process Icons > Save Process Icons*). From PixInsight, CurvesTransformation and LocalHistogramEqualization are taken over, alone or in a ProcessContainer. If a file has several icons, you can choose one. What is not taken over is listed.
+*Show file* shows the settings in use, to give them to somebody or to keep them. *Import…* reads such a file.
 
-*Show file* shows the settings in use, to give them to somebody. *Import…* reads those too.
+In *Sharpening*, *Import…* also takes a settings file of ImPPG (`.xml`). What cannot be taken over is listed.
 
 On the command line it is `sunlapse look 2026-12-22 --file settings.xml`, and `sunlapse look 2026-12-22` tells what is in use.
+
+## Exporting a copy
+
+A run makes one video, with every pixel. *Export* makes a copy of it for a certain place. It is optional, and it changes nothing in the day.
+
+| | |
+|---|---|
+| Size | the usual ones, or any width and height. *Turn* makes it upright instead of wide |
+| Part of the picture | drag the bright frame, or its corners, or pinch. *Fill* shows as much as possible without bars, *Whole picture* everything, with black bars where it does not reach |
+| Watermark | any PNG, JPEG or WebP file; a PNG can be transparent. *Size* and *Margin* are parts of the video's width. Drag it, or choose one of the nine places |
+
+*Export…* asks where the file goes. It is H.264 in MP4, which plays everywhere. The choices are kept for the next time. If the video is not up to date, update it first: the copy has what the video has.
+
+On the command line:
+
+```
+sunlapse export 2026-12-22 --help
+```
 
 ## Freeing disk space
 
