@@ -152,7 +152,7 @@ function copyRows(c) {
     note.textContent = k > 1.05 ? `The picture is made ${k.toFixed(1)} times larger than it was recorded, which does not add detail.` : k < .95 ? `The picture is made smaller, to ${Math.round(k * 100)} %.` : 'The picture keeps its size, pixel for pixel.'; note.className = k > 2 ? 'amber' : 'soft';
   });
   return [text('Drag the frame on the picture, or its corners, to choose the part.', 'soft'),
-    knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, tip: '1 fills the copy with as much of the picture as possible' }), cutButtons(), note,
+    knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, places: 2, tip: '1 fills the copy with as much of the picture as possible' }), cutButtons(), note,
     el('div', { className: 'wh' }, box('width', 'Width in pixels'), '×', box('height', 'Height in pixels'), el('span', { className: 'soft', textContent: 'pixels' }), el('span', { className: 'gap' }), el('button', { textContent: 'Turn', title: 'Upright instead of wide, or back', data: { id: 'copy turn' }, onclick: () => { editCopy(o => { [o.width, o.height] = [o.height, o.width]; }); cropTo(cutNow().zoom); panel(); } })),
     el('label', { className: 'tick' }, own, el('span', { textContent: 'Another speed than the video' })), c.fps != null && [knob('Frames/s', 'Speed of the copy', o => o.fps, (o, v) => { o.fps = v; }, { min: 1, max: 60, step: 1, digits: 0 })],
     markRows(),
@@ -243,14 +243,14 @@ function oneFrame() {
 // ---- the panel Finished ------------------------------------------------------------------------------------------------------------
 const showIn = `Show in ${FILES}`;
 PANELS.done = {
-  sign: () => [s.video, s.extras, s.disk, s.plan.todo, s.size.aligned],
+  sign: () => [s.video, s.extras, s.disk, behind(), s.size.aligned],
   make() {
     const v = s.video, x = s.extras, folder = nameOf(s.dir), z = s.size.aligned ?? s.size.now, n = s.frames.filter(f => f.in_video).length, act = (name, args) => attempt(() => shell(name, { date: s.date, ...args }));
     const block = (name, sub, tip, ...buttons) => el('div', { className: 'file' }, el('b', { textContent: name, title: tip ?? '' }), el('span', { className: 'soft', textContent: sub }), el('div', { className: 'pair' }, buttons));
     const extra = (file, name, sub) => block(name, sub, file, el('button', { textContent: showIn, data: { id: 'show ' + name }, onclick: act('reveal_extra', { file }) }), /\.mp4$/i.test(file) && el('button', { textContent: 'Open', data: { id: 'open ' + name }, onclick: act('open_extra', { file }) }));
     const links = [['Another copy, for a phone or a post', () => { active = null; station('video'); }], ['The frames as files, for PixInsight', () => { active = wants.files ? 'files' : null; station('video'); }], ['This frame in PixInsight', () => oneFrame()], ['Another look', () => station('look')], ['Leave out or take back frames', () => station('frames')]], free = freeable();
-    return [head('Finished', s.plan.todo ? 'without your latest changes' : `made ${when(v.at, true)}`),
-      block(`SunLapse ${s.date} full.mov`, `${pixels({ w: Math.floor(z.w / 2) * 2, h: Math.floor(z.h / 2) * 2 })}, ${count(n, 'frame')}, ${lengthOf(v.seconds)}, ${bytes(v.size)}`, s.dir, el('button', { className: s.plan.todo ? '' : 'pri', textContent: showIn, data: { id: 'show video' }, onclick: act('reveal', { what: 'video' }) }), el('button', { textContent: 'Open in a player', data: { id: 'open video' }, onclick: act('open_video', { exported: false }) })),
+    return [head('Finished', behind() ? 'without your latest changes' : `made ${when(v.at, true)}`),
+      block(`SunLapse ${s.date} full.mov`, `${pixels({ w: Math.floor(z.w / 2) * 2, h: Math.floor(z.h / 2) * 2 })}, ${count(n, 'frame')}, ${lengthOf(v.seconds)}, ${bytes(v.size)}`, s.dir, el('button', { className: behind() ? '' : 'pri', textContent: showIn, data: { id: 'show video' }, onclick: act('reveal', { what: 'video' }) }), el('button', { textContent: 'Open in a player', data: { id: 'open video' }, onclick: act('open_video', { exported: false }) })),
       x.copies.filter(c => c.file).map(c => extra(c.file, nameOf(c.file), `${sizeName(c.how) ?? 'Own size'}, H.264${c.size ? `, ${bytes(c.size)}` : ''}${c.current ? '' : '. It is made again with the next video'}`)),
       x.files?.folder && extra(x.files.folder, nameOf(x.files.folder), `${count(x.files.count, isTiff(x.files.how) ? 'TIFF file' : 'FITS file')}, ${bytes(x.files.bytes)}${x.files.current ? '' : '. They are made again with the next video'}`),
       text(`Everything is in the folder ${folder}.`, 'soft where'),

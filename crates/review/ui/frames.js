@@ -24,7 +24,7 @@ const selected = () => { const a = Math.min(at, from ?? at), b = Math.max(at, fr
 /** Three frames to check a look on: of the sharpest, one in the middle, and the poorest that is kept. */
 function samples() {
   const all = kept(), can = tab === 'stacks' ? all.filter(i => !s.frames[i].given) : all, by = (can.length ? can : all).sort((a, b) => s.frames[b].sharp - s.frames[a].sharp); // to try a way of stacking it takes a video
-  const three = [by.includes(s.tune_on[0]) ? s.tune_on[0] : by[0], by[by.length >> 1], by.at(-1)];
+  const three = [by[0], by[by.length >> 1], by.at(-1)];
   return ['Sharpest', 'Typical', 'Poorest'].map((name, k) => [name, three[k]]).filter(([, i], k) => i != null && three.indexOf(i) === k);
 }
 
@@ -35,7 +35,7 @@ const decide = attempt(async (frames, keep, fine) => {
   if (!list.length) return;
   const old = list.map(i => ({ frame: s.frames[i].name, verdict: s.frames[i].verdict })), first = s.frames[list[0]], before = s.size.now;
   await change('decide', { frames: old.map(o => o.frame), keep, ...(fine && { reason: 'fine' }) });
-  const what = `${list.length === 1 ? time(first.clock) : count(list.length, word())} ${fine ? 'marked as fine' : keep ? 'taken back' : 'left out'}`, now = s.size.now, k = now.w * now.h / before.w / before.h;
+  const what = `${list.length === 1 ? time(first.clock) : count(list.length, word())} ${fine ? 'marked as fine' : keep ? 'taken back' : 'left out'}`, now = s.size.now, k = now.w && before.w ? now.w * now.h / before.w / before.h : 1;
   did(what, async () => { await change('restore_verdicts', { verdicts: old }); at = Math.max(0, s.frames.findIndex(f => f.name === old[0].frame)); from = null; });
   if (list.length > 1) from = null;
   toast(what + (k < .995 ? `. The whole picture gets smaller, ${pixels(now)}` : k > 1.005 ? `. The whole picture gets larger, ${pixels(now)}` : ''), true);
@@ -121,8 +121,8 @@ let syncs = [], editors = [], built = '', pressed = false;
 const sync = () => syncs.forEach(f => f());
 /** The panel is built again only when its parts are others; a value moves in the slider that is there. */
 function panel() {
-  const sign = JSON.stringify([s.date, tab, PANELS[tab].sign()]);
-  if (sign !== built && !pressed) { built = sign; syncs = []; editors = []; refill($('panel'), PANELS[tab].make()); }
+  const none = !kept().length && tab !== 'frames' && tab !== 'done', sign = JSON.stringify([s.date, tab, none || PANELS[tab].sign()]);
+  if (sign !== built && !pressed) { built = sign; syncs = []; editors = []; refill($('panel'), none ? [head(STATION[tab]), text(`All ${word()}s are left out. Take back those that are good first.`), el('div', { className: 'pair' }, el('button', { textContent: 'Go to Frames', data: { id: 'to frames' }, onclick: () => station('frames') }))] : PANELS[tab].make()); }
   sync();
 }
 const head = (title, note) => el('div', { className: 'h' }, el('h2', { textContent: title }), note && el('span', { className: 'soft', textContent: note }));
@@ -140,9 +140,9 @@ const everything = (id, title, make) => fold('all ' + id, title, 'every', '', ma
 const eye = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) fetchThumb(e.target); }, { root: $('panel'), rootMargin: '200px' }), late = new Set();
 function fetchThumb(img) {
   const i = +img.dataset.frame, d = present(); if (!s?.frames[i]) return;
-  if (!d || d.reading) return late.add(img);
+  if (kept().length && (!d || d.reading)) return late.add(img);
   eye.unobserve(img); img.onerror = () => { img.onerror = null; img.src = address(i, 'stack', '-', 'thumb'); };
-  img.src = rejected(s.frames[i]) || !d.ready.has(i) ? address(i, 'small', '-') : address(i, 'draft', d.id);
+  img.src = rejected(s.frames[i]) || !d?.ready.has(i) ? address(i, 'small', '-') : address(i, 'draft', d.id);
 }
 function lazy() { const l = [...late]; late.clear(); l.filter(i => i.isConnected).forEach(fetchThumb); }
 const whole = new Set();                                   // the groups of which all pictures are shown
@@ -178,7 +178,7 @@ function workedOut() {
     s.field.turned >= 1 && ['Field', `the view turned by ${s.field.turned}° over the day, ${s.field.back ? 'every frame is turned back' : 'and stays as recorded'}`],
     m > 0 && ['Averaged', `with neighbors up to ${count(m, 'minute')} away, for less noise`],
     far >= .1 && ['Colors', c.joined ? 'laid on each other' : `up to ${far.toFixed(1)} pixels apart, as recorded`],
-    ['Picture', `${pixels(sizeNow())}, what all frames share`], s.skipped.length > 0 && ['Not used', `${count(s.skipped.length, 'file')}, see All settings`]];
+    sizeNow().w > 0 && ['Picture', `${pixels(sizeNow())}, what all frames share`], s.skipped.length > 0 && ['Not used', `${count(s.skipped.length, 'file')}, see All settings`]];
   return el('dl', { className: 'facts' }, rows.filter(Boolean).map(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
 }
 

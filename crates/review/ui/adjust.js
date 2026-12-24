@@ -59,7 +59,7 @@ const importLook = attempt(async () => { const file = tauri ? await shell('choos
 // ---- controls -------------------------------------------------------------------------------------------------------------------
 const digits = (n, d) => String(+n.toFixed(d));
 /** A slider with a number next to it. The slider has the usual range, the number takes everything that is possible. */
-function knob(label, what, get, put, { min = 0, max = 5, step = .01, least = min, most = max, digits: d = 2, tip = '' } = {}) {
+function knob(label, what, get, put, { min = 0, max = 5, step = .01, least = min, most = max, digits: d = 2, places = 4, tip = '' } = {}) {
   const t = target, id = what + ' ' + label, range = el('input', { type: 'range', min, max, step, tabIndex: -1, aria: { hidden: true } });
   const number = el('input', { type: 'number', min: least, max: most, step, aria: { label: `${what}, ${label.toLowerCase()}` }, data: { id } });
   const now = () => { const x = state(t); return x ? get(x) : null; }, set = v => edit(t, `${what}, ${label.toLowerCase()}`, x => put(x, v));
@@ -67,8 +67,8 @@ function knob(label, what, get, put, { min = 0, max = 5, step = .01, least = min
   number.oninput = () => { const v = number.valueAsNumber; number.toggleAttribute('data-bad', !(v >= least && v <= most)); if (v >= least && v <= most) set(v); };
   number.onblur = () => { number.removeAttribute('data-bad'); sync(); };
   number.onkeydown = e => { if (e.key === 'Enter') number.select(); };
-  { const v = now(); if (v != null) number.value = digits(v, 4); } // while one types in it, only this fills it when the panel is made again
-  syncs.push(() => { const v = now(); if (v == null) return; range.value = v; range.style.setProperty('--at', clamp((v - min) / (max - min), 0, 1)); if (document.activeElement !== number) number.value = digits(v, 4); });
+  { const v = now(); if (v != null) number.value = digits(v, places); } // while one types in it, only this fills it when the panel is made again
+  syncs.push(() => { const v = now(); if (v == null) return; range.value = v; range.style.setProperty('--at', clamp((v - min) / (max - min), 0, 1)); if (document.activeElement !== number) number.value = digits(v, places); });
   return el('label', { className: 'knob', title: tip }, el('span', { textContent: label }), range, number);
 }
 function tick(label, what, get, put, tip = '') {

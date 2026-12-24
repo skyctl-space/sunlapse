@@ -29,7 +29,7 @@ const step = () => showing === 'stack' || showing === 'faint' ? 'processed' : sh
 const askFor = (l, show = step()) => JSON.stringify({ show, ...(show !== 'aligned' && { sharpening: l.sharpening }), ...(show === 'processed' && { color: l.color }) });
 /** The drafts that are of use now, the most urgent first. */
 function needed() {
-  if (!s || tab === 'done') return [];
+  if (!s || tab === 'done' || !kept().length) return [];
   const now = askFor(saved), m = mode(at);
   return m === 'old' ? [askFor(film), now] : m === 'split' ? [now, askFor(film)] : [now];
 }
@@ -240,7 +240,7 @@ function see() {
   // of a video there may be a few pictures laid on each other, a stack made in another way for the video that is there, or one made for trying
   const rough = night && (own ? s.frames[p.i].rough && !s.frames[p.i].in_video : roughs.has(p.key)), now = trialNow()?.frame === f.name;
   let kind = own || waits ? 'draft' : 'full', a, b;
-  if (tab === 'done') [a, b] = ['The finished video', s.plan.todo ? 'Your latest changes are not in it.' : 'Every frame, as it is in the file.'];
+  if (tab === 'done') [a, b] = ['The finished video', behind() ? 'Your latest changes are not in it.' : 'Every frame, as it is in the file.'];
   else if (rejected(f) && !playing) [kind, a, b] = ['out', `Left out: ${lower(cause(f))}`, showing === 'faint' ? 'As it was recorded, with more contrast.' : 'As it was recorded.'];
   else if (!f.verdict.keep && !playing) [kind, a, b] = ['out', 'Left out by you', 'The video goes on without it.'];
   else if (showing === 'faint') [a, b] = ['Faint tiles and smudges', 'As it was recorded, with much more contrast.'];

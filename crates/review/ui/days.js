@@ -91,7 +91,7 @@ const open = attempt(async (date, launch) => {
   for (const x of [failed, trials, whole]) x.clear();
   for (const k in held) delete held[k];
   toast(); take(v);
-  const p = stay(date), list = stations(), i = s.frames.findIndex(f => f.name === p?.frame), fine = s.video && !s.plan.todo;
+  const p = stay(date), list = stations(), i = s.frames.findIndex(f => f.name === p?.frame), fine = s.video && !behind();
   tab = fine && !launch ? 'done' : p && list.includes(p.tab) && (p.tab !== 'done' || s.video) ? p.tab : s.video ? 'done' : list[0];
   at = tab === 'done' && !launch ? reel()[0] ?? 0 : i >= 0 ? i : tab === 'stacks' || calm.matches ? samples()[1]?.[1] ?? 0 : kept()[0] ?? 0;
   if (tab === 'video') active = wants.copies.length ? 0 : wants.files ? 'files' : null;

@@ -11,6 +11,8 @@ const stepOf = id => s.plan.steps.find(x => x.id === id) ?? {};
 const lacking = () => [s.extras.copies.filter(c => !c.current).length, !!s.extras.files && !s.extras.files.current];
 const copiesAndFiles = () => { const [c, f] = lacking(); return c && f ? `${c === 1 ? 'copy' : 'copies'} and files` : f ? 'files' : c === 1 ? 'copy' : 'copies'; };
 
+/** The video has not all that was decided since. Without any frame there is nothing to make of it. */
+const behind = () => s.plan.todo || !kept().length;
 /** What is decided but not in the video yet, by the station where that was. */
 function news() {
   const n = {}; if (!s?.video) return n;
@@ -31,8 +33,8 @@ function says(id) {
     case 'stacks': return howName(s.videos.how);
     case 'frames': return `${kept().length} of ${s.frames.length}`;
     case 'look': return lookSays();
-    case 'video': return [lengthNow(), copies && count(copies, 'copy', 'copies'), wants.files && 'files'].filter(Boolean).join(' + ');
-    default: return runsHere() ? 'being made' : !s.video ? 'not yet' : s.plan.todo ? 'not updated' : 'up to date';
+    case 'video': return !kept().length ? 'no frames' : [lengthNow(), copies && count(copies, 'copy', 'copies'), wants.files && 'files'].filter(Boolean).join(' + ');
+    default: return runsHere() ? 'being made' : !s.video ? 'not yet' : behind() ? 'not updated' : 'up to date';
   }
 }
 const leftNow = () => work.left ?? work.plan?.reduce((a, x) => a + x.seconds * (1 - x.part), 0) ?? null;
@@ -90,9 +92,8 @@ function sentence() {
   if (runsHere()) return [begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'Everything is being made now, without more questions. You can look around meanwhile.'];
   if (work.running && work.export && work.exports !== 'still') return [`${work.exports === 'pictures' ? 'The files are' : 'The copy is'} being saved in ${nameOf(folderOf(work.export))}.`];
   if (isFinding() && work.date === s.date) return [`SunLapse tries 12 ways of stacking on five of the videos, ${leftSays()}. You can go on meanwhile. Starting the video ends it.`];
-  if (s.video && p.todo) {
-    return [`Not in the video yet: ${listed(Object.values(news()))}. ${again()}`];
-  }
+  if (!kept().length) return [`${bad === s.frames.length ? `SunLapse could not use any of these ${w}s. The reasons are ${tab === 'frames' ? 'on the right' : 'in Frames'}` : `All ${w}s are left out, so there is nothing to make`}. Take back those that are good.`];
+  if (s.video && p.todo) return [`Not in the video yet: ${listed(Object.values(news()))}. ${again()}`];
   if (tab === 'done') return ['Your video is ready. To change something, go to Frames, Look or Video. Nothing is made until you say so.'];
   if (s.video) return [{ frames: 'Leave frames out or take them back. You see at once what that means for the video.', look: 'Change the look. The video keeps the old one until you update it.', video: 'Another speed, a copy, or files for other programs.', stacks: 'Other stacks make everything again.' }[tab]];
   if (tab === 'stacks') return ['Compare the trial stacks. If you are not sure, keep what SunLapse suggests.', 'frames'];
