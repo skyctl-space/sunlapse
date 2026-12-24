@@ -187,6 +187,8 @@ function forget() { sets.clear(); asked = null; drawn = null; coming = ''; clear
 /** What all kept frames share now, as parts of the draft's picture: left, top, right, bottom. */
 const areaOf = () => [...sets.values()].at(-1)?.area ?? [0, 0, 1, 1];
 const smallerArea = () => { const [l, t, r, b] = areaOf(); return l > .002 || t > .002 || r < .998 || b < .998; };
+/** The size of the pictures that are there, if they stay; otherwise what it would be now, which is known to a pixel or two. */
+const sizeNow = () => s.size.aligned && !stepOf('align').todo ? s.size.aligned : s.size.now;
 /** How many pixels wide the picture is with all of them. */
 function widthOf(l) {
   const p = l.main, a = areaOf();

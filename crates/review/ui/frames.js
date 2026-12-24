@@ -176,7 +176,7 @@ function workedOut() {
     s.field.turned >= 1 && ['Field', `the view turned by ${s.field.turned}° over the day, ${s.field.back ? 'every frame is turned back' : 'and stays as recorded'}`],
     m > 0 && ['Averaged', `with neighbors up to ${count(m, 'minute')} away, for less noise`],
     far >= .1 && ['Colors', c.joined ? 'laid on each other' : `up to ${far.toFixed(1)} pixels apart, as recorded`],
-    ['Picture', `${pixels(s.size.now)}, what all frames share`], s.skipped.length > 0 && ['Not used', `${count(s.skipped.length, 'file')}, see All settings`]];
+    ['Picture', `${pixels(sizeNow())}, what all frames share`], s.skipped.length > 0 && ['Not used', `${count(s.skipped.length, 'file')}, see All settings`]];
   return el('dl', { className: 'facts' }, rows.filter(Boolean).map(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
 }
 
