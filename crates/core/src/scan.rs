@@ -761,6 +761,31 @@ fn by_neighbours(reads: &mut [Read]) {
     }
 }
 
+/// So many of the frames where the disc is at nearly the same place tell what is usual there.
+const SAME_PLACE: usize = 61;
+
+/// A band along the edge of the tiles is guessed from the picture, on the grid where the stacker laid them. The edge of the Sun itself gives
+/// such a step as well, and how large it is depends on where it lies on that grid: after a meridian flip it is another one for the whole half of
+/// a day. So what is usual for frames with the disc at the same place is not held against them.
+fn even_bands(reads: &mut [Read]) {
+    let bands: Vec<Option<(limb_align::Circle, f64)>> = reads.iter().map(|r| r.near.zip(r.measure.as_ref().and_then(|m| m.border_img))).collect();
+    let mid = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied()
+    };
+    let Some(all) = mid(bands.iter().flatten().map(|b| b.1).collect()) else { return };
+    for (r, own) in reads.iter_mut().zip(&bands) {
+        let Some((c, band)) = own else { continue };
+        let mut near: Vec<(f64, f64)> = bands.iter().flatten().map(|(o, b)| ((o.x - c.x).hypot(o.y - c.y), *b)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(SAME_PLACE);
+        let usual = mid(near.into_iter().map(|n| n.1).collect()).unwrap_or(all);
+        if let Some(m) = r.measure.as_mut().filter(|_| usual > all && all > 0.0) {
+            m.border_img = Some(band * all / usual);
+        }
+    }
+}
+
 /// So many stacks of one kind are enough to be judged among themselves.
 const KIND: usize = 5;
 /// A stack of no more frames than this is a rough one.
@@ -771,18 +796,25 @@ fn judge(measures: impl Iterator<Item = Option<Measure>>, reads: &[Read]) -> Vec
     measure::grade_folder(&input)
 }
 
+fn judge_all(reads: &[Read]) -> Vec<Option<measure::Grade>> {
+    // the noise of a rough picture looks sharp: beside it every real stack would be called soft, so each kind is judged among its own
+    let rough = reads.iter().filter(|r| r.rough).count();
+    if rough.min(reads.len() - rough) < KIND {
+        return judge(reads.iter().map(|r| r.measure), reads);
+    }
+    let of = |rough: bool| judge(reads.iter().map(|r| if r.rough == rough { r.measure } else { None }), reads);
+    of(true).into_iter().zip(of(false)).map(|(a, b)| a.or(b)).collect()
+}
+
 fn grade(reads: &mut [Read], rules: &Rules, subject: Subject) {
     if subject == Subject::Moon {
         by_neighbours(reads);
     }
-    // the noise of a rough picture looks sharp: beside it every real stack would be called soft, so each kind is judged among its own
-    let rough = reads.iter().filter(|r| r.rough).count();
-    let grades = if rough.min(reads.len() - rough) >= KIND {
-        let of = |rough: bool| judge(reads.iter().map(|r| if r.rough == rough { r.measure } else { None }), reads);
-        of(true).into_iter().zip(of(false)).map(|(a, b)| a.or(b)).collect()
-    } else {
-        judge(reads.iter().map(|r| r.measure), reads)
-    };
+    let first = judge_all(reads);
+    even_bands(reads);
+    // it only takes back what was called patchy: nothing is judged harder for it
+    let again = judge_all(reads);
+    let grades: Vec<_> = first.into_iter().zip(again).map(|(a, b)| if a.as_ref().is_some_and(|g| g.grade == "patchy") { b } else { a }).collect();
     let mut levels: Vec<f64> = reads.iter().filter_map(|r| r.measure.as_ref()).map(|m| m.level).collect();
     levels.sort_by(f64::total_cmp);
     let normal = levels.get(levels.len() / 2).copied().unwrap_or(0.0);
