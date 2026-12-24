@@ -3,14 +3,16 @@
 use crate::develop;
 use crate::export::{Export, Mark};
 use crate::process::{self, go_on};
-use crate::{Event, Pipeline};
+use crate::{frame, Event, Pipeline};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use sunlapse_core::canvas::Canvas;
 use sunlapse_core::scan::Aligner;
 use sunlapse_core::session::{Frame, Session, Stage};
+use sunlapse_core::subject::Subject;
 use sunlapse_core::{fits, picture};
 use sunlapse_develop::{Kind, Round};
 
@@ -262,11 +264,13 @@ impl Maker<'_> {
 }
 
 impl Pipeline<'_> {
-    /// Writes the pictures of the video as files, with its adjustments, whatever was changed since: all of them into a new folder, or that of
-    /// the frame `still` into a file. Nothing of the day is changed, and nothing is left of an export that did not get to its end.
+    /// Writes the pictures of the video as files, with its adjustments, whatever was changed since: all of them into a new folder. Or that of the
+    /// frame `still` into a file, with the adjustments in use now: that needs no video. Nothing of the day is changed, and nothing is left of an
+    /// export that did not get to its end.
     pub fn pictures(&self, s: &Session, how: &Pictures, still: Option<&str>, to: &Path, replace: bool) -> Result<()> {
         how.check()?;
-        let video = s.in_video.as_ref().context("there is no video yet: the pictures are made as they are in it")?;
+        let video = s.in_video.as_ref();
+        ensure!(still.is_some() || video.is_some(), "there is no video yet: the pictures are made as they are in it");
         check_place(s, to)?;
         let free = || {
             let taken = to.symlink_metadata();
@@ -276,14 +280,18 @@ impl Pipeline<'_> {
         };
         free()?;
         ensure!(!how.mark.as_ref().is_some_and(|m| m.file == to), "this is the logo itself; choose another name");
-        let mut todo = frames(s);
-        if let Some(name) = still {
-            todo.retain(|f| f.name == name);
-            ensure!(!todo.is_empty(), "this frame is not in the video, or was left out since; choose another one, or update the video first");
-        }
+        let (todo, looks, canvas) = match (still, video) {
+            (None, Some(video)) => {
+                let same = s.wanted_with(Stage::Calibrate, &video.looks) == video.calibrate;
+                ensure!(same, "the day was aligned in another way since the video was made; update the video first");
+                (frames(s), video.looks.clone(), None)
+            }
+            _ => {
+                let f = s.frames.iter().find(|f| Some(f.name.as_str()) == still).context("there is no such frame")?;
+                (vec![f], s.looks.used(), Canvas::of(s))
+            }
+        };
         ensure!(!todo.is_empty(), "every frame of the video was left out since");
-        let same = s.wanted_with(Stage::Calibrate, &video.looks) == video.calibrate;
-        ensure!(same, "the day was aligned in another way since the video was made; update the video first");
         let (need, room) =
             (how.bytes(s) * todo.len() as u64 + SPARE, fs4::available_space(to.parent().unwrap_or(to)).context("cannot read the free space")?);
         ensure!(
@@ -295,11 +303,14 @@ impl Pipeline<'_> {
 
         let work = Work::beside(to)?;
         let mut then = s.clone();
-        (then.looks.sharpening, then.looks.color, then.looks.color_icon) =
-            (video.looks.sharpening.clone(), video.looks.color.clone(), video.looks.color_icon.clone());
+        (then.looks.sharpening, then.looks.color, then.looks.color_icon) = (looks.sharpening, looks.color, looks.color_icon);
         let mut aligned = s.dir.join(Stage::Align.folder().unwrap_or(""));
         let mut begin = 0.0;
-        if !todo.iter().all(|f| aligned.join(Stage::Align.file(&f.name)).is_file()) {
+        if still.is_some() {
+            aligned = work.0.join("aligned");
+            std::fs::create_dir(&aligned)?;
+            frame::write(s, todo[0], canvas.as_ref(), &work.0, &aligned.join(Stage::Align.file(&todo[0].name)))?;
+        } else if !todo.iter().all(|f| aligned.join(Stage::Align.file(&f.name)).is_file()) {
             begin = 0.5;
             aligned = self.align_again(s, &work.0, begin)?;
         }
@@ -316,7 +327,8 @@ impl Pipeline<'_> {
             history.push(format!("cut to {cw} x {ch} pixels at {x}, {y} from the upper left"));
         }
         let logo = how.mark.as_ref().map(|m| Logo::new(&self.ffmpeg()?, m, (cw, ch))).transpose()?;
-        let maker = Maker { s: &then, how, disc: s.round(), logo, history };
+        let disc = canvas.filter(|_| s.subject == Subject::Sun).map_or_else(|| s.round(), |c| Some(c.round(1)));
+        let maker = Maker { s: &then, how, disc, logo, history };
 
         let folder = work.0.join("pictures");
         std::fs::create_dir(&folder)?;
@@ -573,12 +585,17 @@ mod tests {
         // a frame that is larger than the picture gives no bars
         let wide = Pictures { part: Some(Export { zoom: 0.1, width: 900, height: 700, ..part }), ..how.clone() };
         assert_eq!(wide.cut(W, H), [0, 0, W, H]);
-        // left out, or not in the video yet
+        // left out, or not in the video yet: a still is only a look at the frame
         for n in [1, 5] {
-            let e = run(&c, &s, &how, Some(&s.frames[n].name), &out(&s).join("no.fits")).unwrap_err().to_string();
-            assert!(e.contains("not in the video"), "{e}");
+            run(&c, &s, &how, Some(&s.frames[n].name), &out(&s).join(format!("{n}.fits"))).unwrap();
         }
-        assert_eq!(names(&out(&s)), ["one.fits"]);
+        assert_eq!(names(&out(&s)), ["1.fits", "5.fits", "one.fits"]);
+        // the same without any video; all of them need one
+        let bare = Session { in_video: None, ..s.clone() };
+        run(&c, &bare, &how, Some(&f.name), &out(&s).join("bare.fits")).unwrap();
+        assert_eq!(fits::read(&out(&s).join("bare.fits")).unwrap(), (w, h, d));
+        assert!(run(&c, &bare, &how, None, &out(&s).join("all")).unwrap_err().to_string().contains("no video yet"));
+        assert!(run(&c, &s, &how, Some("nothing"), &out(&s).join("no.fits")).unwrap_err().to_string().contains("no such frame"));
         end(s);
     }
 

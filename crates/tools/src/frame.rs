@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use rayon::prelude::*;
+use std::path::Path;
 use sunlapse_core::canvas::Canvas;
 use sunlapse_core::fits;
 use sunlapse_core::session::{Frame, Session, Stage};
@@ -53,6 +54,27 @@ pub fn aligned(s: &Session, f: &Frame, c: &Canvas) -> Result<(usize, usize, Vec<
     let of = s.frames.iter().position(|x| x.name == f.name).context("there is no such frame")?;
     let one = |(j, k): &(usize, f32)| Ok((laid(s, &s.frames[*j], c)?, *k));
     Ok((w, h, mean(neighbors(s, of).par_iter().map(one).collect::<Result<_>>()?)))
+}
+
+/// The same as a file with the headers of the stack. `work` is a folder for what is in between.
+pub fn write(s: &Session, f: &Frame, c: Option<&Canvas>, work: &Path, to: &Path) -> Result<()> {
+    let file = s.path(Stage::Align, &f.name);
+    if s.is_current_for(Stage::Align) && file.is_file() && fits::read(&file).is_ok_and(|p| c.is_none_or(|c| (p.0, p.1) == c.small(1))) {
+        std::fs::copy(&file, to)?;
+        return Ok(());
+    }
+    anyhow::ensure!(f.source.is_file(), "the stack of this frame is not there ({}). Is its drive connected?", f.source.display());
+    let c = c.with_context(|| format!("{}'s edge was not found in the frames of this day", s.subject.called()))?;
+    let prepared = work.join("prepared.fits");
+    fits::write_prepared_with(&f.source, &f.more, &prepared, f.rotate, s.light.gain(&f.quality))?;
+    let of = s.frames.iter().position(|x| x.name == f.name).context("there is no such frame")?;
+    let others = neighbors(s, of).len() - 1;
+    if others == 0 {
+        return c.write(s, f, &prepared, to);
+    }
+    let alone = work.join("alone.fits");
+    c.write(s, f, &prepared, &alone)?;
+    fits::write_like(&alone, to, &aligned(s, f, c)?.2, &format!("averaged with {others} neighbors"))
 }
 
 /// The same from this frame's stack alone.

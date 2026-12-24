@@ -5,7 +5,9 @@ use crate::crop::{self, Size, Turned};
 use crate::fits;
 use crate::scan;
 use crate::session::{Frame, Session, Stage};
+use anyhow::{Context, Result};
 use rayon::prelude::*;
+use std::path::Path;
 use sunlapse_develop::Round;
 
 /// The aligned picture: its size, and where the middle of the Sun, the Moon or the planet is in it.
@@ -77,6 +79,18 @@ impl Canvas {
             o
         };
         Some(d.par_chunks_exact(w * h).zip(apart).map(one).collect::<Vec<_>>().concat())
+    }
+
+    /// Writes the aligned picture of a frame from the file with its prepared stack.
+    pub fn write(&self, s: &Session, f: &Frame, prepared: &Path, to: &Path) -> Result<()> {
+        let p = f.disc.filter(|d| d.fitted).and_then(|_| scan::points([(0, f)].into_iter()).pop()).context("the edge was not found in this frame")?;
+        match &self.turned {
+            Some(t) => fits::write_turned(prepared, to, (p.x, p.y), f.roll, t, s.apart(f)),
+            None => {
+                let size = (self.size.w as usize, self.size.h as usize);
+                fits::write_window(prepared, to, (p.x - self.middle.0, p.y - self.middle.1), size, s.apart(f))
+            }
+        }
     }
 
     /// The part of this picture that all kept frames cover: left, top, right, bottom, as parts of the whole. It is the picture that a new

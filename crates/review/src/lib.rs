@@ -1087,7 +1087,7 @@ mod tests {
     }
 
     #[test]
-    fn exported_pictures_need_a_video_a_place_and_a_frame_that_is_in_it() {
+    fn exported_pictures_need_a_place_and_all_of_them_a_video() {
         let (r, root) = review("pictures");
         let day = "2026-12-22";
         let ask = |how: Value, still: Value, to: PathBuf| {
@@ -1120,7 +1120,8 @@ mod tests {
         std::fs::create_dir_all(&out).unwrap();
         let how = json!({ "stage": "aligned" });
         let first = json!("stack_burst_100000_b0");
-        assert!(ask(how.clone(), json!("stack_burst_100001_b1"), out.join("a.fits")).unwrap_err().contains("not in the video"));
+        // one that was left out has no aligned file, and its stack is gone
+        assert!(ask(how.clone(), json!("stack_burst_100001_b1"), out.join("a.fits")).unwrap_err().contains("stack of this frame is not there"));
         assert!(ask(how.clone(), Value::Null, root.clone()).unwrap_err().contains("is for the stacks"));
         // each export of the folder is another one, and a name without an end gets one
         for name in ["SunLapse 2026-12-22 aligned", "SunLapse 2026-12-22 aligned 2"] {
