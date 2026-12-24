@@ -13,7 +13,7 @@ Download the file for your computer from the [releases](https://github.com/skyct
 
 There is no installer for Macs with an Intel processor; 1.0 beta 1 was the last one. You can still [build it](#building-sunlapse-yourself) there.
 
-Then open it. On a Mac, drag SunLapse to Applications.
+Then open it. On a Mac, drag SunLapse to Applications, and open it from there. If it is opened from the disk image instead, it offers to copy itself to Applications: on the disk image it could not be updated. (1.0 beta 4 and earlier do not offer that. If one of them says that it cannot be updated because of a *read-only file system*, quit it, drag SunLapse from the disk image to Applications, and open that one.)
 
 The installers are not signed with a paid developer certificate, so the system warns you the first time:
 

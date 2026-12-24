@@ -1,6 +1,8 @@
 //! The window around `sunlapse-review`: it passes calls and pictures on, and opens the file dialog and the video (ADR 0010).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod place;
 mod update;
 
 use serde_json::Value;
@@ -184,10 +186,21 @@ fn main() {
             let _ = open_page(id);
         }
     });
+    #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(target_os = "macos")]
+    let app = match place::stuck() {
+        Some(from) => {
+            let windows = &mut context.config_mut().app.windows;
+            *windows = windows.iter().map(place::window).collect();
+            app.manage(place::Stuck(from))
+        }
+        None => app,
+    };
     app.plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // the window opens again where it was, and as large
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&["place"]).build())
         .manage(Shared::default())
         .manage(update::Found::default())
         .register_asynchronous_uri_scheme_protocol("frame", |c, q, answer| {
@@ -213,9 +226,15 @@ fn main() {
             open_video,
             reveal,
             update::look_for_update,
-            update::update
+            update::update,
+            #[cfg(target_os = "macos")]
+            place::place_there,
+            #[cfg(target_os = "macos")]
+            place::place_go,
+            #[cfg(target_os = "macos")]
+            place::place_quit
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the window could not be opened")
         .run(|app, e| {
             // ffmpeg must not go on without a window that shows them

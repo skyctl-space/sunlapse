@@ -3530,6 +3530,8 @@ dependencies = [
 name = "sunlapse-app"
 version = "1.0.0-beta.4"
 dependencies = [
+ "libc",
+ "semver",
  "serde",
  "serde_json",
  "sunlapse-review",

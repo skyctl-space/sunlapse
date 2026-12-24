@@ -15,6 +15,8 @@ Whoever has SunLapse learns of a new version only by looking at GitHub, and has 
 
 **Every update is signed** with a key of our own, and the app refuses one that is not. The key is a secret of the repository, and with the person who makes the releases. This is not the paid certificate of Apple or Microsoft, and does not replace it.
 
+**On a Mac, SunLapse does not work from its disk image** (added on 2026-12-23). Somebody opened it there and used it, and then no update could be installed, because nothing can be written on a disk image. macOS has no way to make people drag an application first. So when its disk is read-only, SunLapse shows only a small window, which offers to copy it to Applications and open it there. The mark of a download is taken off the copy, as the Finder does when one drags it; otherwise macOS would run the copy from a hidden, read-only place too.
+
 ## Alternatives considered
 
 - **Installing without asking:** it would close the window in the middle of an evening's work.
