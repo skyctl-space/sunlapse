@@ -3,7 +3,7 @@
 //! An overlay is made for one picture of one size. For a part of it, or for a video of another size, it is made again from the same
 //! `Contents` with `Scene::cut`, so that the texts keep their size and nothing falls out of the picture.
 
-use crate::measure::{arc, ellipse, km};
+use crate::measure::{arc, ellipse, km, turned};
 use crate::scene::{At, Refusal, Scene, Spot};
 use crate::sky::{Body, EARTH_KM, MOON_AWAY_KM};
 use crate::{draw, Value, What};
@@ -69,6 +69,8 @@ pub struct Overlay {
     pub width: u32,
     pub height: u32,
     pub shapes: Vec<Shape>,
+    /// The direction in which the numbers of the heights stand. With it in `Heights::numbers`, they stay there in the other pictures of a video.
+    pub numbers: Option<f64>,
 }
 
 /// A measurement with a name of one's own.
@@ -193,9 +195,26 @@ struct Sheet<'a> {
     /// Where there is already a text: left, top, right, bottom.
     taken: Vec<[f64; 4]>,
     labels: Vec<Label>,
+    numbers: Option<f64>,
 }
 
 impl Contents {
+    /// The same in a picture that is turned by some degrees clockwise.
+    pub fn turned(&self, by: f64) -> Contents {
+        let mut c = self.clone();
+        if let Some(e) = &mut c.earth {
+            e.at = turned(e.at, by);
+            if let WithMoon::Away(d) = &mut e.moon {
+                *d += by;
+            }
+        }
+        if let Some(n) = c.heights.as_mut().and_then(|h| h.numbers.as_mut()) {
+            *n += by;
+        }
+        c.marks.iter_mut().for_each(|m| m.what = m.what.turned(by));
+        c
+    }
+
     /// The overlay for a picture of this size, and what could not be drawn: the number of the measurement, and why.
     ///
     /// It fails when something was asked for that needs the time or the direction of north, and they are not known.
@@ -205,7 +224,7 @@ impl Contents {
         }
         let size = [width as f64, height as f64];
         let text = (size[0].min(size[1]) * 0.024 * self.size.clamp(0.2, 10.0)).max(5.0);
-        let mut o = Sheet { s: scene, size, text, shapes: vec![], taken: vec![], labels: vec![] };
+        let mut o = Sheet { s: scene, size, text, shapes: vec![], taken: vec![], labels: vec![], numbers: None };
         if self.cover {
             let black = Some([0, 0, 0, 255]);
             o.shapes.push(Shape::Circle { middle: [scene.disc.x, scene.disc.y], r: scene.disc.r, color: [0; 4], width: 0.0, fill: black, gap: None });
@@ -251,7 +270,7 @@ impl Contents {
             o.heights(h)?;
         }
         o.shapes.extend(above);
-        Ok((Overlay { width, height, shapes: o.shapes }, refused))
+        Ok((Overlay { width, height, shapes: o.shapes, numbers: o.numbers }, refused))
     }
 }
 
@@ -487,6 +506,7 @@ impl Sheet<'_> {
             let all = (0..120).map(|i| 3.0 * i as f64).map(|a| (score(a), a));
             all.max_by(|a, b| a.0 .0.cmp(&b.0 .0).then(a.0 .1.total_cmp(&b.0 .1))).map_or(0.0, |b| b.1)
         });
+        self.numbers = Some(angle);
         // not upside down
         let turn = if (90.0..270.0).contains(&angle.rem_euclid(360.0)) { angle + 180.0 } else { angle };
         let free: Vec<bool> = (1..=count).map(|k| self.room(whole(angle, k)) > 0.0).collect();

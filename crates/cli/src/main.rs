@@ -327,7 +327,7 @@ fn pictures_as(stage: Option<StageOut>, format: Option<FormatArg>, part: Option<
     };
     anyhow::ensure!(far != Far::Finished || format != Some(FormatArg::Fits), "finished pictures are TIFF; FITS is for --stage aligned or sharpened");
     let tiff = format.map_or_else(|| last.get("tiff").is_some_and(|v| v == true), |f| f == FormatArg::Tiff);
-    let how = Pictures { stage: far, tiff, part, mark };
+    let how = Pictures { stage: far, tiff, part, mark, overlay: false };
     how.check()?;
     if stage.is_some() || format.is_some() {
         last.insert("stage".into(), serde_json::json!(far));
@@ -644,7 +644,7 @@ fn real_main() -> Result<()> {
             if s.first_stale().is_some() {
                 println!("The latest changes are not in the video; this exports it as it is.");
             }
-            let how = Export { width, height, zoom, x, y, fps, mark };
+            let how = Export { width, height, zoom, x, y, fps, mark, overlay: false };
             let (r, to) = if what == ExportArg::Video {
                 let plain = stage.is_none() && format.is_none() && !part;
                 anyhow::ensure!(plain, "--stage, --format and --part are for pictures: add --as pictures or --as still");

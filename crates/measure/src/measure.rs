@@ -2,6 +2,7 @@
 
 use crate::scene::{along, between, At, Refusal, Scene, Spot};
 use crate::sky::{half, Body, EARTH_KM};
+use crate::time::Time;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -59,6 +60,45 @@ pub enum Value {
         /// In degrees on the globe.
         error: f64,
     },
+}
+
+impl What {
+    /// Whether it lies on the globe and turns with it, and not above the edge or straight across the picture.
+    pub fn is_on_surface(&self) -> bool {
+        !matches!(self, What::Straight { .. } | What::Height { .. })
+    }
+
+    fn each(&self, f: &dyn Fn(At) -> Result<At, Refusal>) -> Result<What, Refusal> {
+        let all = |points: &[At]| points.iter().map(|p| f(*p)).collect::<Result<Vec<At>, Refusal>>();
+        Ok(match self {
+            What::Straight { from, to } => What::Straight { from: f(*from)?, to: f(*to)? },
+            What::Surface { from, to } => What::Surface { from: f(*from)?, to: f(*to)? },
+            What::Height { top } => What::Height { top: f(*top)? },
+            What::Path { points } => What::Path { points: all(points)? },
+            What::Area { points } => What::Area { points: all(points)? },
+            What::Ellipse { middle, half, turn } => What::Area { points: all(&ellipse(*middle, *half, *turn)?)? },
+            What::Place { at } => What::Place { at: f(*at)? },
+        })
+    }
+
+    /// The same in a picture that is turned by some degrees clockwise.
+    pub fn turned(&self, by: f64) -> What {
+        match self {
+            What::Ellipse { middle, half, turn } => What::Ellipse { middle: turned(*middle, by), half: *half, turn: turn + by },
+            w => w.each(&|p| Ok(turned(p, by))).unwrap_or_else(|_| w.clone()),
+        }
+    }
+
+    /// Where it is at another time, when it turns with the globe (see `Scene::follow`). An ellipse becomes an outline.
+    pub fn follow(&self, scene: &Scene, time: Time) -> Result<What, Refusal> {
+        self.each(&|p| scene.follow(p, time))
+    }
+}
+
+/// A place in a picture that is turned by some degrees clockwise.
+pub(crate) fn turned(p: At, by: f64) -> At {
+    let (s, c) = by.to_radians().sin_cos();
+    [p[0] * c - p[1] * s, p[0] * s + p[1] * c]
 }
 
 /// The outline of an ellipse has as many corners.

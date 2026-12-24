@@ -3604,6 +3604,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "color-align",
+ "disc-measure",
  "disc-roll",
  "image",
  "limb-align",
@@ -3654,6 +3655,7 @@ version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "chrono",
+ "disc-measure",
  "image",
  "rayon",
  "serde",
@@ -3680,6 +3682,7 @@ version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "color-align",
+ "disc-measure",
  "fs4",
  "jpeg-encoder",
  "limb-align",

@@ -7,6 +7,7 @@ pub mod develop;
 pub mod export;
 pub mod extras;
 pub mod frame;
+mod overlay;
 pub mod pictures;
 pub mod pipeline;
 pub mod pixinsight;

@@ -1,7 +1,7 @@
 //! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a logo (ADR 0015).
 
 use crate::process;
-use crate::render::{part, put_in_place, TAGS};
+use crate::render::{list, part, put_in_place, TAGS};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -21,6 +21,17 @@ pub struct Export {
     /// Pictures of the day per second. Without it the copy is as fast as the full video.
     pub fps: Option<f64>,
     pub mark: Option<Mark>,
+    /// With what the day has laid over its pictures: the Earth for scale, rulers and marks.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub overlay: bool,
+}
+
+/// Pictures with transparency in the size of the copy, to be laid over it: one for all of it, or one for each picture of the video.
+#[derive(Debug)]
+pub struct Layers {
+    pub files: Vec<PathBuf>,
+    /// The speed of the copy.
+    pub fps: f64,
 }
 
 /// A picture that is laid over the video.
@@ -39,7 +50,7 @@ pub struct Mark {
 
 impl Default for Export {
     fn default() -> Export {
-        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, fps: None, mark: None }
+        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, fps: None, mark: None, overlay: false }
     }
 }
 
@@ -94,6 +105,13 @@ impl Export {
         [put(self.x, w, cw), put(self.y, h, ch), cw, ch]
     }
 
+    /// Where the copy begins in a picture of this size, and how many times larger it is.
+    pub fn place(&self, w: u32, h: u32) -> [f64; 3] {
+        let Cut { from: [x, y, cw, _], to: [px, py, sw, _] } = self.cut(w, h);
+        let k = sw as f64 / cw as f64;
+        [x as f64 - px as f64 / k, y as f64 - py as f64 / k, k]
+    }
+
     fn cut(&self, w: u32, h: u32) -> Cut {
         let [x, y, cw, ch] = self.frame(w as f64, h as f64);
         let one = |at: f64, part: f64, all: u32, out: u32| {
@@ -112,23 +130,31 @@ impl Export {
         self.fps.map_or(1.0, |f| (SMOOTH / f).ceil().max(1.0))
     }
 
-    fn filter(&self, w: u32, h: u32) -> String {
+    fn filter(&self, w: u32, h: u32, layers: Option<&Layers>) -> String {
         let Cut { from: [x, y, cw, ch], to: [px, py, sw, sh] } = self.cut(w, h);
         let bt709 = "out_color_matrix=bt709:out_range=tv";
         // whole pixels of color as well, so that the frame can begin at an odd one
-        let mut f = format!("[0:v]format=yuv444p10le,crop={cw}:{ch}:{x}:{y},scale={sw}:{sh}:flags=lanczos,");
+        let many = layers.filter(|l| l.files.len() > 1);
+        // both are counted in the same way, so that no picture gets the layer of its neighbor
+        let count = many.map_or(String::new(), |l| format!("settb=1/90000,setpts=round(N*90000/{}),", l.fps));
+        let mut f = format!("[0:v]{count}format=yuv444p10le,crop={cw}:{ch}:{x}:{y},scale={sw}:{sh}:flags=lanczos,");
         if (sw, sh) != (self.width, self.height) {
             f += &format!("pad={}:{}:{px}:{py}:black,", self.width, self.height);
         }
         f += "setsar=1";
+        if layers.is_some() {
+            f += &format!("[v];[1:v]{count}format=rgba,scale={bt709},format=yuva444p[o];[v][o]overlay=0:0:format=yuv444p10");
+        }
+        let logo = 1 + layers.is_some() as u32;
         if let Some(m) = &self.mark {
             let out = self.width as f64;
             let (size, edge) = ((m.size * out).round().max(1.0), (m.margin * out).round());
             let at = |all: &str, own: &str, k: f64| format!("{edge}+({all}-{own}-{})*{k:.4}", 2.0 * edge);
-            f += &format!("[v];[1:v]format=rgba,colorchannelmixer=aa={:.4},scale={size}:-1:flags=lanczos:{bt709},format=yuva444p[m];", m.opacity);
-            f += &format!("[v][m]overlay=x={}:y={}:format=yuv444p10", at("W", "w", m.x), at("H", "h", m.y));
+            f +=
+                &format!("[l];[{logo}:v]format=rgba,colorchannelmixer=aa={:.4},scale={size}:-1:flags=lanczos:{bt709},format=yuva444p[m];", m.opacity);
+            f += &format!("[l][m]overlay=x={}:y={}:format=yuv444p10", at("W", "w", m.x), at("H", "h", m.y));
         }
-        if let Some(fps) = self.fps.filter(|_| self.repeats() > 1.0) {
+        if let Some(fps) = self.fps.or(many.map(|l| l.fps)).filter(|_| self.repeats() > 1.0 || many.is_some()) {
             f += &format!(",fps={}", fps * self.repeats());
         }
         f + ",format=yuv420p[out]"
@@ -144,16 +170,29 @@ fn size_of(text: &str) -> Option<(u32, u32)> {
     })
 }
 
-/// Makes the copy. `frames` is how many pictures the video has, for the progress.
-pub fn export(ffmpeg: &Path, video: &Path, how: &Export, to: &Path, frames: usize, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
-    how.check()?;
+/// How many pixels a video has.
+pub fn size(ffmpeg: &Path, video: &Path) -> Result<(u32, u32)> {
     ensure!(video.is_file(), "there is no video to export yet");
+    // it ends with a failure, because it is told to do nothing
+    let about = process::command(ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(video).output().context("ffmpeg could not be started")?;
+    size_of(&String::from_utf8_lossy(&about.stderr)).with_context(|| format!("{} could not be read", video.display()))
+}
+
+/// What the copy is made of. `frames` is how many pictures the video has, for the progress.
+pub struct Source<'a> {
+    pub video: &'a Path,
+    pub size: (u32, u32),
+    pub frames: usize,
+    pub layers: Option<Layers>,
+}
+
+/// Makes the copy.
+pub fn export(ffmpeg: &Path, from: &Source, how: &Export, to: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
+    how.check()?;
+    let Source { video, size: (w, h), frames, layers } = from;
     let same = |a: &Path, b: &Path| a == b || a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     ensure!(!same(video, to), "this is the full video itself; choose another name");
     ensure!(!how.mark.as_ref().is_some_and(|m| same(&m.file, to)), "this is the logo itself; choose another name");
-    // it ends with a failure, because it is told to do nothing
-    let about = process::command(ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(video).output().context("ffmpeg could not be started")?;
-    let (w, h) = size_of(&String::from_utf8_lossy(&about.stderr)).with_context(|| format!("{} could not be read", video.display()))?;
     let mut c = process::command(ffmpeg);
     c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1"]);
     if let Some(fps) = how.fps {
@@ -161,16 +200,34 @@ pub fn export(ffmpeg: &Path, video: &Path, how: &Export, to: &Path, frames: usiz
         c.args(["-r", &fps.to_string()]);
     }
     c.arg("-i").arg(video);
+    let mut names = None;
+    match layers.as_ref().map(|l| (l, &l.files[..])) {
+        Some((_, [one])) => {
+            c.arg("-i").arg(one);
+        }
+        Some((l, all)) => {
+            let file = all.first().context("there are no layers")?.with_file_name("layers.ffconcat");
+            std::fs::write(&file, list(all, l.fps))?;
+            c.args(["-f", "concat", "-safe", "0", "-i"]).arg(&file);
+            names = Some(file);
+        }
+        None => {}
+    }
     if let Some(m) = &how.mark {
         c.arg("-i").arg(&m.file);
     }
-    c.args(["-filter_complex", &how.filter(w, h), "-map", "[out]", "-c:v", "libx264", "-preset", "slow", "-crf", "17"]).args(TAGS).arg(part(to));
-    let all = frames.max(1) as f64 * how.repeats();
+    c.args(["-filter_complex", &how.filter(*w, *h, layers.as_ref()), "-map", "[out]", "-c:v", "libx264", "-preset", "slow", "-crf", "17"])
+        .args(TAGS)
+        .arg(part(to));
+    let all = (*frames).max(1) as f64 * how.repeats();
     let r = process::run(&mut c, stop, |line| {
         if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
             progress((n / all).min(1.0));
         }
     });
+    if let Some(f) = names {
+        let _ = std::fs::remove_file(f);
+    }
     put_in_place(r, to)
 }
 
@@ -196,10 +253,24 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_lies_where_the_picture_does() {
+        let e = Export { width: 1920, height: 1080, zoom: 0.5, ..Export::default() };
+        let (Cut { from, to }, [x, y, k]) = (e.cut(1600, 1400), e.place(1600, 1400));
+        // the first pixel that is cut out is the first one beside the bars
+        assert!(((from[0] as f64 - x) * k - to[0] as f64).abs() < 1e-9 && ((from[1] as f64 - y) * k - to[1] as f64).abs() < 1e-9);
+        assert!(to[0] > 0 && k > 0.0);
+        let layers = |n| Layers { files: vec![PathBuf::new(); n], fps: 24.0 };
+        let mark = Some(Mark::default());
+        let of = |n| Export { mark: mark.clone(), ..e.clone() }.filter(1600, 1400, Some(&layers(n)));
+        assert!(of(1).contains("[v];[1:v]format=rgba") && of(1).contains("[l];[2:v]format=rgba,colorchannelmixer") && !of(1).contains("setpts"));
+        assert_eq!((of(2).matches("setpts=round(N*90000/24)").count(), of(2).contains(",fps=24,")), (2, true));
+    }
+
+    #[test]
     fn a_slow_copy_repeats_its_pictures() {
         let of = |fps| {
             let e = Export { fps, ..Export::default() };
-            (e.repeats(), e.filter(1600, 1400).split(",fps=").nth(1).map(|t| t.split(',').next().unwrap().to_string()))
+            (e.repeats(), e.filter(1600, 1400, None).split(",fps=").nth(1).map(|t| t.split(',').next().unwrap().to_string()))
         };
         assert_eq!(of(None), (1.0, None));
         assert_eq!((of(Some(24.0)), of(Some(30.0))), ((1.0, None), (1.0, None)));

@@ -36,6 +36,11 @@ impl North {
         North { angle: angle + if mirrored { -sky.p } else { sky.p }, mirrored }
     }
 
+    /// The same in a picture that is turned by some degrees clockwise.
+    pub fn turned(self, by: f64) -> North {
+        North { angle: (self.angle + by).rem_euclid(360.0), ..self }
+    }
+
     /// The directions to north and to west in the picture.
     pub(crate) fn directions(&self) -> (At, At) {
         let (s, c) = self.angle.to_radians().sin_cos();

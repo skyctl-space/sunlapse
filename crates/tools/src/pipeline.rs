@@ -4,7 +4,7 @@ use crate::develop::{self, Job};
 use crate::export::{self, Export};
 use crate::pixinsight::{PixInsight, Task};
 use crate::process::{go_on, Stopped};
-use crate::{average, render, videos, Config};
+use crate::{average, overlay, pictures, render, videos, Config};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
@@ -504,8 +504,18 @@ impl Pipeline<'_> {
 
     /// Makes a copy of the finished video, cut and sized for where it is shown.
     pub fn export(&self, s: &Session, how: &Export, to: &Path) -> Result<()> {
-        let frames = s.in_video.as_ref().map_or(1, |v| v.frames.len());
-        export::export(&self.ffmpeg()?, &Self::video(s), how, to, frames, self.stop, &|f| (self.events)(Event::Progress(Stage::Render, f)))
+        how.check()?;
+        let (ffmpeg, video, frames) = (self.ffmpeg()?, Self::video(s), s.in_video.as_ref().map_or(1, |v| v.frames.len()));
+        let say = |f| (self.events)(Event::Progress(Stage::Render, f));
+        let mut from = export::Source { video: &video, size: export::size(&ffmpeg, &video)?, frames, layers: None };
+        // beside the copy: there is room, and it goes away with everything in it
+        let mut work = None;
+        if how.overlay {
+            let w = work.insert(pictures::Work::beside(&std::path::absolute(to)?)?);
+            from.layers = overlay::layers(s, how, from.size, &w.0, self.stop, &|f| say(0.3 * f))?;
+        }
+        let begin = if from.layers.as_ref().is_some_and(|l| l.files.len() > 1) { 0.3 } else { 0.0 };
+        export::export(&ffmpeg, &from, how, to, self.stop, &|f| say(begin + (1.0 - begin) * f))
     }
 
     pub(crate) fn ffmpeg(&self) -> Result<PathBuf> {

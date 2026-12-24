@@ -23,6 +23,7 @@ wavelet-layers = { path = "crates/wavelets" }
 color-align = { path = "crates/colors" }
 stack-denoise = { path = "crates/denoise" }
 planet-turn = { path = "crates/turn" }
+disc-measure = { path = "crates/measure" }
 sunlapse-develop = { path = "crates/develop" }
 sunlapse-core = { path = "crates/core" }
 sunlapse-stacks = { path = "crates/stacks" }

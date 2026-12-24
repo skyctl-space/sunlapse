@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 pub(crate) const TAGS: [&str; 9] = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-an"];
 
 /// One line of ffmpeg's list of pictures; a quote in a name is closed, escaped and opened again.
-fn list(files: &[PathBuf], fps: f64) -> String {
+pub(crate) fn list(files: &[PathBuf], fps: f64) -> String {
     let mut s = String::from("ffconcat version 1.0\n");
     for f in files {
         s += &format!("file '{}'\nduration {:.6}\n", f.display().to_string().replace('\'', "'\\''"), 1.0 / fps);

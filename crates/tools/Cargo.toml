@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 color-align.workspace = true
+disc-measure.workspace = true
 limb-align.workspace = true
 planet-turn.workspace = true
 stack-denoise.workspace = true

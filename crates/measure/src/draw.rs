@@ -337,7 +337,7 @@ mod tests {
     }
 
     fn sheet(shapes: Vec<Shape>) -> Overlay {
-        Overlay { width: 200, height: 100, shapes }
+        Overlay { width: 200, height: 100, shapes, numbers: None }
     }
 
     #[test]
