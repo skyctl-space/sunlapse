@@ -170,9 +170,16 @@ impl Picture<'_> {
             _ => 1.0,
         };
         let turned = self.show == Show::Stack && self.frame.rotate;
-        let read =
-            if self.show == Show::Stage(Stage::Calibrate) { sunlapse_core::fits::read_sharpened(p)? } else { sunlapse_core::picture::read(p)? };
-        Ok(Grey::new(read, turned, small).into_rgb(self.contrast, top))
+        let (w, h, d) =
+            if self.show == Show::Stage(Stage::Calibrate) { sunlapse_core::fits::read_sharpened(p)? } else { sunlapse_core::picture::read_all(p)? };
+        if d.len() == w * h || self.contrast {
+            return Ok(Grey::new((w, h, sunlapse_core::picture::grey(w * h, d)), turned, small).into_rgb(self.contrast, top));
+        }
+        // the three colors with the same white
+        let planes: Vec<Grey> = d.chunks_exact(w * h).map(|p| Grey::new((w, h, p.to_vec()), turned, small)).collect();
+        let top = if top > 0.0 { top } else { planes.iter().map(|p| own_top(&p.v)).fold(0.0, f32::max) };
+        let planes: Vec<RgbImage> = planes.into_iter().map(|p| p.into_rgb(false, top)).collect();
+        Ok(RgbImage::from_fn(planes[0].width(), planes[0].height(), |x, y| image::Rgb([0, 1, 2].map(|c| planes[c].get_pixel(x, y)[0]))))
     }
 }
 
@@ -191,6 +198,13 @@ pub fn narrow(i: &RgbImage, width: u32) -> RgbImage {
 fn finished(p: &Path, width: u32) -> Result<RgbImage> {
     let i = ImageReader::open(p)?.with_guessed_format()?.decode()?.into_rgb8();
     Ok(if i.width() > width { narrow(&i, width) } else { i })
+}
+
+/// What is shown as white when only the picture itself can tell.
+fn own_top(v: &[f32]) -> f32 {
+    let mut sorted: Vec<f32> = v.iter().copied().filter(|v| v.is_finite()).collect();
+    sorted.sort_by(f32::total_cmp);
+    sorted.get(((sorted.len() as f64 - 1.0) * 0.997) as usize).copied().unwrap_or(1.0).max(1e-9)
 }
 
 struct Grey {
@@ -219,12 +233,7 @@ impl Grey {
 
     /// `top` is the value shown as white; 0 takes it from the picture.
     fn into_rgb(mut self, contrast: bool, top: f32) -> RgbImage {
-        let own = |v: &[f32]| {
-            let mut sorted: Vec<f32> = v.iter().copied().filter(|v| v.is_finite()).collect();
-            sorted.sort_by(f32::total_cmp);
-            sorted.get(((sorted.len() as f64 - 1.0) * 0.997) as usize).copied().unwrap_or(1.0).max(1e-9)
-        };
-        let top = if contrast || top <= 0.0 { own(&self.v) } else { top };
+        let top = if contrast || top <= 0.0 { own_top(&self.v) } else { top };
         if contrast {
             // relative to the blurred picture, so that the darkening towards the limb does not matter; +-4 % is black to white
             let base = blur(&self, 24 * self.w.div_ceil(WIDTH));

@@ -19,6 +19,7 @@ use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::{self, Derotate};
 use sunlapse_core::session::{self, Session, Stage, Step, Verdict};
 use sunlapse_core::space;
+use sunlapse_core::subject::Subject;
 use sunlapse_develop::{Color, Kind, Sharpening, Tone};
 use sunlapse_tools::export::{self, Export};
 use sunlapse_tools::{config, Config, Event, Pipeline, Stopped};
@@ -246,7 +247,11 @@ impl Review {
                 Ok(json!(live::curve(&tone, a["wide"] == true, number("n").unwrap_or(100) as usize)))
             }
             // settings to begin with
-            "usual" => Ok(json!({ "sharpening": Sharpening::default(), "color": Color::default() })),
+            "usual" => {
+                let s = self.session(date()?)?;
+                let (sharpening, color) = looks::usual(&s);
+                Ok(json!({ "sharpening": sharpening, "color": color }))
+            }
             "drop" => {
                 let stages =
                     a["stages"].as_array().context("which stages?")?.iter().map(|s| stage(s.as_str().unwrap_or(""))).collect::<Result<Vec<_>>>()?;
@@ -273,12 +278,13 @@ impl Review {
                 }
                 Ok(json!({ "date": name, "session": known }))
             }
-            // another order of the pictures of a folder, or the time between them
+            // another order of the pictures of a folder, the time between them, or what they show
             "order" => {
                 let by: Option<Sort> = serde_json::from_value(a["by"].clone())?;
                 let minutes = a["minutes"].as_f64();
                 ensure!(minutes.is_none_or(|m| (0.01..=1440.0).contains(&m)), "the time between two pictures is 0.01 to 1440 minutes");
-                self.order(date()?, by, minutes)
+                let subject = a["subject"].as_str().map(Subject::parse).transpose()?;
+                self.order(date()?, by, minutes, subject)
             }
             // a copy of the finished video for showing it somewhere
             "export" => {
@@ -611,7 +617,7 @@ impl Review {
         Ok(json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).filter_map(|c| first_after(s, &c.after)).collect::<Vec<_>>(),
-            "skipped": s.skipped,
+            "skipped": s.skipped, "subject": s.subject, "colored": s.colored, "balance": s.balance,
             "pictures": s.pictures.as_ref().map(|p| json!({
                 "folder": s.stacks, "by": p.by, "can": p.can, "chosen": s.rules.sort, "minutes": s.rules.minutes, "numbered": s.is_numbered(), "whole": scan::is_whole(&s.frames),
             })),
@@ -661,7 +667,8 @@ impl Review {
             Ok(r) => (v["settings"], v["left_out"]) = (plain(&r.settings), json!(r.left_out)),
             // the window shows the usual ones, and why
             Err(e) => {
-                v["settings"] = if k == Kind::Sharpening { json!(Sharpening::default()) } else { json!(Color::default()) };
+                let (sharpening, color) = looks::usual(s);
+                v["settings"] = if k == Kind::Sharpening { json!(sharpening) } else { json!(color) };
                 v["error"] = json!(format!("{e:#}"));
             }
         }
@@ -707,11 +714,12 @@ impl Review {
     }
 
     /// Reads the pictures of a folder again in another order: which way up they go depends on it.
-    fn order(&self, date: &str, by: Option<Sort>, minutes: Option<f64>) -> Result<Value> {
+    fn order(&self, date: &str, by: Option<Sort>, minutes: Option<f64>, subject: Option<Subject>) -> Result<Value> {
         let (mut s, config) = ((*self.session(date)?).clone(), self.config());
         let can = s.pictures.as_ref().context("the frames of this day have their times")?.can.clone();
         ensure!(by.is_none_or(|b| can.contains(&b)), "not all of the pictures have that");
         (s.rules.sort, s.rules.minutes) = (by, minutes);
+        s.rules.subject = subject.or(s.rules.subject);
         let start = Work { opening: true, date: date.into(), ..Work::default() };
         self.start(start, move |work, stop| Pipeline { config: &config, events: &events(work), stop }.rescan(&mut s))
     }
@@ -811,7 +819,7 @@ mod tests {
             roll: 0.0,
             verdict: if i == 1 { Verdict::auto("dark: level 10 %".into()) } else { Verdict::keep() },
         };
-        let scan = Scan { frames: (0..4).map(frame).collect(), cuts: vec![], skipped: vec![], pictures: None };
+        let scan = Scan { frames: (0..4).map(frame).collect(), ..Scan::default() };
         Session::new(&root.join("261222"), "2026-12-22", &root, &root, Rules::default(), scan).save().unwrap();
         let mut r = Review::new(Config { sessions: Some(root.clone()), allow_internal_disk: true, ..Config::default() });
         r.file = root.join("config.toml");

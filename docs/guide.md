@@ -53,8 +53,8 @@ If it is interrupted, it goes on with the first frame that is not finished.
 *Open a folder of stacks…*, in the list of days, takes a folder with the stacks of one day. It then stands in the list with the others, under the folder's name.
 
 - **Files:** FITS, TIFF or PNG with 8, 16 or 32 bits, all in the folder itself. Folders inside it are not looked at.
-- **Monochrome.** A picture with three equal color planes counts as that. Pictures of a color camera are not used, because the color of the video is made here.
-- **The edge of the Sun has to be in the picture,** because the frames are aligned on it. Close-ups of the surface do not work yet.
+- **Monochrome or in color.** A picture with three equal color planes counts as monochrome.
+- **The edge of the Sun or the Moon has to be in the picture,** because the frames are aligned on it; a planet has to be there as a whole. Close-ups of the surface do not work yet.
 - **Not sharpened,** if you have the choice, because that is done here. AutoStakkert's `_conv` copies are passed over when the plain ones are there too.
 
 At the bottom of the *Frames* tab, *Files not used* lists what was passed over, and why.
@@ -80,6 +80,25 @@ sunlapse discard "Sun" --frame 12-20                                            
 ```
 
 > This was not tried on files of many programs yet. If yours are not read, or in a wrong order, please [tell](https://github.com/skyctl-space/sunlapse/issues) which program wrote them, and one of the names.
+
+### The Moon, planets and eclipses
+
+What the pictures show is guessed from the names of the folder and the files, such as `Jup` or `moon`. If it is wrong, change *Pictures of* at the bottom of the *Frames* tab. The pictures are then read again.
+
+| Pictures of | Aligned on | |
+|---|---|---|
+| the Sun | its edge | A partial eclipse is noticed by itself: the Moon in front does not disturb the alignment |
+| the Moon | the bright part of its edge | A frame is only compared with the ones around it. So clouds are left out, but not a lunar eclipse, and the shadow stays as dark as it was |
+| a planet | its outline, with rings or a phase | The whole planet has to be in every picture, at least 15 pixels wide |
+
+A new day starts with the settings of the last one of the same kind, or else with mild sharpening and the color as it was recorded.
+
+- **Planets turn quickly.** Each stack has to be short enough not to blur by itself: SunLapse does not take the rotation out.
+- **Exposures:** keep one exposure for as long as you can. In a lunar eclipse a longer one is needed in the shadow; the video then jumps in brightness there.
+
+On the command line it is `sunlapse run --folder FOLDER --subject moon` (or `sun`, or `planet`).
+
+> This was tried on real stacks of Saturn. The Moon and eclipses were only tried on drawn pictures. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
 
 ### What is decided for you
 
@@ -168,7 +187,9 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 
 | | |
 |---|---|
-| Color curves | one for each of red, green and blue, and one for all three after them. *Start from…* has a few colors to begin with |
+| White balance | only for stacks in color: what red, green and blue are multiplied by. *Auto* takes out the green cast of the camera, measured in all frames; it is on for a new day. *As recorded* leaves the color alone |
+| Saturation | only for stacks in color: 1 keeps the colors as strong as they are, 0 makes the picture gray |
+| Color curves | one for each of red, green and blue, and one for all three after them. *Sat* is the saturation curve: how strong a color becomes for how strong it is. *Start from…* has a few colors to begin with |
 | Local contrast | brings out faint structure of the size *Radius*. *Amount* is how much of it is mixed in; a lower *Limit* keeps noise down |
 
 ### Color with PixInsight
@@ -178,7 +199,7 @@ If you have [PixInsight](https://pixinsight.com), a process icon of yours can ru
 | | |
 |---|---|
 | SunLapse | the curves and the local contrast of the panel. Nothing else is needed |
-| PixInsight | the icon gets the frame sharpened and gray, and makes the color |
+| PixInsight | the icon gets the frame sharpened and gray, and makes the color. Stacks in color keep the color they were recorded with, without white balance |
 | Both | the icon gets the frame in the color of the panel |
 
 To make a process icon from what you did to one frame:

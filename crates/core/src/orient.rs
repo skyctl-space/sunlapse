@@ -109,6 +109,76 @@ impl Verdict {
     }
 }
 
+/// What of a disc is not the same after half a turn: its two halves subtracted. The edge, which is the same both ways, is not in it, so it
+/// tells the orientation of a disc on which little is seen (ADR 0020).
+#[derive(Clone)]
+pub struct Halves(Vec<f32>);
+
+/// The side of the square on which it is compared, and how alike two have to be, or how opposite.
+const SIDE: usize = 40;
+const SURE: f32 = 0.3;
+/// Frames before a frame that it is compared with, and neighbours that have to agree.
+const BEFORE: usize = 10;
+const AROUND: usize = 2;
+
+impl Halves {
+    /// `half` is half the side of the square around (x, y).
+    pub fn new(w: usize, h: usize, d: &[f32], (x, y): (f64, f64), half: f64) -> Halves {
+        let cell = 2.0 * half / SIDE as f64;
+        // between the pixels: half a pixel to one side, the edge would be all that two pictures have in common
+        let at = |x: f64, y: f64| {
+            let (x, y) = (x.clamp(0.0, w as f64 - 1.001), y.clamp(0.0, h as f64 - 1.001));
+            let (i, j) = (x as usize, y as usize);
+            let (p, q) = ((x - i as f64) as f32, (y - j as f64) as f32);
+            let row = |j: usize| d[j * w + i] * (1.0 - p) + d[j * w + i + 1] * p;
+            row(j) * (1.0 - q) + row(j + 1) * q
+        };
+        let n = cell.ceil().max(1.0) as usize;
+        let mean = |i: usize, j: usize| {
+            let place = |c: f64, k: usize, s: usize| c - half + (k as f64 + (s as f64 + 0.5) / n as f64) * cell;
+            (0..n * n).map(|s| at(place(x, i, s % n), place(y, j, s / n))).sum::<f32>() / (n * n) as f32
+        };
+        let s: Vec<f32> = (0..SIDE * SIDE).map(|i| mean(i % SIDE, i / SIDE)).collect();
+        let odd: Vec<f32> = s.iter().zip(s.iter().rev()).map(|(a, b)| a - b).collect();
+        let n = odd.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+        Halves(odd.into_iter().map(|v| v / n).collect())
+    }
+}
+
+/// Which frames are turned by 180 degrees against the first one, and how alike each is to the ones before it (-1: exactly turned).
+/// Every frame is compared with some before it, because what is seen on a planet moves.
+pub fn half_turns(frames: &[Option<&Halves>]) -> Vec<(bool, f32)> {
+    let mut known: Vec<(&Halves, f32)> = vec![];
+    let mut turned = false;
+    let mut out: Vec<(bool, f32)> = vec![];
+    for f in frames {
+        let Some(f) = f else {
+            out.push((turned, 0.0));
+            continue;
+        };
+        let last = &known[known.len().saturating_sub(BEFORE)..];
+        let sum: Vec<f32> = (0..SIDE * SIDE).map(|i| last.iter().map(|(h, sign)| h.0[i] * sign).sum()).collect();
+        let n = sum.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+        let like = if last.is_empty() { 1.0 } else { f.0.iter().zip(&sum).map(|(a, b)| a * b).sum::<f32>() / n };
+        if like.abs() >= SURE {
+            turned = like < 0.0;
+            known.push((f, like.signum()));
+        }
+        out.push((turned, like));
+    }
+    // a mount does not turn over for a single picture
+    let of = |i: usize| {
+        let near = &out[i.saturating_sub(AROUND)..(i + AROUND + 1).min(out.len())];
+        let n = near.iter().filter(|o| o.0).count() * 2;
+        if n == near.len() {
+            out[i].0
+        } else {
+            n > near.len()
+        }
+    };
+    (0..out.len()).map(|i| (of(i), out[i].1)).collect()
+}
+
 /// Where a segment starts: the indices of the frames before which the disc jumped by more than `jump` pixels or the capture paused for
 /// more than three usual intervals (and two minutes). `pos` is the disc's centre and `t` the time in seconds.
 pub fn segments(pos: &[Option<(f64, f64)>], t: &[f64], jump: f64) -> Vec<std::ops::Range<usize>> {
@@ -160,6 +230,38 @@ mod tests {
         assert_eq!(Verdict::compare(&a, &Small::new(w, h, &later)).is_turned(), Some(false));
         later.reverse();
         assert_eq!(Verdict::compare(&a, &Small::new(w, h, &later)).is_turned(), Some(true));
+    }
+
+    #[test]
+    fn a_banded_planet_tells_when_it_was_turned() {
+        // belts that are not alike, a spot that moves with the hours, and noise
+        let picture = |n: usize, turned: bool| -> Vec<f32> {
+            let mut d: Vec<f32> = (0..120 * 100)
+                .map(|i| {
+                    let (x, y) = ((i % 120) as f32 - 60.0, (i / 120) as f32 - 50.0);
+                    let r = (x / 30.0).hypot(y / 28.0);
+                    let belts = 1.0 - 0.2 * (-((y + 8.0) / 3.0).powi(2)).exp() - 0.12 * (-((y - 7.0) / 4.0).powi(2)).exp();
+                    let spot = 0.2 * (-((x + 25.0 - n as f32).powi(2) + (y - 12.0).powi(2)) / 12.0).exp();
+                    let noise = ((i * 7919 + n * 104729) % 1000) as f32 / 1000.0 - 0.5;
+                    (if r < 1.0 { (belts - spot) * (1.0 - 0.5 * r * r) } else { 0.0 }) + 0.05 * noise
+                })
+                .collect();
+            if turned {
+                d.reverse();
+            }
+            d
+        };
+        let all: Vec<Halves> = (0..50)
+            .map(|n| {
+                let t = n >= 22;
+                Halves::new(120, 100, &picture(n, t), if t { (59.0, 49.0) } else { (60.0, 50.0) }, 32.0)
+            })
+            .collect();
+        let mut some: Vec<Option<&Halves>> = all.iter().map(Some).collect();
+        some[30] = None;
+        let t = half_turns(&some);
+        assert!(t.iter().enumerate().all(|(n, t)| t.0 == (n >= 22)), "{t:?}");
+        assert!(half_turns(&[None, None]).iter().all(|t| !t.0));
     }
 
     #[test]

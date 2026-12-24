@@ -1,20 +1,22 @@
-**SunLapse now takes the stacks of any program.** *Open a folder of stacks…*, in the list of days, takes a folder of FITS, TIFF or PNG files, for example from AutoStakkert, and makes a day of it. SkyCtl's days work as before.
+**Not only the Sun any more: planets, the Moon, eclipses, and stacks in color.** Open a folder with your stacks of Jupiter or Saturn, for example from AutoStakkert, and make a timelapse of them.
 
-- **The order** comes from the time in the files, or in their names, or else from the names. The *Frames* tab says which, and lets you change it.
-- **Without times** the frames are numbered. The meridian flip is found all the same.
-- **What is not used** is listed with the reason, such as a color picture or a second copy.
-- The pictures have to be monochrome, with the edge of the Sun in them.
+- **Planets** are aligned by their outline, with rings or a phase. What moves on them does not disturb it.
+- **Partial solar eclipses:** the Moon in front of the Sun is noticed, and the frames stay aligned on the Sun.
+- **The Moon and lunar eclipses** are aligned on the bright part of the edge. Clouds are left out, the shadow is not.
+- **Color cameras:** the color stays. The green cast is taken out by itself, and there are controls for the white balance and the saturation.
 
-This was tried on one day of SkyCtl's, saved again the way other programs name their files, but **not on files that another program wrote.** If yours are not read, or in a wrong order, please tell which program wrote them.
+What the pictures show is guessed from their names. If it is wrong, change *Pictures of* at the bottom of the *Frames* tab.
+
+This was tried on real stacks of Saturn. **The Moon and eclipses were only tried on drawn pictures.** Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
+
+**PixInsight, if you have it, can make the color again.** Choose *Color with PixInsight* in the *Color* tab and give it a process icon. It works instead of the color curves or after them. *Open in PixInsight* takes the frame there, and the panel shows how to make an icon from what you did. Without PixInsight nothing changes.
 
 Also new:
 
-- A new day starts with the settings of the day you worked on last, not of the latest date.
-- The line at the meridian flip stands at the flip, and no longer a few frames after it.
+- A saturation curve, next to those for red, green and blue.
+- A number that you type stays there when the panel changes.
 
-**There is no version for Macs with an Intel processor any more.** 1.0 beta 1 was the last one; it goes on working, but finds no updates.
-
-**If you have 1.0 beta 1,** press *Get 1.0 beta 2* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are.
+**If you have 1.0 beta 1 or 2,** press *Get 1.0 beta 3* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are.
 
 | Your computer | File |
 |---|---|

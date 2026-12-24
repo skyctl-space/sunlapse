@@ -1,6 +1,6 @@
 # 18. Any folder of pictures can be a day
 
-- Status: Accepted
+- Status: Accepted, revised by [0020](0020-moon-planets-eclipses-and-color.md): color is taken now
 - Date: 2026-12-23
 
 ## Context

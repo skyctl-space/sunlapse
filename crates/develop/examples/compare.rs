@@ -29,7 +29,7 @@ fn main() {
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
         let (w, h, d) = sunlapse_stacks::fits::read(f).unwrap();
         let t = Instant::now();
-        let mine = sharp.settings.apply(&d, w);
+        let mine = sharp.settings.apply(&d, w, h);
         let sharpening = t.elapsed();
         let read = |p: std::path::PathBuf| sunlapse_stacks::fits::read(&p).unwrap().2.iter().map(|v| v / 65535.0).collect::<Vec<f32>>();
         let theirs = read(dir.join("calibrated").join(format!("{name}_out.fit")));
@@ -39,7 +39,7 @@ fn main() {
         println!("{name} {w} x {h}");
         differences("sharpened", &mine, &theirs, w);
         let t = Instant::now();
-        let rgb = color.settings.apply(&theirs, w);
+        let rgb = color.settings.apply(&theirs, w, h);
         println!("  sharpening {sharpening:.0?}, color {:.0?}", t.elapsed());
         let bytes = std::fs::read(dir.join("processed").join(format!("{name}_out.jpeg"))).unwrap();
         let ref_rgb = jpeg_decoder::Decoder::new(&bytes[..]).decode().unwrap();
@@ -49,7 +49,7 @@ fn main() {
             let b = if sum(&a, &b) < sum(&a, &flip(&b)) { b } else { flip(&b) };
             differences(n, &a, &b, w);
         }
-        let whole = color.settings.apply(&mine, w);
+        let whole = color.settings.apply(&mine, w, h);
         let (a, b) = (part(&whole, 1), part(&ref_rgb, 1));
         let b = if sum(&a, &b) < sum(&a, &flip(&b)) { b } else { flip(&b) };
         differences("both, green", &a, &b, w);

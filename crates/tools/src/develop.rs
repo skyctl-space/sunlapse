@@ -43,19 +43,19 @@ fn each(
 }
 
 pub fn sharpen(jobs: &[Job], s: &Sharpening, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
-    each(jobs, stop, done, |from, to| fits::write_sharpened(from, to, |d, w| s.apply(d, w)))
+    each(jobs, stop, done, |from, to| fits::write_sharpened(from, to, |d, w, h| s.apply(d, w, h)))
 }
 
 pub fn color(jobs: &[Job], c: &Color, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
     each(jobs, stop, done, |from, to| {
         let (w, h, d) = fits::read_sharpened(from)?;
-        write_jpeg(to, w, h, &c.apply(&d, w))
+        write_jpeg(to, w, h, &c.apply(&d, w, h))
     })
 }
 
-/// Writes a sharpened picture (width, height, pixels) the way PixInsight gets it: grey, or in our color.
+/// Writes a sharpened picture (width, height, pixels) the way PixInsight gets it: as it is, or in our color.
 pub fn for_pixinsight(c: &Color, alone: bool, (w, h, d): (usize, usize, Vec<f32>), to: &Path) -> Result<()> {
-    picture::write_tiff(to, w, h, &c.for_pixinsight(&d, w, alone))
+    picture::write_tiff(to, w, h, &c.for_pixinsight(&d, w, h, alone))
 }
 
 fn write_jpeg(target: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<()> {

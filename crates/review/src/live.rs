@@ -59,7 +59,7 @@ fn pixels(s: &Session, f: &Frame, p: &Path, stack: bool) -> Result<(usize, usize
     if stack {
         return fits::read_prepared(p, f.rotate, s.light.gain(&f.quality));
     }
-    sunlapse_stacks::fits::read(p).map_err(anyhow::Error::msg)
+    fits::read(p)
 }
 
 /// The sharpened picture of a frame with the settings in use, every pixel: from its file, or made now.
@@ -68,9 +68,9 @@ pub fn sharpened(s: &Session, f: &Frame) -> Result<(usize, usize, Vec<f32>)> {
         return fits::read_sharpened(&p);
     }
     let ((p, _), stack) = input(s, f)?;
-    let (w, _, d) = pixels(s, f, &p, stack)?;
-    let d = s.sharpening()?.settings.apply(&d, w);
-    Ok((w, d.len() / w, d))
+    let (w, h, d) = pixels(s, f, &p, stack)?;
+    let d = s.sharpening()?.settings.apply(&d, w, h);
+    Ok((w, h, d))
 }
 
 impl Live {
@@ -82,8 +82,8 @@ impl Live {
             let mut mine = match all.iter().position(|b| b.0 == from).and_then(|i| all.remove(i)) {
                 Some(b) => b,
                 None => {
-                    let (w, _, d) = pixels(s, f, &from.0, stack)?;
-                    (from.clone(), Bench::new(w, d))
+                    let (w, h, d) = pixels(s, f, &from.0, stack)?;
+                    (from.clone(), Bench::new(w, h, d))
                 }
             };
             let shot = match how.color {

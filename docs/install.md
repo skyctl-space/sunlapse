@@ -1,6 +1,6 @@
 # Installing SunLapse
 
-You need SunLapse, and a day of solar stacks, from [SkyCtl](https://github.com/skyctl-space/skyctl) or any other stacking program. Everything else is inside.
+You need SunLapse, and a day of stacks of the Sun, the Moon or a planet, from [SkyCtl](https://github.com/skyctl-space/skyctl) or any other stacking program. Everything else is inside.
 
 You also need space: a day of 400 stacks takes about 10 GB, most of which can be freed when the video is good. An external drive is best.
 
@@ -44,7 +44,7 @@ SkyCtl does this by itself. If you copy its stacks to another drive, keep the fo
 ```
 skyctl/                                       the data folder
   stacks/2026-12-22/sun_ha/                   for each day, a target whose name begins with "sun"
-    stack_burst_101206_Sun-9-12_b103.fits     the stacks: monochrome, 16 bit or 32 bit float
+    stack_burst_101206_Sun-9-12_b103.fits     the stacks: 16 bit or 32 bit float
   2026-12-22/sun_ha/
     burst_101206_Sun-9-12_b103.json           SkyCtl's notes about each burst; it also works without them
 ```

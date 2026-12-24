@@ -2,11 +2,12 @@
 //! A version can be changed until a video is made with it; from then on a change begins a new one (ADR 0014).
 
 use crate::session::{fingerprint, Session};
+use crate::subject::Subject;
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use sunlapse_develop::{Color, Kind, Process, Read, Sharpening};
+use sunlapse_develop::{Color, Kind, Mask, Process, Read, Sharpening, Tone};
 
 pub const FOLDER: &str = "looks";
 pub const KINDS: [Kind; 2] = [Kind::Sharpening, Kind::Color];
@@ -114,8 +115,25 @@ pub fn changed_at(p: &Path) -> Option<i64> {
     p.metadata().and_then(|m| m.modified()).ok().map(seconds)
 }
 
+/// The adjustments that a day begins with when no earlier one has any. The usual ones are for a grey Sun in H-alpha, shown inverted.
+pub fn usual(s: &Session) -> (Sharpening, Color) {
+    let own = |sigma: f32, mask: f32| {
+        let masks = vec![Mask { sigma: mask, amount: mask, adaptive: None }];
+        (
+            Sharpening { sigma, iterations: 30, masks, tone: Tone::default(), ..Sharpening::default() },
+            Color { balance: s.balance.unwrap_or([1.0; 3]).map(|v| v as f32), ..Color::natural() },
+        )
+    };
+    match s.subject {
+        Subject::Sun if !s.colored => (Sharpening::default(), Color::default()),
+        Subject::Sun | Subject::Moon => own(1.3, 1.2),
+        Subject::Planet => own(1.6, 1.5),
+    }
+}
+
 /// Either kind of settings, so that they can be handled alike.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)] // there is never more than one
 pub enum Settings {
     Sharpening(Sharpening),
     Color(Color),
@@ -357,14 +375,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sunlapse-l-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Session::new(
-            &dir,
-            "2026-01-01",
-            Path::new("/src"),
-            Path::new("/src/s"),
-            Rules::default(),
-            Scan { frames: vec![], cuts: vec![], skipped: vec![], pictures: None },
-        )
+        Session::new(&dir, "2026-01-01", Path::new("/src"), Path::new("/src/s"), Rules::default(), Scan::default())
     }
 
     fn sharp(sigma: f32) -> Settings {

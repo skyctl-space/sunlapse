@@ -210,3 +210,5 @@ footer{min-width:0;padding:9px 14px;background:var(--panel);border-top:1px solid
 #update-box{width:min(460px,calc(100vw - 40px));max-height:calc(100vh - 40px);padding:22px 26px 20px;border:1px solid #505050;border-radius:12px;background:#1f1f1f;color:var(--text);box-shadow:0 18px 50px rgba(0,0,0,.6);overflow-y:auto}
 #update-box::backdrop{background:rgba(0,0,0,.55)}#update-box h1{font-size:18px}#update-box p{margin-top:10px;text-wrap:pretty}#update-notes{white-space:pre-line}#update-box .link{height:auto;padding:0}
 #update-box .end{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+
+.part .side{display:flex;gap:4px}

@@ -8,9 +8,9 @@ use std::path::Path;
 const BLOCK: usize = 2880;
 const CARD: usize = 80;
 
-/// The pixels turned by 180 degrees: the reversed order, no resampling. Twice gives the same pixels back.
-pub fn rotate180(pixels: &mut [f32]) {
-    pixels.reverse();
+/// The pixels turned by 180 degrees: the reversed order in each plane of `n` pixels, no resampling. Twice gives the same pixels back.
+pub fn rotate180(pixels: &mut [f32], n: usize) {
+    pixels.chunks_mut(n.max(1)).for_each(<[f32]>::reverse);
 }
 
 struct Parsed<'a> {
@@ -19,7 +19,15 @@ struct Parsed<'a> {
     h: usize,
     /// The file's first row is the picture's bottom one.
     bottom_up: bool,
+    /// One plane, or three one after the other.
     pixels: Vec<f32>,
+}
+
+impl Parsed<'_> {
+    /// The same done to every plane.
+    fn each(&self, f: impl Fn(&[f32]) -> Vec<f32>) -> Vec<f32> {
+        self.pixels.chunks_exact(self.w * self.h).flat_map(f).collect()
+    }
 }
 
 fn key(card: &[u8]) -> &str {
@@ -40,7 +48,7 @@ fn parse(bytes: &[u8]) -> Result<Parsed<'_>> {
     ensure!(axes == 2 || axes == 3, "{axes} axes: there is no picture in the first part of the file");
     let (w, h) = (need("NAXIS1")? as usize, need("NAXIS2")? as usize);
     let planes = if axes == 3 { need("NAXIS3")? as usize } else { 1 };
-    ensure!(planes == 1 || planes == 3, "{planes} planes: only monochrome pictures are supported");
+    ensure!(planes == 1 || planes == 3, "{planes} planes: only one, or three for color, are supported");
     let n = w * h * planes;
     let data = bytes.get(((end + 1) * CARD).div_ceil(BLOCK) * BLOCK..).unwrap_or_default();
     let (scale, zero) = (number(&cards, "BSCALE").unwrap_or(1.0) as f32, number(&cards, "BZERO").unwrap_or(0.0) as f32);
@@ -55,7 +63,7 @@ fn parse(bytes: &[u8]) -> Result<Parsed<'_>> {
         other => bail!("BITPIX {other} is not supported"),
     };
     if planes == 3 {
-        pixels = picture::one_plane(w * h, |p, i| pixels[p * w * h + i])?;
+        pixels = picture::planes(w * h, |p, i| pixels[p * w * h + i]);
     }
     Ok(Parsed { cards, w, h, bottom_up, pixels })
 }
@@ -64,10 +72,15 @@ fn parse(bytes: &[u8]) -> Result<Parsed<'_>> {
 pub fn read(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     let bytes = std::fs::read(p).with_context(|| format!("cannot read {}", p.display()))?;
     let Parsed { w, h, bottom_up, mut pixels, .. } = parse(&bytes)?;
-    if bottom_up && w > 0 {
-        pixels = pixels.chunks_exact(w).rev().flatten().copied().collect();
+    if bottom_up {
+        pixels = upside_down(&pixels, w, h);
     }
     Ok((w, h, pixels))
+}
+
+/// The rows of each plane from the last to the first.
+fn upside_down(d: &[f32], w: usize, h: usize) -> Vec<f32> {
+    d.chunks_exact((w * h).max(1)).flat_map(|p| p.chunks_exact(w).rev().flatten()).copied().collect()
 }
 
 fn card(text: &str) -> Vec<u8> {
@@ -76,22 +89,33 @@ fn card(text: &str) -> Vec<u8> {
     c
 }
 
-/// Writes 32-bit float pixels with the given header, changed where it describes the data, and `history` added.
+/// Writes 32-bit float pixels, of one plane or three, with the given header, changed where it describes the data, and `history` added.
 fn write(target: &Path, cards: &[&[u8]], w: usize, h: usize, pixels: &[f32], history: &[String]) -> Result<()> {
     let data = |out: &mut Vec<u8>| pixels.iter().for_each(|p| out.extend_from_slice(&p.to_be_bytes()));
-    write_as(target, cards, w, h, &["BITPIX  =                  -32 / 32-bit floating point"], &data, history)
+    write_as(target, cards, (w, h, pixels.len() / (w * h)), &["BITPIX  =                  -32 / 32-bit floating point"], &data, history)
 }
 
-fn write_as(target: &Path, cards: &[&[u8]], w: usize, h: usize, kind: &[&str], data: &dyn Fn(&mut Vec<u8>), history: &[String]) -> Result<()> {
-    let mut out: Vec<u8> = Vec::with_capacity(w * h * 4 + 4 * BLOCK);
+/// `size` is the width, the height, and how many planes there are.
+fn write_as(
+    target: &Path,
+    cards: &[&[u8]],
+    (w, h, planes): (usize, usize, usize),
+    kind: &[&str],
+    data: &dyn Fn(&mut Vec<u8>),
+    history: &[String],
+) -> Result<()> {
+    let mut out: Vec<u8> = Vec::with_capacity(w * h * planes * 4 + 4 * BLOCK);
     for c in cards {
         match key(c) {
             "BITPIX" => out.extend(card(kind[0])),
-            "NAXIS" => out.extend(card("NAXIS   =                    2")),
+            "NAXIS" => out.extend(card(&format!("NAXIS   = {:>20}", if planes > 1 { 3 } else { 2 }))),
             "NAXIS3" | "BLANK" => {}
             "NAXIS1" => out.extend(card(&format!("NAXIS1  = {w:>20}"))),
             "NAXIS2" => {
                 out.extend(card(&format!("NAXIS2  = {h:>20}")));
+                if planes > 1 {
+                    out.extend(card(&format!("NAXIS3  = {planes:>20}")));
+                }
                 kind[1..].iter().for_each(|k| out.extend(card(k)));
             }
             k if kind[1..].iter().any(|c| c.starts_with(k) && !k.is_empty()) => {}
@@ -120,14 +144,14 @@ pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> 
         let p = parse(&bytes).with_context(|| source.display().to_string())?;
         (p.cards, p.w, p.h, p.pixels)
     } else {
-        let (w, h, d) = picture::read(source).with_context(|| source.display().to_string())?;
+        let (w, h, d) = picture::read_all(source).with_context(|| source.display().to_string())?;
         // the lines about the size and the kind are filled in when it is written
         own = ["SIMPLE  =                    T", "BITPIX  =", "NAXIS   =", "NAXIS1  =", "NAXIS2  =", "ROWORDER= 'TOP-DOWN'"].map(card).to_vec();
         (own.iter().map(Vec::as_slice).collect(), w, h, d)
     };
     let mut history = vec![format!("values multiplied by {gain:.6e}, limited to 0..1")];
     if rotate {
-        rotate180(&mut pixels);
+        rotate180(&mut pixels, w * h);
         history.push("rotated by 180 degrees (meridian flip)".into());
     }
     prepare(&mut pixels, gain);
@@ -137,24 +161,27 @@ pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> 
 /// Copies the part of a picture whose upper left corner (seen the right way up) is at (x, y), resampled for the fractions.
 pub fn write_window(source: &Path, target: &Path, x: f64, y: f64, ow: usize, oh: usize) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
-    let Parsed { cards, w, h, bottom_up, pixels } = parse(&bytes).with_context(|| source.display().to_string())?;
-    let top = if bottom_up { h as f64 - oh as f64 - y } else { y };
-    let out = limb_align::window(w, h, &pixels, x, top, ow, oh);
-    write(target, &cards, ow, oh, &out, &[format!("aligned on the limb, moved by {:.2} {:.2}", -x, -y)])
+    let p = parse(&bytes).with_context(|| source.display().to_string())?;
+    let top = if p.bottom_up { p.h as f64 - oh as f64 - y } else { y };
+    let out = p.each(|d| limb_align::window(p.w, p.h, d, x, top, ow, oh));
+    write(target, &p.cards, ow, oh, &out, &[format!("aligned on the limb, moved by {:.2} {:.2}", -x, -y)])
 }
 
 /// Copies a picture turned back by `angle` degrees around the disc's middle, seen from the top.
 pub fn write_turned(source: &Path, target: &Path, middle: (f64, f64), angle: f64, t: &crate::crop::Turned) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
-    let Parsed { cards, w, h, bottom_up, pixels } = parse(&bytes).with_context(|| source.display().to_string())?;
+    let p = parse(&bytes).with_context(|| source.display().to_string())?;
     let (ow, oh) = (t.size.w as usize, t.size.h as usize);
     // with the bottom row first everything is seen in a mirror, also the way it turns
-    let (y, a, top) = if bottom_up { (h as f64 - 1.0 - middle.1, -angle, 1.0 - t.corner.1 - oh as f64) } else { (middle.1, angle, t.corner.1) };
-    let mut out = limb_align::turned(w, h, &pixels, (middle.0, y), a, (t.corner.0, top), (ow, oh));
-    if let Some(r) = t.round {
-        even_sky(&mut out, ow, (t.corner.0, top), r);
-    }
-    write(target, &cards, ow, oh, &out, &[format!("aligned on the limb and turned by {:.3} degrees", -angle)])
+    let (y, a, top) = if p.bottom_up { (p.h as f64 - 1.0 - middle.1, -angle, 1.0 - t.corner.1 - oh as f64) } else { (middle.1, angle, t.corner.1) };
+    let out = p.each(|d| {
+        let mut out = limb_align::turned(p.w, p.h, d, (middle.0, y), a, (t.corner.0, top), (ow, oh));
+        if let Some(r) = t.round {
+            even_sky(&mut out, ow, (t.corner.0, top), r);
+        }
+        out
+    });
+    write(target, &p.cards, ow, oh, &out, &[format!("aligned on the limb and turned by {:.3} degrees", -angle)])
 }
 
 /// Beyond the radius there are corners that not every frame has. They get the brightness that the sky has there, without a visible edge.
@@ -174,37 +201,38 @@ fn even_sky(d: &mut [f32], w: usize, corner: (f64, f64), radius: f64) {
     }
 }
 
-/// Makes the sharpened copy of an aligned picture: `f` gets the pixels (0 to 1) and the width, and what it returns is written with 16 bits.
-pub fn write_sharpened(source: &Path, target: &Path, f: impl FnOnce(&[f32], usize) -> Vec<f32>) -> Result<()> {
+/// Makes the sharpened copy of an aligned picture: `f` gets the pixels (0 to 1, in one plane or three), the width and the height, and what it returns is written with 16 bits.
+pub fn write_sharpened(source: &Path, target: &Path, f: impl FnOnce(&[f32], usize, usize) -> Vec<f32>) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
     let Parsed { cards, w, h, bottom_up, pixels } = parse(&bytes).with_context(|| source.display().to_string())?;
-    let out = f(&pixels, w);
-    ensure!(out.len() == w * h, "the sharpened picture has another size");
+    let out = f(&pixels, w, h);
+    ensure!(out.len() == pixels.len(), "the sharpened picture has another size");
     // the order of the rows is always told: files without it are from version 0.1 (see `read_sharpened`)
     let order = format!("ROWORDER= '{}'", if bottom_up { "BOTTOM-UP" } else { "TOP-DOWN" });
     let kind = ["BITPIX  =                   16", "BZERO   =                32768", "BSCALE  =                    1", &order];
     let data = |o: &mut Vec<u8>| {
         out.iter().for_each(|p| o.extend_from_slice(&(((p.clamp(0.0, 1.0) * 65535.0).round() as u16) ^ 0x8000).to_be_bytes()));
     };
-    write_as(target, &cards, w, h, &kind, &data, &["sharpened".into()])
+    write_as(target, &cards, (w, h, pixels.len() / (w * h)), &kind, &data, &["sharpened".into()])
 }
 
 /// A sharpened picture with its rows from the top and values from 0 to 1. Those of version 0.1 were written by ImPPG, which begins with the
 /// bottom row and does not say so.
 pub fn read_sharpened(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
-    let (w, h, mut v, cards) = sunlapse_stacks::fits::read_with_cards(p).map_err(anyhow::Error::msg)?;
-    v.iter_mut().for_each(|v| *v /= 65535.0);
-    if !cards.iter().any(|c| c.0 == "ROWORDER") {
-        v = v.chunks_exact(w).rev().flatten().copied().collect();
+    let bytes = std::fs::read(p).with_context(|| format!("cannot read {}", p.display()))?;
+    let Parsed { cards, w, h, bottom_up, mut pixels } = parse(&bytes).with_context(|| p.display().to_string())?;
+    pixels.iter_mut().for_each(|v| *v /= 65535.0);
+    if bottom_up || !cards.iter().any(|c| key(c) == "ROWORDER") {
+        pixels = upside_down(&pixels, w, h);
     }
-    Ok((w, h, v))
+    Ok((w, h, pixels))
 }
 
 /// The pixels of a stack as `write_prepared` would write them, with the rows from the top.
 pub fn read_prepared(source: &Path, rotate: bool, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
-    let (w, h, mut v) = picture::read(source)?;
+    let (w, h, mut v) = picture::read_all(source)?;
     if rotate {
-        rotate180(&mut v);
+        rotate180(&mut v, w * h);
     }
     prepare(&mut v, gain);
     Ok((w, h, v))
@@ -243,7 +271,7 @@ mod tests {
         let (w, h, a) = sunlapse_stacks::fits::read(&src).unwrap();
         let (w2, h2, mut b, cards) = sunlapse_stacks::fits::read_with_cards(&dst).unwrap();
         assert_eq!((w, h), (w2, h2));
-        rotate180(&mut b);
+        rotate180(&mut b, w * h);
         for (x, y) in a.iter().zip(&b) {
             assert!(((x * 0.001).clamp(0.0, 1.0) - y).abs() < 1e-6, "{x} {y}");
         }
@@ -283,7 +311,7 @@ mod tests {
         let d = tmp("sharp");
         let (src, one, two, old) = (sample(&d), d.join("1.fits"), d.join("2.fits"), d.join("3.fits"));
         write_prepared(&src, &one, false, 0.0005).unwrap();
-        write_sharpened(&one, &two, |v, w| v.iter().map(|x| x * (w as f32) / 5.0).collect()).unwrap();
+        write_sharpened(&one, &two, |v, w, _| v.iter().map(|x| x * (w as f32) / 5.0).collect()).unwrap();
         let (_, _, a) = sunlapse_stacks::fits::read(&one).unwrap();
         let (w, h, b) = read_sharpened(&two).unwrap();
         assert_eq!((w, h), (4, 3));
@@ -320,6 +348,40 @@ mod tests {
                 assert_eq!((w, h, a), read_prepared(source, rotate, 1e-5).unwrap());
                 let cards = sunlapse_stacks::fits::read_cards(&to).unwrap();
                 assert!(cards.iter().any(|c| c.0 == "NAXIS" && c.1 == "2") && cards.iter().all(|c| c.0 != "NAXIS3"));
+            }
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn color_goes_through_every_step() {
+        let d = tmp("color");
+        let (w, h) = (90, 80);
+        let plane = |k: usize| (0..w * h).map(|i| ((i % w * (k + 1) + i / w * (3 - k)) % 97) as f32 / 97.0).collect::<Vec<f32>>();
+        let own = [0, 1, 2].map(plane);
+        for up in [false, true] {
+            let [source, one, two, three] = ["s", "1", "2", "3"].map(|n| d.join(format!("{n}{up}.fits")));
+            sunlapse_stacks::fits::write_planes(&source, w, h, &[&own[0], &own[1], &own[2]], true, &[]).unwrap();
+            if up {
+                // the same file, said to begin with the bottom row
+                let mut b = std::fs::read(&source).unwrap();
+                let at = b.windows(8).position(|x| x == b"ROWORDER").unwrap();
+                b[at..at + 80].copy_from_slice(format!("{:80}", "ROWORDER= 'TOP-DOWN'").as_bytes());
+                std::fs::write(&source, b).unwrap();
+            }
+            write_prepared(&source, &one, true, 1.0).unwrap();
+            write_window(&one, &two, 10.0, 5.0, 70, 60).unwrap();
+            write_sharpened(&two, &three, |v, w, h| {
+                assert_eq!((v.len(), w, h), (3 * 70 * 60, 70, 60));
+                v.to_vec()
+            })
+            .unwrap();
+            let (_, _, all) = read_prepared(&source, true, 1.0).unwrap();
+            let (ow, oh, v) = read_sharpened(&three).unwrap();
+            assert_eq!((ow, oh, v.len()), (70, 60, 3 * 70 * 60));
+            for (i, v) in v.iter().enumerate() {
+                let (p, x, y) = (i / (70 * 60), i % 70, i % (70 * 60) / 70);
+                assert!((all[p * w * h + (y + 5) * w + x + 10] - v).abs() < 1e-4, "{up} {p} {x} {y}");
             }
         }
         std::fs::remove_dir_all(d).unwrap();

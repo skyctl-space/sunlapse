@@ -21,5 +21,6 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0015](0015-full-video-and-export.md) | A run makes the full video; a smaller copy is an extra step | Accepted |
 | [0016](0016-derotation-from-the-pictures.md) | The turning of the field is measured in the pictures | Accepted |
 | [0017](0017-updates.md) | The app updates itself when it is told to | Accepted |
-| [0018](0018-any-folder-of-pictures.md) | Any folder of pictures can be a day | Accepted |
+| [0018](0018-any-folder-of-pictures.md) | Any folder of pictures can be a day | Accepted, revised by 0020 |
 | [0019](0019-pixinsight-for-those-who-have-it.md) | PixInsight can color the frames, for those who have it | Accepted |
+| [0020](0020-moon-planets-eclipses-and-color.md) | The Moon, planets, eclipses, and stacks in color | Accepted |

@@ -17,7 +17,7 @@ use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
 use sunlapse_core::session::{self, Frame, InVideo, Session, Stage, TRIES};
 use sunlapse_core::{fits, folder, scan, space};
-use sunlapse_develop::{Color, Kind, Sharpening};
+use sunlapse_develop::Kind;
 
 /// How often a long stage writes down which frames are finished, for the case that the program ends without a word.
 const SAVE_EVERY: Duration = Duration::from_secs(10);
@@ -148,31 +148,43 @@ impl Pipeline<'_> {
     /// Judges the frames again, after new stacks or a change of the rules.
     pub fn rescan(&self, s: &mut Session) -> Result<()> {
         let found = self.scan(&s.source, &s.stacks, &s.rules)?;
-        s.rescan(found.clone());
-        if Session::exists(&s.dir) {
-            Session::update(&s.dir, |d| {
-                d.rules = s.rules.clone();
-                d.rescan(found);
-                Ok(())
-            })?;
+        if !Session::exists(&s.dir) {
+            return self.take_in(s, found);
+        }
+        *s = Session::update(&s.dir, |d| {
+            d.rules = s.rules.clone();
+            self.take_in(d, found)
+        })?
+        .0;
+        Ok(())
+    }
+
+    /// Something else in the pictures than was thought also needs other adjustments to begin with.
+    fn take_in(&self, s: &mut Session, found: scan::Scan) -> Result<()> {
+        let before = (s.subject, s.colored);
+        s.rescan(found);
+        if (s.subject, s.colored) != before {
+            self.inherit_looks(s)?;
         }
         Ok(())
     }
 
-    /// Takes the adjustments of the day that was worked on last and has some, or the usual ones. The user changes the copy; the other day keeps its own.
+    /// Takes the adjustments of the day that was worked on last and has some, of the same kind of pictures, or the usual ones. The user changes the copy; the other day keeps its own.
     fn inherit_looks(&self, s: &mut Session) -> Result<()> {
         let root = s.dir.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut days: Vec<PathBuf> =
             std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir() && *p != s.dir).collect();
         days.retain(|p| Session::exists(p));
         days.sort_by_key(|p| (p.join(session::FILE).metadata().and_then(|m| m.modified()).ok(), p.clone()));
-        let days: Vec<Session> = days.iter().rev().filter_map(|d| Session::load(d).ok()).collect();
+        let days: Vec<Session> =
+            days.iter().rev().filter_map(|d| Session::load(d).ok()).filter(|d| (d.subject, d.colored) == (s.subject, s.colored)).collect();
+        let (sharpening, color) = looks::usual(s);
         for k in looks::KINDS {
             let taken = days.iter().filter_map(|d| d.look_file(k)).any(|(f, icon)| s.load_look(&f, icon).is_ok_and(|l| l.0 == k));
             if !taken {
                 s.adjust(&match k {
-                    Kind::Sharpening => Settings::Sharpening(Sharpening::default()),
-                    Kind::Color => Settings::Color(Color::default()),
+                    Kind::Sharpening => Settings::Sharpening(sharpening.clone()),
+                    Kind::Color => Settings::Color(color.clone()),
                 })?;
             }
         }
@@ -305,7 +317,7 @@ impl Pipeline<'_> {
     fn align_on_limb(&self, s: &Session, out: &Path) -> Result<Size> {
         // a frame that was brought back although its limb was not found
         let lost: Vec<String> = s.kept().filter(|f| !f.disc.is_some_and(|d| d.fitted)).map(|f| f.clock.clone()).collect();
-        ensure!(lost.is_empty(), "the Sun's edge was not found in {}: leave these frames out", lost.join(", "));
+        ensure!(lost.is_empty(), "{}'s edge was not found in {}: leave these frames out", s.subject.called(), lost.join(", "));
         let frames: Vec<_> = s.kept().enumerate().collect();
         let centres = scan::points(frames.iter().copied());
         let done = AtomicUsize::new(0);
@@ -319,9 +331,10 @@ impl Pipeline<'_> {
             let t = s.turned(s.frames.iter().enumerate().filter(|(_, f)| f.verdict.keep));
             ensure!(
                 t.size.w >= 64 && t.size.h >= 64,
-                "the frames share only {} x {} pixels; leave out the ones where the Sun was elsewhere",
+                "the frames share only {} x {} pixels; leave out the ones where {} was elsewhere",
                 t.size.w,
-                t.size.h
+                t.size.h,
+                s.subject.called()
             );
             frames.par_iter().zip(&centres).try_for_each(|((_, f), c)| one(f, &|from, to| fits::write_turned(from, to, (c.x, c.y), f.roll, &t)))?;
             self.note(format!("the field turned by {:.1} degrees, which is taken back; picture {} x {}", scan::span(&s.frames), t.size.w, t.size.h));
@@ -331,7 +344,11 @@ impl Pipeline<'_> {
         let moves: Vec<(f64, f64)> = centres.iter().map(|c| (first.x - c.x, first.y - c.y)).collect();
         let size = frames[0].1.size;
         let (left, top, w, h) = limb_align::common(size.w as usize, size.h as usize, &moves);
-        ensure!(w >= 64 && h >= 64, "the frames share only {w} x {h} pixels; discard the ones where the Sun was elsewhere (sunlapse status)");
+        ensure!(
+            w >= 64 && h >= 64,
+            "the frames share only {w} x {h} pixels; discard the ones where {} was elsewhere (sunlapse status)",
+            s.subject.called()
+        );
         frames.par_iter().zip(&moves).try_for_each(|((_, f), m)| one(f, &|from, to| fits::write_window(from, to, left - m.0, top - m.1, w, h)))?;
         self.note(format!("picture after alignment: {w} x {h}"));
         Ok(Size { w: w as u32, h: h as u32 })
@@ -434,6 +451,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use sunlapse_core::scan::{Rules, Scan};
     use sunlapse_core::session::{Quality, Verdict};
+    use sunlapse_develop::{Color, Sharpening};
 
     /// Stands in for ffmpeg: writes the videos.
     const FFMPEG: &str = "#!/bin/sh\nfor a; do case \"$a\" in *.mov) echo x > \"$a\";; esac; done";
@@ -474,7 +492,7 @@ mod tests {
             roll: 0.0,
             verdict: Verdict::keep(),
         };
-        let scan = Scan { frames: (0..40).map(frame).collect(), cuts: vec![], skipped: vec![], pictures: None };
+        let scan = Scan { frames: (0..40).map(frame).collect(), ..Scan::default() };
         let mut s = Session::new(&root.join("260101"), "2026-01-01", &root, &root, Rules::default(), scan);
         let names: BTreeSet<String> = s.frames.iter().map(|f| f.name.clone()).collect();
         for st in [Stage::Blink, Stage::Align] {
@@ -545,7 +563,7 @@ mod tests {
         s.adjust(&Settings::Sharpening(Sharpening { sigma: 1.23, ..Sharpening::default() })).unwrap();
         s.save().unwrap();
         let p = Pipeline { config: &c, events: &|_| {}, stop: &AtomicBool::new(false) };
-        let scan = Scan { frames: vec![], cuts: vec![], skipped: vec![], pictures: None };
+        let scan = Scan::default();
         let mut new = Session::new(&s.dir.with_file_name("260102"), "2026-01-02", &s.source, &s.stacks, Rules::default(), scan);
         p.inherit_looks(&mut new).unwrap();
         assert_eq!((new.sharpening().unwrap().settings.sigma, new.color().unwrap().settings), (1.23, Color::default()));

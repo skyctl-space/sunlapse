@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt=""></p>
 <h1 align="center">SunLapse</h1>
-<p align="center">From a day of solar stacks to a timelapse you are happy with.</p>
+<p align="center">From a day of stacks to a timelapse you are happy with: the Sun, the Moon, a planet.</p>
 <p align="center">
   <a href="https://github.com/skyctl-space/sunlapse/releases"><img src="https://img.shields.io/github/v/release/skyctl-space/sunlapse?include_prereleases&label=download" alt="Download"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
@@ -12,7 +12,7 @@
 SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-space/skyctl) or any other stacking program, and
 
 1. leaves out the cloudy and dark frames, and turns the ones taken after the meridian flip,
-2. aligns the frames on the solar limb and crops them to the part they share,
+2. aligns the frames on the edge of the Sun, the Moon or the planet, and crops them to the part they share,
 3. sharpens them and gives them their color, the way you adjusted it,
 4. and makes the video.
 
@@ -20,7 +20,9 @@ SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-spac
 
 ## Your stacks
 
-The days that SkyCtl recorded are found by themselves. For any other program, **open the folder with its stacks**: FITS, TIFF or PNG, monochrome, with the edge of the Sun in the picture. They are sorted by the time in the file or in its name, or else by name. *This is new, and was not tried on many programs yet; please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.*
+The days that SkyCtl recorded are found by themselves. For any other program, **open the folder with its stacks**: FITS, TIFF or PNG, monochrome or in color, with the edge of the Sun or the Moon in the picture, or a whole planet. They are sorted by the time in the file or in its name, or else by name.
+
+**Not only the Sun:** Jupiter, Saturn and other planets are aligned by their outline, and the Moon and eclipses by the edge that is left. *This is new. It was tried on real stacks of Saturn from AutoStakkert, and on drawn pictures of the rest; please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.*
 
 ## Review
 
@@ -34,7 +36,7 @@ The days that SkyCtl recorded are found by themselves. For any other program, **
 
 ![Adjusting the sharpening: the frame split by a line, as in the video on the left and with the new settings on the right, next to the sliders and the tone curve](docs/images/look.jpg)
 
-- **Sharpening:** deconvolution, unsharp masks and a tone curve. **Color:** curves for red, green and blue, and local contrast. The frame follows your hand.
+- **Sharpening:** deconvolution, unsharp masks and a tone curve. **Color:** curves for red, green and blue, saturation, and local contrast; for stacks in color also the white balance, by itself or by hand. The frame follows your hand.
 - **Compare with the video** before all frames are made again, whole or split by a line.
 - **Go back and forth.** The settings of every video are kept with the day, and the next day starts with your last ones.
 - **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) can be imported, and give practically the same picture. If you have PixInsight, one of your process icons can make the color, or go on from it. The window shows how to make one.
@@ -58,7 +60,7 @@ SunLapse is in beta. It has been used on a Mac, with one telescope and one camer
 
 | Crate | What it does |
 |---|---|
-| [`limb-align`](crates/align) | Finds the solar limb and places the disc to a fraction of a pixel; no dependencies |
+| [`limb-align`](crates/align) | Finds the edge of the Sun or the Moon, also in an eclipse, or the outline of a planet, and places it to a fraction of a pixel; no dependencies |
 | [`disc-roll`](crates/roll) | Measures how the solar disc turns in the picture over a day |
 | [`stack-sharpen`](crates/sharpen) | Lucy-Richardson deconvolution and unsharp masks |
 | [`tone-curves`](crates/tone) | Curves, histograms and local contrast |

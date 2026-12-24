@@ -35,6 +35,28 @@ pub fn color16(d: &[f32], rgb: [&Curve; 3], all: &Curve) -> Vec<u16> {
     colored::<_, { 1 << 16 }>(d, rgb, all, |v| (v * 65535.0).round() as u16)
 }
 
+/// A picture that has its own color: the curve for red gets its red, and so on. `d` has the three planes one after the other.
+pub fn recolor(d: &[f32], rgb: [&Curve; 3], all: &Curve) -> Vec<u8> {
+    recolored::<_, { 1 << 14 }>(d, rgb, all, |v| (v * 255.0).round() as u8)
+}
+
+/// The same with 16 bits for each color.
+pub fn recolor16(d: &[f32], rgb: [&Curve; 3], all: &Curve) -> Vec<u16> {
+    recolored::<_, { 1 << 16 }>(d, rgb, all, |v| (v * 65535.0).round() as u16)
+}
+
+fn recolored<T: Copy + Default + Send + Sync, const LEVELS: usize>(d: &[f32], rgb: [&Curve; 3], all: &Curve, put: impl Fn(f32) -> T) -> Vec<T> {
+    let tables = rgb.map(|c| (0..=LEVELS).map(|i| put(all.at(c.at(i as f32 / LEVELS as f32)))).collect::<Vec<T>>());
+    let n = d.len() / 3;
+    let mut o = vec![T::default(); n * 3];
+    o.par_chunks_mut(3 << 14).enumerate().for_each(|(k, o)| {
+        o.as_chunks_mut::<3>().0.iter_mut().enumerate().for_each(|(i, o)| {
+            *o = std::array::from_fn(|p| tables[p][(d[p * n + (k << 14) + i].clamp(0.0, 1.0) * LEVELS as f32).round() as usize]);
+        });
+    });
+    o
+}
+
 fn colored<T: Copy + Default + Send + Sync, const LEVELS: usize>(d: &[f32], rgb: [&Curve; 3], all: &Curve, put: impl Fn(f32) -> T) -> Vec<T> {
     let table: Vec<[T; 3]> = (0..=LEVELS)
         .map(|i| {
@@ -67,5 +89,12 @@ mod tests {
         let (same, none) = (Curve::default(), Curve::new(&[(0.0, 0.0)], Join::Straight));
         assert_eq!(color(&[0.0, 0.25, 1.0], [&red, &same, &none], &same), [0, 0, 0, 128, 64, 0, 255, 255, 0]);
         assert_eq!(color16(&[0.25, 1.0], [&red, &same, &none], &same), [32768, 16384, 0, 65535, 65535, 0]);
+        // two pixels that have their own color
+        let own = [0.25, 0.0, 1.0, 0.2, 0.5, 0.5];
+        assert_eq!(recolor(&own, [&red, &same, &none], &same), [128, 255, 0, 0, 51, 0]);
+        assert_eq!(recolor16(&own, [&same; 3], &same), [16384, 65535, 32768, 0, 13107, 32768]);
+        let many: Vec<f32> = (0..3 * 40_000).map(|i| (i % 256) as f32 / 255.0).collect();
+        let o = recolor(&many, [&same; 3], &same);
+        assert!((0..40_000).all(|i| (0..3).all(|p| o[3 * i + p] as usize == (p * 40_000 + i) % 256)));
     }
 }

@@ -3,6 +3,13 @@
 //! The edge is searched along rays from an approximate centre, a circle is fitted, and prominences and clouds are left out as outliers.
 //! With a short arc the radius and the centre trade off against each other, so a sequence is aligned with one radius for all its pictures:
 //! fit each picture freely, take the median radius, and fit again with it. No dependencies, no file formats.
+//!
+//! `find` looks for the disc without a guess, also in an eclipse; `outline` and `settle` place planets, which are not circles.
+
+mod find;
+mod outline;
+pub use find::{find, seen};
+pub use outline::{outline, settle, Outline};
 
 /// A circle in pixels; pixel (0, 0)'s centre is at (0, 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +32,8 @@ pub struct Fit {
 
 /// The edge is where the light falls to this part of the disc's own brightness just inside.
 const EDGE: f32 = 0.45;
+/// What is inside of an edge has at least this part of its brightest value.
+const THIN: f32 = 0.4;
 /// Rays per degree, and the fewest points worth fitting.
 const RAYS: usize = 4;
 const MIN_POINTS: usize = 60;
@@ -41,6 +50,11 @@ fn sample(d: &[f32], w: usize, h: usize, x: f64, y: f64) -> Option<f32> {
 
 /// The limb's points near a guess that may be off by a tenth of the radius.
 pub fn edge(w: usize, h: usize, d: &[f32], guess: Circle) -> Vec<(f64, f64)> {
+    edge_of(w, h, d, guess, false)
+}
+
+/// With `thin`, also that of a crescent.
+fn edge_of(w: usize, h: usize, d: &[f32], guess: Circle, thin: bool) -> Vec<(f64, f64)> {
     assert_eq!(d.len(), w * h);
     let mut out = vec![];
     for k in 0..360 * RAYS {
@@ -58,15 +72,21 @@ pub fn edge(w: usize, h: usize, d: &[f32], guess: Circle) -> Vec<(f64, f64)> {
         for i in 1..steps - 1 {
             let v = smooth(i);
             if let (Some(a), Some(b)) = (last, v) {
-                // the brightness 12 to 24 px further in, beyond the bright rim
-                let inside: Vec<f32> = (i + 12..(i + 24).min(steps)).filter_map(|j| profile[j]).collect();
-                if inside.len() >= 8 {
-                    let level = EDGE * inside.iter().sum::<f32>() / inside.len() as f32;
-                    if a < level && b >= level && b > a && level > 0.0 {
-                        let r = 1.12 * guess.r - (i as f64 - 1.0 + ((level - a) / (b - a)) as f64);
-                        out.push((guess.x + r * c, guess.y + r * s));
-                        break;
-                    }
+                // the brightness 12 to 24 px further in, beyond the bright rim; nearer in a crescent that is too thin for that
+                let inside = |from: usize, to: usize| {
+                    let v: Vec<f32> = (i + from..(i + to).min(steps)).filter_map(|j| profile[j]).collect();
+                    let (lo, hi) = v.iter().fold((f32::MAX, f32::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
+                    (v.len() >= 8).then(|| (EDGE * v.iter().sum::<f32>() / v.len() as f32, !thin || lo >= THIN * hi))
+                };
+                let level = match inside(12, 24) {
+                    Some((l, true)) => Some(l),
+                    Some((_, false)) => inside(3, 12).filter(|n| n.1).map(|n| n.0),
+                    None => None,
+                };
+                if let Some(level) = level.filter(|l| a < *l && b >= *l && b > a && *l > 0.0) {
+                    let r = 1.12 * guess.r - (i as f64 - 1.0 + ((level - a) / (b - a)) as f64);
+                    out.push((guess.x + r * c, guess.y + r * s));
+                    break;
                 }
             }
             last = v;
@@ -80,14 +100,28 @@ fn median(v: &mut [f64]) -> f64 {
     v[v.len() / 2]
 }
 
+/// The picture made smaller by averaging `k` x `k` pixels: its width, height and pixels.
+fn mean_down(w: usize, h: usize, d: &[f32], k: usize) -> (usize, usize, Vec<f32>) {
+    let (sw, sh) = (w / k, h / k);
+    let mean = |i: usize| (0..k).map(|y| d[(i / sw * k + y) * w + i % sw * k..][..k].iter().sum::<f32>()).sum::<f32>() / (k * k) as f32;
+    (sw, sh, (0..sw * sh).map(mean).collect())
+}
+
 /// One Gauss-Newton step per call; with `free` the radius moves too.
 fn step(p: &[(f64, f64)], c: Circle, free: bool) -> Option<Circle> {
-    let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
-    for (x, y) in p {
+    let rows = p.iter().map(|(x, y)| {
         let (dx, dy) = (x - c.x, y - c.y);
         let d = dx.hypot(dy).max(1e-9);
-        let j = [dx / d, dy / d, 1.0];
-        let e = d - c.r;
+        ([dx / d, dy / d, 1.0], d - c.r)
+    });
+    let s = solve(rows, if free { 3 } else { 2 })?;
+    Some(Circle { x: c.x + s[0], y: c.y + s[1], r: c.r + s[2] })
+}
+
+/// The first `n` unknowns (the others stay 0) for which the rows come closest to their values.
+fn solve(rows: impl Iterator<Item = ([f64; 3], f64)>, n: usize) -> Option<[f64; 3]> {
+    let (mut a, mut b) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
+    for (j, e) in rows {
         for m in 0..3 {
             b[m] += j[m] * e;
             for n in 0..3 {
@@ -95,7 +129,6 @@ fn step(p: &[(f64, f64)], c: Circle, free: bool) -> Option<Circle> {
             }
         }
     }
-    let n = if free { 3 } else { 2 };
     // Gaussian elimination with pivoting
     for i in 0..n {
         let k = (i..n).max_by(|x, y| a[*x][i].abs().total_cmp(&a[*y][i].abs()))?;
@@ -116,7 +149,7 @@ fn step(p: &[(f64, f64)], c: Circle, free: bool) -> Option<Circle> {
     for i in (0..n).rev() {
         s[i] = (b[i] - (i + 1..n).map(|q| a[i][q] * s[q]).sum::<f64>()) / a[i][i];
     }
-    Some(Circle { x: c.x + s[0], y: c.y + s[1], r: c.r + s[2] })
+    Some(s)
 }
 
 /// Fits a circle to the edge's points, leaving out those that stand off. `radius`: use this one instead of measuring it.

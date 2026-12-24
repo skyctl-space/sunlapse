@@ -7,7 +7,7 @@ const NAMES = { stack: 'Stack', aligned: 'Aligned', calibrated: 'Sharpened', pro
 const TIPS = { stack: 'The picture as recorded', aligned: 'On the limb, cropped', calibrated: 'Sharpened, with its tone curve', processed: 'Colored, as it goes into the video' };
 const STAGES = ['blink', 'align', 'calibrate', 'finish', 'render'], STAGE_OF = { aligned: 'align', calibrated: 'calibrate', processed: 'finish' };
 const DOING = { blink: 'Sorting the stacks', align: 'Aligning', calibrate: 'Sharpening', finish: 'Coloring', render: 'Making the video' };
-const WHY = { bump: 'The mount moved', dark: 'Too dark', dim: 'Dim', patchy: 'Patchy', 'no limb': 'No solar edge' };
+const WHY = { bump: 'The mount moved', dark: 'Too dark', dim: 'Dim', patchy: 'Patchy', 'no limb': 'No clear edge' };
 const WORDS = { sharpening: 'Sharpening', color: 'Color' }, KIND = { calibrated: 'sharpening', processed: 'color' };
 const MAC = /Mac/.test(navigator.platform), WIN = /^Win/.test(navigator.platform);
 const FILES = MAC ? 'the Finder' : WIN ? 'the Explorer' : 'the file manager', BIN = WIN ? 'Recycle Bin' : 'Trash', CMD = MAC ? 'Cmd' : 'Ctrl';
@@ -443,7 +443,7 @@ function badge() {
   let text = '', color = '';
   if (making) [text, color] = ['Making this picture…', 'blue'];
   else if (!f.verdict.keep) [text, color] = [f.verdict.by_user ? 'Left out by you' : `Left out: ${cause(f).toLowerCase()}, ${brief(f.verdict.reason)}`, 'coral'];
-  else if (view === 'processed' && p.show === 'live' && draft.color.pixinsight) [text, color] = [painter() === 'alone' ? 'Gray: PixInsight has not colored this frame yet' : 'Not finished: PixInsight comes after this', 'amber'];
+  else if (view === 'processed' && p.show === 'live' && draft.color.pixinsight) [text, color] = [painter() === 'alone' ? (s.colored ? 'As recorded: PixInsight has not worked on this frame yet' : 'Gray: PixInsight has not colored this frame yet') : 'Not finished: PixInsight comes after this', 'amber'];
   else if (p.lost) [text, color] = [`There is no ${NAMES[view].toLowerCase()} picture of this frame yet. This is the stack.`, 'amber'];
   else if (adjusted(view)) {
     if (p.show !== 'live' && p.key !== s.keys.new[view]) text = 'As in the video';
@@ -556,22 +556,24 @@ function list() {
 const looker = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { e.target.src = e.target.dataset.src; looker.unobserve(e.target); } }, { root: $('list'), rootMargin: '300px' });
 const seen = img => (looker.observe(img), img);
 
+const BODIES = { sun: 'the Sun', moon: 'the Moon', planet: 'a planet' };
 const SORTS = { header: 'time in the headers', clock: 'time in the names', name: 'name', file: 'date of the files' };
 /** How the pictures of a folder were put in order, and what else could be taken. */
 function order() {
   const p = s.pictures; $('order').hidden = !p; if (!p) return;
-  const by = $('order-by'), min = $('order-minutes');
+  const by = $('order-by'), min = $('order-minutes'), turning = p.whole && s.subject === 'sun';
   if (by.dataset.can !== p.can.join()) { by.dataset.can = p.can.join(); by.replaceChildren(...p.can.map(c => el('option', { value: c, textContent: SORTS[c] }))); }
-  by.value = p.by; by.disabled = min.disabled = work.running;
-  $('order-note').hidden = !p.numbered; $('order-note').textContent = `The pictures do not tell their times, so they are numbered.${p.whole && !p.minutes ? ' With an alt-azimuth mount, tell how many minutes are between two of them: then the turning of the Sun can be taken back.' : ''}`;
-  $('order-time').hidden = !p.numbered || !p.whole; if (document.activeElement !== min) min.value = p.minutes ?? '';
+  by.value = p.by; $('order-of').value = s.subject; by.disabled = min.disabled = $('order-of').disabled = work.running;
+  $('order-note').hidden = !p.numbered; $('order-note').textContent = `The pictures do not tell their times, so they are numbered.${turning && !p.minutes ? ' With an alt-azimuth mount, tell how many minutes are between two of them: then the turning of the Sun can be taken back.' : ''}`;
+  $('order-time').hidden = !p.numbered || !turning; if (document.activeElement !== min) min.value = p.minutes ?? '';
 }
 const reorder = attempt(async () => {
-  const p = s.pictures, v = $('order-minutes').valueAsNumber, by = $('order-by').value, minutes = v > 0 ? v : null;
-  if (by === p.by && minutes === p.minutes) return order();
-  await start('order', { date: s.date, by: by === p.can[0] ? null : by, minutes });
+  const p = s.pictures, v = $('order-minutes').valueAsNumber, by = $('order-by').value, minutes = v > 0 ? v : null, of = $('order-of').value;
+  if (by === p.by && minutes === p.minutes && of === s.subject) return order();
+  await start('order', { date: s.date, by: by === p.can[0] ? null : by, minutes, ...(of !== s.subject && { subject: of }) });
 });
-$('order-by').onchange = $('order-minutes').onchange = reorder;
+$('order-of').append(...Object.entries(BODIES).map(([value, textContent]) => el('option', { value, textContent })));
+$('order-of').onchange = $('order-by').onchange = $('order-minutes').onchange = reorder;
 $('order-minutes').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 
 // ---- the panels -----------------------------------------------------------------------------------------------------------------
@@ -587,6 +589,7 @@ function knob(label, what, get, put, { min = 0, max = 5, step = .01, least = min
   number.oninput = () => { const v = number.valueAsNumber; number.toggleAttribute('data-bad', !(v >= least && v <= most)); if (v >= least && v <= most) set(v); };
   number.onblur = () => { number.removeAttribute('data-bad'); sync(); };
   number.onkeydown = e => { if (e.key === 'Enter') number.select(); };
+  { const v = get(state()); if (v != null) number.value = point(v, 4); } // while one types in it, only this fills it when the panel is made again
   syncs.push(() => { const v = get(state()); if (v == null) return; range.value = v; range.style.setProperty('--at', clamp((v - min) / (max - min), 0, 1)); if (document.activeElement !== number) number.value = point(v, 4); });
   return el('label', { className: 'knob', title: tip }, el('span', { textContent: label }), range, number);
 }
@@ -602,7 +605,7 @@ function part(title, side, ...kids) {
   const fold = () => { keep(key, shut ? null : true); looked = ''; look(); };
   return el('section', { className: 'part' }, el('div', { className: 'name' }, el('h2', {}, el('button', { className: 'fold', data: { id: key }, aria: { expanded: !shut }, onclick: fold }, icon('down'), title)), !shut && side), ...(shut ? [] : kids));
 }
-const plus = (text, id, run) => el('button', { className: 'flat', textContent: text, data: { id }, onclick: run });
+const plus = (text, id, run, title = '') => el('button', { className: 'flat', textContent: text, title, data: { id }, onclick: run });
 const cross = (label, run) => el('button', { className: 'flat cross', title: label, aria: { label }, data: { id: label }, onclick: run }, icon('cross'));
 
 /** Runs one at a time, and of those that come meanwhile only the last. */
@@ -642,7 +645,7 @@ function curves(name, what, get, others) {
   outBox.oninput = () => { const v = outBox.valueAsNumber; if (held[name] != null && v >= 0 && v <= 1) place(held[name], tone().points[held[name]][0], v); };
   inBox.onblur = outBox.onblur = () => draw();
   function draw() {
-    const p = tone().points, show = shown(), h = facts.i === at && facts[kind]?.[wide() ? 'wide' : 'even'];
+    const p = tone().points, show = shown(), h = name !== 'saturated' && facts.i === at && facts[kind]?.[wide() ? 'wide' : 'even'];
     if (!show.includes(held[name])) held[name] = null;
     bars.setAttribute('d', h ? `M${P} ${H - P}` + h.map((v, i) => `L${(P + (i + .5) / h.length * (W - 2 * P)).toFixed(1)} ${Y(Math.log1p(v * 2000) / Math.log1p(2000) * .96).toFixed(1)}`).join('') + `L${W - P} ${H - P}Z` : '');
     grid.setAttribute('d', [0, .25, .5, .75, 1].map(v => `M${X(v).toFixed(1)} ${P}V${H - P}M${P} ${Y(v)}H${W - P}`).join(''));
@@ -691,11 +694,11 @@ function curves(name, what, get, others) {
   editor = { draw };
   return [box, el('div', { className: 'pointline' }, el('label', {}, 'In', inBox), el('label', {}, 'Out', outBox), gone),
     tone().gamma != null && knob('Gamma', what, d => get(d).gamma, (d, v) => (get(d).gamma = v), { min: .2, max: 4, least: .05, most: 20 }),
-    el('div', { className: 'curveline' }, join, el('label', { className: 'tick', title: 'Gives the dark part of the picture more room in this drawing. The curve stays the same.' }, stretch, 'Widen the dark part'))];
+    el('div', { className: 'curveline' }, join, el('label', { className: 'tick', title: 'Gives the lower part more room in this drawing. The curve stays the same.' }, stretch, name === 'saturated' ? 'Widen the pale part' : 'Widen the dark part'))];
 }
 const flat = () => ({ points: [[0, 0], [1, 1]], join: 'smooth' });
 const line3 = (x, y) => ({ points: [[0, 0], [x, y], [1, 1]], join: 'akima' });
-const TINTS = { 'H-alpha orange': () => [line3(.27, .49), flat(), line3(.48, .3)], 'Calcium blue': () => [line3(.5, .27), line3(.5, .4), line3(.4, .62)], Yellow: () => [line3(.4, .55), line3(.45, .47), line3(.6, .28)], Gray: () => [flat(), flat(), flat()] };
+const TINTS = { 'As recorded': () => [flat(), flat(), flat()], 'H-alpha orange': () => [line3(.27, .49), flat(), line3(.48, .3)], 'Calcium blue': () => [line3(.5, .27), line3(.5, .4), line3(.4, .62)], Yellow: () => [line3(.4, .55), line3(.45, .47), line3(.6, .28)], };
 const sharpeningParts = d => [
   part('Deconvolution', null,
     knob('Sigma', 'Deconvolution', d => d.sigma, (d, v) => (d.sigma = v), { most: 20, tip: 'How wide the blur is that is taken out, in pixels' }),
@@ -716,14 +719,20 @@ const sharpeningParts = d => [
     ...(d.normalize ? [knob('Darkest', 'Stretch', d => d.normalize?.min, (d, v) => (d.normalize.min = v), { min: -.5, max: .5, least: -10, most: 10 }), knob('Brightest', 'Stretch', d => d.normalize?.max, (d, v) => (d.normalize.max = v), { min: .5, max: 2, least: -10, most: 10 })] : [])),
 ];
 let channel = 'all';
-const CHANNELS = { all: 'All', red: 'Red', green: 'Green', blue: 'Blue' };
+const CHANNELS = { all: 'All', red: 'Red', green: 'Green', blue: 'Blue', saturated: 'Sat' };
+const TITLES = { all: 'The three colors alike', saturated: 'Saturation: how strong a color becomes for how strong it is' };
 const colorParts = d => [painters(), ...(painter() ? [processPart()] : []), ...(painter() === 'alone' ? [] : ownColor(d))];
 const ownColor = d => [
+  s.colored && part('White balance', el('div', { className: 'side' },
+      s.balance && plus('Auto', 'auto white balance', () => edit('the white balance', d => (d.balance = [...s.balance])), 'Takes out the green cast of the camera, measured in all frames'),
+      plus('As recorded', 'no white balance', () => edit('the white balance', d => (d.balance = [1, 1, 1])))),
+    ...['Red', 'Green', 'Blue'].map((c, i) => knob(c, 'White balance', d => d.balance?.[i] ?? 1, (d, v) => (d.balance = Object.assign([...(d.balance ?? [1, 1, 1])], { [i]: v })), { min: .3, max: 2.5, least: .05, most: 20, tip: `What the ${c.toLowerCase()} of every frame is multiplied by` })),
+    knob('Saturation', 'White balance', d => d.saturation ?? 1, (d, v) => (d.saturation = v), { max: 3, most: 5, tip: '1 keeps the colors as strong as they are, 0 makes the picture gray' })),
   part('Color curves', el('select', { aria: { label: 'Start from a color' }, data: { id: 'tint' }, onchange: e => { const [red, green, blue] = TINTS[e.target.value](); edit('the color curves', d => Object.assign(d, { all: flat(), red, green, blue })); look(); } },
       el('option', { textContent: 'Start from…', value: '', selected: true, disabled: true }), ...Object.keys(TINTS).map(t => el('option', { textContent: t, value: t }))),
-    el('div', { className: 'curvetabs' }, el('div', { className: 'seg', role: 'group', aria: { label: 'Curve' } }, ...Object.entries(CHANNELS).map(([c, t]) => el('button', { className: c, textContent: t, aria: { pressed: c === channel }, data: { id: 'channel ' + c }, onclick: () => { channel = c; look(); } }))),
+    el('div', { className: 'curvetabs' }, el('div', { className: 'seg', role: 'group', aria: { label: 'Curve' } }, ...Object.entries(CHANNELS).map(([c, t]) => el('button', { className: c, textContent: t, title: TITLES[c] ?? '', aria: { pressed: c === channel }, data: { id: 'channel ' + c }, onclick: () => { channel = c; look(); } }))),
       plus('Reset', 'reset ' + channel, () => { held[channel] = null; edit('the color curves', d => (d[channel] = flat())); look(); })),
-    ...curves(channel, `${CHANNELS[channel]} curve`, d => d[channel], Object.keys(CHANNELS).filter(c => c !== channel && c !== 'all'))),
+    ...curves(channel, `${channel === 'saturated' ? 'Saturation' : CHANNELS[channel]} curve`, d => d[channel], channel === 'saturated' ? [] : ['red', 'green', 'blue'].filter(c => c !== channel))),
   part('Local contrast', plus('Add', 'add contrast', () => { edit('a new local contrast', d => d.contrast.push({ radius: 60, limit: 1.5, amount: .2 })); look(); }),
     ...d.contrast.map((c, i) => { const what = `Contrast ${i + 1}`; return el('div', { className: 'sub' },
       el('div', { className: 'name' }, el('h3', { textContent: what }), cross(`Remove contrast ${i + 1}`, () => { edit(what + ' removed', d => d.contrast.splice(i, 1)); look(); })),
@@ -768,7 +777,7 @@ function processPart() {
     p && el('div', { className: 'icon' }, el('span', { className: 'cut', textContent: p.from, title: p.from }), icons.length > 1
       ? el('select', { aria: { label: 'Process icon' }, data: { id: 'process' }, onchange: e => { edit('the process icon', d => (d.pixinsight.icon = e.target.value)); look(); } }, ...icons.map(i => el('option', { textContent: i, value: i, selected: i === p.icon })))
       : el('span', { className: 'soft cut', textContent: p.icon })),
-    el('p', { className: 'soft', textContent: w === 'after' ? 'It gets every frame with the color made below.' : 'It gets every frame sharpened and gray, and makes the color.' }),
+    el('p', { className: 'soft', textContent: w === 'after' ? 'It gets every frame with the color made below.' : s.colored ? 'It gets every frame sharpened, in the color it was recorded with.' : 'It gets every frame sharpened and gray, and makes the color.' }),
     el('div', { className: 'two' }, el('button', { textContent: 'Open in PixInsight', title: 'Opens this frame there, as the icon will get it', disabled: !s.pixinsight, data: { id: 'open there' }, onclick: openThere }), one),
     el('details', { className: 'how', open: howTo ?? !p, ontoggle: e => (howTo = e.target.open === !p ? null : e.target.open) }, el('summary', { data: { id: 'how' } }, icon('down'), 'How to make a process icon'),
       el('ol', {}, el('li', {}, b('Open in PixInsight'), ' takes this frame there.'),

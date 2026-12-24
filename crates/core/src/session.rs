@@ -5,6 +5,7 @@ use crate::crop::{self, Size};
 use crate::folder::Pictures;
 use crate::looks::{self, Looks, Used};
 use crate::scan::{Cut, Rules};
+use crate::subject::Subject;
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -193,6 +194,13 @@ pub struct Session {
     pub skipped: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pictures: Option<Pictures>,
+    /// What the pictures show, and whether they have color. Sessions of earlier versions all have a grey Sun.
+    #[serde(default)]
+    pub subject: Subject,
+    #[serde(default)]
+    pub colored: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance: Option<[f64; 3]>,
     pub done: Vec<Done>,
     #[serde(default)]
     pub in_video: Option<InVideo>,
@@ -223,9 +231,21 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 impl Light {
-    pub fn of(frames: &[Frame]) -> Light {
-        let good = |f: fn(&Quality) -> f64| median(frames.iter().filter(|x| x.verdict.keep).map(|x| f(&x.quality)).filter(|v| *v > 0.0).collect());
-        Light { level: good(|q| q.level), peak: good(|q| q.peak), even: true }
+    pub fn of(frames: &[Frame], subject: Subject) -> Light {
+        let all =
+            |f: fn(&Quality) -> f64| -> Vec<f64> { frames.iter().filter(|x| x.verdict.keep).map(|x| f(&x.quality)).filter(|v| *v > 0.0).collect() };
+        // sharpening makes the brightest spots brighter, and these are what one looks at on a planet
+        let peak = match subject {
+            Subject::Sun => median(all(|q| q.peak)),
+            Subject::Planet => 1.25 * median(all(|q| q.peak)),
+            // the full light before and after an eclipse
+            Subject::Moon => {
+                let mut v = all(|q| q.peak);
+                v.sort_by(f64::total_cmp);
+                1.2 * v.get(v.len().saturating_sub(1) * 49 / 50).copied().unwrap_or(0.0)
+            }
+        };
+        Light { level: median(all(|q| q.level)), peak, even: true }
     }
 
     pub fn gain(&self, q: &Quality) -> f64 {
@@ -242,13 +262,16 @@ impl Session {
             source: source.into(),
             stacks: stacks.into(),
             rules,
-            light: Light::of(&scan.frames),
+            light: Light::of(&scan.frames, scan.subject),
             looks: Looks::default(),
             video: Video::default(),
             frames: scan.frames,
             cuts: scan.cuts,
             skipped: scan.skipped,
             pictures: scan.pictures,
+            subject: scan.subject,
+            colored: scan.colored,
+            balance: scan.balance,
             done: vec![],
             in_video: None,
             aligned: None,
@@ -322,8 +345,9 @@ impl Session {
         self.cuts = scan.cuts;
         self.skipped = scan.skipped;
         self.pictures = scan.pictures;
+        (self.subject, self.colored, self.balance) = (scan.subject, scan.colored, scan.balance);
         let even = self.light.even;
-        self.light = Light { even, ..Light::of(&self.frames) };
+        self.light = Light { even, ..Light::of(&self.frames, self.subject) };
     }
 
     /// Whether the frames have numbers, because the pictures do not tell when they were taken.
@@ -692,7 +716,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sunlapse-s-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let scan = Scan { frames: (0..6).map(frame).collect(), cuts: vec![], skipped: vec![], pictures: None };
+        let scan = Scan { frames: (0..6).map(frame).collect(), ..Scan::default() };
         Session::new(&dir, "2026-01-01", Path::new("/src"), Path::new("/src/stacks"), Rules::default(), scan)
     }
 
@@ -845,7 +869,7 @@ mod tests {
         s.decide(&[1], false, "smudge");
         let mut again: Vec<Frame> = (0..8).map(frame).collect();
         again[4].verdict = Verdict::auto("dim".into());
-        s.rescan(Scan { frames: again, cuts: vec![], skipped: vec![], pictures: None });
+        s.rescan(Scan { frames: again, ..Scan::default() });
         assert_eq!(s.frames.len(), 8);
         assert!(!s.frames[1].verdict.keep && s.frames[1].verdict.by_user);
         assert!(!s.frames[4].verdict.keep);

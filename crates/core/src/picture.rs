@@ -1,4 +1,5 @@
-//! Reading a picture whatever program made it: FITS, TIFF or PNG, with one plane (ADR 0018).
+//! Reading a picture whatever program made it: FITS, TIFF or PNG, in grey or in color (ADR 0018, 0020).
+//! A color picture has its red, green and blue planes one after the other.
 
 use crate::fits;
 use anyhow::{bail, ensure, Context, Result};
@@ -21,8 +22,22 @@ pub fn is_fits(p: &Path) -> bool {
     rank(p).is_some_and(|r| r < FITS)
 }
 
-/// The width, the height, and the pixels with the rows from the top, with the values that the file has.
+/// The width, the height, and the pixels with the rows from the top, with the values that the file has. Color becomes grey.
 pub fn read(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
+    let (w, h, d) = read_all(p)?;
+    Ok((w, h, grey(w * h, d)))
+}
+
+/// The mean of the three planes, or the only one.
+pub fn grey(n: usize, d: Vec<f32>) -> Vec<f32> {
+    if d.len() == 3 * n {
+        return sunlapse_develop::grey(&d, n);
+    }
+    d
+}
+
+/// The same with the color: `width x height` values, or three times as many.
+pub fn read_all(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     let r = match rank(p) {
         Some(r) if r < FITS => fits::read(p),
         Some(r) if ENDS[r] == "png" => png(p),
@@ -30,7 +45,7 @@ pub fn read(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
         None => bail!("not a FITS, TIFF or PNG file"),
     };
     let (w, h, mut d) = r?;
-    ensure!(w > 0 && h > 0 && d.len() == w * h, "the file has another number of pixels than it says");
+    ensure!(w > 0 && h > 0 && (d.len() == w * h || d.len() == 3 * w * h), "the file has another number of pixels than it says");
     d.iter_mut().filter(|v| !v.is_finite()).for_each(|v| *v = 0.0);
     Ok((w, h, d))
 }
@@ -59,13 +74,15 @@ pub fn cards(p: &Path) -> Vec<(String, String)> {
     }
 }
 
-/// Many programs write a monochrome picture with three equal planes. `at` gives a value by its plane and pixel.
-pub(crate) fn one_plane(n: usize, at: impl Fn(usize, usize) -> f32) -> Result<Vec<f32>> {
-    let first: Vec<f32> = (0..n).map(|i| at(0, i)).collect();
+/// Many programs write a monochrome picture with three equal planes: then it has only one here. `at` gives a value by its plane and pixel.
+pub(crate) fn planes(n: usize, at: impl Fn(usize, usize) -> f32) -> Vec<f32> {
+    let mut first: Vec<f32> = (0..n).map(|i| at(0, i)).collect();
     let near = SAME * first.iter().copied().filter(|v| v.is_finite()).fold(0.0, f32::max);
     let other = (0..n).filter(|i| [1, 2].iter().any(|p| (at(*p, *i) - first[*i]).abs() > near)).count();
-    ensure!(other <= n / FEW, "a color picture; only monochrome ones are supported");
-    Ok(first)
+    if other > n / FEW {
+        first.extend((1..3).flat_map(|p| (0..n).map(move |i| (p, i))).map(|(p, i)| at(p, i)));
+    }
+    first
 }
 
 /// Pixels that have their values one after the other, of which the last may be how transparent they are.
@@ -74,7 +91,7 @@ fn mixed(n: usize, samples: usize, d: &[f32]) -> Result<Vec<f32>> {
     match samples {
         1 => Ok(d.to_vec()),
         2 => Ok(d.iter().step_by(2).copied().collect()),
-        _ => one_plane(n, |p, i| d[i * samples + p]),
+        _ => Ok(planes(n, |p, i| d[i * samples + p])),
     }
 }
 
@@ -123,7 +140,7 @@ fn tiff(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
         _ => bail!("this kind of TIFF is not supported"),
     };
     // with its planes one after the other only the first is given
-    let d = if samples > 1 && d.len() == w * h { bail!("a TIFF with separate planes; save it as monochrome") } else { d };
+    ensure!(samples == 1 || d.len() != w * h, "a TIFF with separate planes; save it with the colors of a pixel together");
     Ok((w, h, mixed(w * h, samples, &d)?))
 }
 
@@ -197,15 +214,22 @@ mod tests {
         }
         fits(&d.join("byte.fits"), 8, 1, "", |_, i| 500.0 + 10.0 * i as f64);
         assert_eq!(read(&d.join("byte.fits")).unwrap().2[3], 530.0);
-        // real color is not
+        // color stays, plane by plane, and is grey for what does not need it
         let color: Vec<u16> = grey.iter().flat_map(|v| [*v, v / 2, v / 3]).collect();
         tif("color.tif").write_image::<k::RGB16>(w, h, &color).unwrap();
         fits(&d.join("color.fits"), -32, 3, "", |p, i| value(i) as f64 / (p + 1) as f64);
-        std::fs::write(d.join("text.tif"), "nothing").unwrap();
-        for (n, why) in [("color.tif", "color"), ("color.fits", "color"), ("text.tif", "TIFF")] {
-            let e = format!("{:#}", read(&d.join(n)).unwrap_err());
-            assert!(e.contains(why), "{n}: {e}");
+        for n in ["color.tif", "color.fits"] {
+            let (w, h, v) = read_all(&d.join(n)).unwrap();
+            assert_eq!((w, h, v.len()), (W, H, 3 * W * H));
+            for i in 0..W * H {
+                let own = [1.0, 2.0, 3.0].map(|p| value(i) as f32 / p);
+                assert!((0..3).all(|p| (v[p * W * H + i] - own[p]).abs() < 1.0), "{n}");
+                assert!((read(&d.join(n)).unwrap().2[i] - own.iter().sum::<f32>() / 3.0).abs() < 1.0);
+            }
         }
+        std::fs::write(d.join("text.tif"), "nothing").unwrap();
+        let e = format!("{:#}", read(&d.join("text.tif")).unwrap_err());
+        assert!(e.contains("TIFF"), "{e}");
         std::fs::remove_dir_all(d).unwrap();
     }
 }

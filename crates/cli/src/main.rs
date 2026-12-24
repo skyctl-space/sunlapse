@@ -12,12 +12,13 @@ use sunlapse_core::looks;
 use sunlapse_core::scan::{span, Derotate, Orient};
 use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::space;
+use sunlapse_core::subject::Subject;
 use sunlapse_develop::{Color, Kind};
 use sunlapse_tools::export::{Export, Mark};
 use sunlapse_tools::{Config, Event, Pipeline};
 
 #[derive(Parser)]
-#[command(version, about = "From a day of solar stacks to a timelapse, with one command")]
+#[command(version, about = "From a day of stacks of the Sun, the Moon or a planet to a timelapse, with one command")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -61,6 +62,23 @@ impl From<SortArg> for Sort {
             SortArg::Clock => Sort::Clock,
             SortArg::Name => Sort::Name,
             SortArg::File => Sort::File,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SubjectArg {
+    Sun,
+    Moon,
+    Planet,
+}
+
+impl From<SubjectArg> for Subject {
+    fn from(s: SubjectArg) -> Subject {
+        match s {
+            SubjectArg::Sun => Subject::Sun,
+            SubjectArg::Moon => Subject::Moon,
+            SubjectArg::Planet => Subject::Planet,
         }
     }
 }
@@ -111,6 +129,9 @@ enum Command {
         /// The minutes between two pictures, when they do not tell their time
         #[arg(long)]
         minutes: Option<f64>,
+        /// What the pictures show, when it is not guessed right from their names
+        #[arg(long)]
+        subject: Option<SubjectArg>,
         /// SkyCtl's data folder (default: the connected drive that has that day)
         #[arg(long)]
         source: Option<PathBuf>,
@@ -329,7 +350,7 @@ fn real_main() -> Result<()> {
     let events = |e: Event| printer.event(e);
     let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
-        Command::Run { day, folder, sort, minutes, source, target, orient, rotate_after, derotate, from, fps } => {
+        Command::Run { day, folder, sort, minutes, subject, source, target, orient, rotate_after, derotate, from, fps } => {
             let folder = folder.map(|f| absolute(&f)).transpose()?;
             let (date, dir) = match &folder {
                 Some(f) => {
@@ -355,6 +376,7 @@ fn real_main() -> Result<()> {
                 }
                 r.sort = sort.map(Sort::from).or(r.sort);
                 r.minutes = minutes.or(r.minutes);
+                r.subject = subject.map(Subject::from).or(r.subject);
                 *r != old
             };
             change(&mut with.rules);
@@ -484,7 +506,8 @@ fn next(s: &Session) {
 
 fn report(s: &Session, all: bool) {
     println!("\n{}  {}", s.date, s.dir.display());
-    println!("{} of {} frames kept", s.kept().count(), s.frames.len());
+    let color = if s.colored { ", in color" } else { "" };
+    println!("{} of {} frames of {}{color} kept", s.kept().count(), s.frames.len(), s.subject.called());
     if let Some(p) = &s.pictures {
         println!(
             "pictures of {}, sorted by {}",

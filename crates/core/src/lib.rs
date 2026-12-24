@@ -9,3 +9,4 @@ pub mod picture;
 pub mod scan;
 pub mod session;
 pub mod space;
+pub mod subject;

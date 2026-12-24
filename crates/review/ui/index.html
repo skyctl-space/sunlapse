@@ -60,7 +60,7 @@
     </div>
     <div id="error" role="alert" hidden><span></span><button>Close</button></div>
     <div id="viewer">
-      <canvas id="picture" role="img" aria-label="The Sun"></canvas>
+      <canvas id="picture" role="img" aria-label="The frame"></canvas>
       <div id="split" hidden>
         <i></i><span class="tag was">In the video</span><span class="tag is">New settings</span>
         <input type="range" min="2" max="98" value="50" aria-label="Where the two pictures meet">
@@ -91,7 +91,7 @@
     <div id="frames" role="tabpanel" aria-labelledby="tab-frames">
       <div id="list"></div>
       <div id="size-line" class="soft"><p></p><button id="realign" hidden></button>
-        <div id="order" hidden><label>Sorted by <select id="order-by"></select></label><p id="order-note"></p>
+        <div id="order" hidden><label title="Tells SunLapse what edge to look for, and what may change without being a fault">Pictures of <select id="order-of"></select></label><label>Sorted by <select id="order-by"></select></label><p id="order-note"></p>
           <label id="order-time">Minutes between two pictures <input id="order-minutes" type="number" min="0.01" max="1440" step="any" placeholder="?"></label></div>
         <p id="field" hidden></p><button id="derotate" hidden></button></div>
     </div>
