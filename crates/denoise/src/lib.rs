@@ -54,7 +54,7 @@ pub fn noise(light: &[f32], w: usize) -> Option<(f32, f32)> {
         .filter(|v| *v.1)
         .fold(|| (0.0f64, 0usize), |s, v| (s.0 + *v.0 as f64, s.1 + 1))
         .reduce(|| (0.0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-    (sigma > 0.0 && n > 0).then(|| (sigma, (sum / n as f64) as f32))
+    (sigma > 0.0 && n > 0).then_some((sigma, (sum / n as f64) as f32))
 }
 
 /// `d` has one plane or several of the same size, one after the other, and `light` is their brightness: it decides which places are alike, for

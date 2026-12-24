@@ -406,7 +406,7 @@ pub fn measure(frames: &[Frame]) -> Option<Rolls> {
                 let w = like * like / (hours(keys[k], i).abs() + 0.02);
                 sum = (sum.0 + angle * w, sum.1 + w);
             }
-            (sum.1 > 0.0).then(|| sum.0 / sum.1)
+            (sum.1 > 0.0).then_some(sum.0 / sum.1)
         })
         .collect();
     // no whole turns between neighbours

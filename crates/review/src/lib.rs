@@ -58,7 +58,7 @@ impl Work {
     fn left(&self) -> Option<f64> {
         if self.export.is_some() || self.doing.is_some() {
             let gone = self.since?.elapsed().as_secs_f64();
-            return (gone > 2.0 && self.part > 0.02).then(|| gone * (1.0 - self.part) / self.part);
+            return (gone > 2.0 && self.part > 0.02).then_some(gone * (1.0 - self.part) / self.part);
         }
         let at = self.plan.iter().position(|p| Some(p.stage) == self.stage)?;
         let (later, gone) = (self.plan[at + 1..].iter().map(|p| p.seconds).sum::<f64>(), self.since?.elapsed().as_secs_f64());
