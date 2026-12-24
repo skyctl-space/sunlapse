@@ -237,9 +237,10 @@ impl Review {
                 let open = lock(&self.open).clone().filter(|s| s.date == date);
                 let s = open.map_or_else(|| self.session(date), Ok)?;
                 let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
+                let shown = a.get("shown").map(|v| serde_json::from_value(v.clone())).transpose()?.unwrap_or_default();
                 // PixInsight takes its time: here is only what it gets
                 let grey = a["show"] == "calibrated" || color.pixinsight.as_ref().is_some_and(|p| p.alone);
-                let how = live::Wanted { sharpening: &sharpening, color: (!grey).then_some(&color), full: a["full"] == true };
+                let how = live::Wanted { sharpening: &sharpening, color: (!grey).then_some(&color), shown, full: a["full"] == true };
                 self.live.make(&s, f, &how)
             }
             "curve" => {
@@ -584,7 +585,7 @@ impl Review {
                 json!({
                     "name": f.name, "clock": f.clock, "grade": f.quality.grade, "note": f.quality.reason, "sharp": f.quality.sharp, "verdict": f.verdict,
                     "aligned": key(Stage::Align, &f.name), "calibrated": key(Stage::Calibrate, &f.name), "processed": key(Stage::Finish, &f.name),
-                    "in_video": video.frames.contains(&f.name),
+                    "in_video": video.frames.contains(&f.name), "exposures": 1 + f.more.len(),
                 })
             })
             .collect();
@@ -617,7 +618,7 @@ impl Review {
         Ok(json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).filter_map(|c| first_after(s, &c.after)).collect::<Vec<_>>(),
-            "skipped": s.skipped, "subject": s.subject, "colored": s.colored, "balance": s.balance,
+            "skipped": s.skipped, "subject": s.subject, "colored": s.colored, "balance": s.balance, "hdr": s.is_hdr(),
             "pictures": s.pictures.as_ref().map(|p| json!({
                 "folder": s.stacks, "by": p.by, "can": p.can, "chosen": s.rules.sort, "minutes": s.rules.minutes, "numbered": s.is_numbered(), "whole": scan::is_whole(&s.frames),
             })),
@@ -809,6 +810,7 @@ mod tests {
             name: format!("stack_burst_10000{i}_b{i}"),
             clock: format!("10000{i}"),
             source: root.join("none.fits"),
+            more: vec![],
             obs: String::new(),
             time: i as f64,
             size: crop::Size { w: 100, h: 80 },

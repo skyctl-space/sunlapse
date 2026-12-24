@@ -24,3 +24,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0018](0018-any-folder-of-pictures.md) | Any folder of pictures can be a day | Accepted, revised by 0020 |
 | [0019](0019-pixinsight-for-those-who-have-it.md) | PixInsight can color the frames, for those who have it | Accepted |
 | [0020](0020-moon-planets-eclipses-and-color.md) | The Moon, planets, eclipses, and stacks in color | Accepted |
+| [0021](0021-several-exposures-and-the-outside-of-the-disc.md) | Several exposures for one frame, and the outside of the disc | Accepted |

@@ -3,8 +3,10 @@
 
 mod bench;
 mod import;
+mod outside;
 pub use bench::{Bench, Shot};
 pub use import::icons;
+pub use outside::{Outside, Round, Shown};
 
 use anyhow::{ensure, Context, Result};
 use rayon::prelude::*;
@@ -133,7 +135,13 @@ pub struct Sharpening {
     pub iterations: u32,
     pub prevent_ringing: bool,
     pub masks: Vec<Mask>,
+    /// How much more the dark parts are lightened than the bright ones, before the curve; 0 leaves them. For what several exposures show.
+    #[serde(skip_serializing_if = "is_none")]
+    pub dark: f32,
     pub tone: Tone,
+    /// What is outside the Sun's disc gets its own adjustments (ADR 0021).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
 }
 
 impl Default for Sharpening {
@@ -146,7 +154,9 @@ impl Default for Sharpening {
             iterations: 40,
             prevent_ringing: true,
             masks: vec![Mask { sigma: 1.3, amount: 1.3, adaptive: None }],
+            dark: 0.0,
             tone: Tone::through(&tone, Joined::Smooth),
+            outside: None,
         }
     }
 }
@@ -181,6 +191,10 @@ pub struct Color {
 
 fn is_one(v: &f32) -> bool {
     *v == 1.0
+}
+
+fn is_none(v: &f32) -> bool {
+    *v == 0.0
 }
 
 fn is_even(v: &[f32; 3]) -> bool {
@@ -267,6 +281,10 @@ impl Sharpening {
         if let Some(l) = self.normalize {
             ensure!([l.min, l.max].iter().all(|v| (-10.0..=10.0).contains(v)), "a brightness level is not between -1000% and 1000%");
         }
+        ensure!((0.0..=100_000.0).contains(&self.dark), "the lightening of the dark parts is not between 0 and 100000");
+        if let Some(o) = &self.outside {
+            o.check()?;
+        }
         self.tone.check("tone curve")
     }
 
@@ -315,14 +333,26 @@ impl Sharpening {
         let mut o = deconvolved.to_vec();
         let masks: Vec<UnsharpMask> = self.masks.iter().map(Mask::mask).collect();
         stack_sharpen::unsharp(&mut o, &self.input(d), w, &masks);
+        if self.dark > 0.0 {
+            let (k, most) = (self.dark, self.dark.asinh());
+            o.par_iter_mut().for_each(|v| *v = (*v * k).asinh() / most);
+        }
         o
     }
 
     /// `d` has `w x h` values, or the same for red, green and blue one after the other.
     pub fn apply(&self, d: &[f32], w: usize, h: usize) -> Vec<f32> {
+        self.apply_at(d, w, h, None)
+    }
+
+    /// The same when it is known where the Sun's disc is: then what is outside gets its own adjustments, if there are any.
+    pub fn apply_at(&self, d: &[f32], w: usize, h: usize, disc: Option<Round>) -> Vec<f32> {
         let light = grey(d, w * h);
         let mut o = self.mask(&self.deconvolve(&light, w), &light, w);
         tone_curves::apply(&mut o, &self.tone.curve());
+        if let Some((s, at)) = self.outside.as_ref().zip(disc) {
+            s.place(&mut o, &s.sharpen(&light, w), w, at);
+        }
         relit(d, &light, o)
     }
 }

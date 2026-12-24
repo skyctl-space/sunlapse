@@ -4,7 +4,7 @@ use crate::crop::{self, Point, Size};
 use crate::folder::{self, Pictures, Sort};
 use crate::orient::{self, Halves, Small, Verdict as Match};
 use crate::picture;
-use crate::session::{Disc, Frame, Quality, Verdict};
+use crate::session::{Disc, Exposure, Frame, Quality, Verdict};
 use crate::subject::{self, Part, Subject};
 use anyhow::{ensure, Context, Result};
 use limb_align::{Circle, Outline};
@@ -100,7 +100,8 @@ pub fn find_target(source: &Path, date: &str, target: Option<&str>) -> Result<Pa
         .filter(|p| p.is_dir())
         .filter(|p| {
             let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-            target.map_or(n.starts_with("sun"), |t| n.contains(&t.to_lowercase()))
+            // older versions of SkyCtl put a session with a lane for the prominences directly into the day
+            target.map_or(n.starts_with("sun") || n.starts_with("prominence_"), |t| n.contains(&t.to_lowercase()))
         })
         .map(|p| (stacks_in(&p).len(), p))
         .filter(|(n, _)| *n > 0)
@@ -109,15 +110,93 @@ pub fn find_target(source: &Path, date: &str, target: Option<&str>) -> Result<Pa
     found.pop().map(|(_, p)| p).with_context(|| format!("no {} stacks in {}", target.unwrap_or("solar"), day.display()))
 }
 
-/// The burst stacks of a folder, by name. Test pictures and single sequences (`stack_seq_...`) are left out.
+/// The burst stacks of a folder, by name, and those of the shortest exposure of its sessions with several (see `lanes`). Test pictures and
+/// single sequences (`stack_seq_...`) are left out.
 pub fn stacks_in(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
-    v.retain(|p| {
-        let n = p.file_name().unwrap_or_default().to_string_lossy();
-        n.starts_with("stack_burst_") && (n.ends_with(".fits") || n.ends_with(".fit"))
-    });
+    let (folders, mut v): (Vec<PathBuf>, Vec<PathBuf>) = inside(dir).into_iter().partition(|p| p.is_dir());
+    v.retain(|p| is_fits(p) && name_of(p).starts_with("stack_burst_"));
     v.sort();
+    let base = |d: &Path| lanes(d).into_iter().next().map(|l| l.1).unwrap_or_default();
+    let mut more: Vec<PathBuf> = folders.iter().map(PathBuf::as_path).chain([dir]).flat_map(base).collect();
+    more.sort();
+    v.extend(more);
     v
+}
+
+fn inside(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default()
+}
+
+fn name_of(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().to_string()
+}
+
+fn is_fits(p: &Path) -> bool {
+    let n = name_of(p);
+    // files that begin with a dot are notes of macOS on drives of other systems
+    !n.starts_with('.') && (n.ends_with(".fits") || n.ends_with(".fit"))
+}
+
+/// Which round of the exposures a stack is from: `..._c012`.
+fn cycle(p: &Path) -> Option<u32> {
+    p.file_stem()?.to_str()?.rsplit_once("_c")?.1.parse().ok()
+}
+
+/// The recorder's folder of a session with several exposures, from the one with its stacks: `.../stacks/2026-12-24/...` is `.../2026-12-24/...`.
+fn recorded(stacks: &Path) -> Option<PathBuf> {
+    let parts: Vec<_> = stacks.components().collect();
+    let k = parts.iter().rposition(|c| c.as_os_str() == "stacks")?;
+    Some(parts[..k].iter().chain(&parts[k + 1..]).collect())
+}
+
+/// The exposures of a session of SkyCtl's that takes several in turn, the shortest first: seconds, and the stacks. A folder without
+/// `lane-...` folders has none. The times are from the recorder's notes: the headers of the stacks can have that of another lane.
+fn lanes(dir: &Path) -> Vec<(Option<f64>, Vec<PathBuf>)> {
+    let folders: Vec<PathBuf> = inside(dir).into_iter().filter(|p| p.is_dir() && name_of(p).starts_with("lane-")).collect();
+    if folders.is_empty() {
+        return vec![];
+    }
+    let notes =
+        recorded(dir).and_then(|d| std::fs::read(d.join("session.json")).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let told = |folder: &Path| {
+        let lane = name_of(folder);
+        // the folder's name has only letters that are safe in one
+        let plain = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+        let all = notes.as_ref()?["details"]["lanes"].as_array()?;
+        let l = all.iter().find(|l| l["name"].as_str().is_some_and(|n| plain(n) == plain(lane.trim_start_matches("lane-"))))?;
+        l["exposure_us"].as_f64().map(|v| v / 1e6)
+    };
+    let stacks = |folder: &Path| {
+        let mut v: Vec<PathBuf> =
+            inside(folder).into_iter().filter(|p| is_fits(p) && name_of(p).starts_with("stack_") && cycle(p).is_some()).collect();
+        v.sort();
+        v
+    };
+    let mut all: Vec<_> = folders.iter().map(|f| (told(f), stacks(f), f)).filter(|l| !l.1.is_empty()).collect();
+    if all.iter().any(|l| l.0.is_none()) {
+        // without notes the brightness has to tell
+        let level = |p: &PathBuf| {
+            let (w, h, d) = picture::read(p).ok()?;
+            Some(d.iter().step_by((w * h / 50_000).max(1)).filter(|v| v.is_finite()).map(|v| *v as f64).sum::<f64>())
+        };
+        all.sort_by_cached_key(|l| (level(&l.1[0]).unwrap_or(f64::MAX) as u64, l.2.clone()));
+        return all.into_iter().map(|l| (None, l.1)).collect();
+    }
+    all.sort_by(|a, b| a.0.unwrap_or(0.0).total_cmp(&b.0.unwrap_or(0.0)).then_with(|| a.2.cmp(b.2)));
+    all.into_iter().map(|l| (l.0, l.1)).collect()
+}
+
+/// The longer exposures of the same round, and how many times longer each one is.
+fn longer(stack: &Path) -> Vec<Exposure> {
+    let Some(session) = stack.parent().filter(|p| name_of(p).starts_with("lane-")).and_then(Path::parent) else { return vec![] };
+    let all = lanes(session);
+    let Some((first, _)) = all.first() else { return vec![] };
+    let round = cycle(stack);
+    let same = |l: &(Option<f64>, Vec<PathBuf>)| {
+        let times = l.0.zip(*first).map(|(a, b)| a / b).filter(|t| t.is_finite());
+        l.1.iter().find(|p| cycle(p) == round).map(|p| Exposure { source: p.clone(), times })
+    };
+    all[1..].iter().filter_map(same).collect()
 }
 
 /// What is read from one stack and its notes, before anything is decided.
@@ -176,9 +255,9 @@ struct Notes {
 }
 
 fn notes(source: &Path, stack: &Path) -> Notes {
-    let parts: Vec<_> = stack.components().rev().take(3).map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
-    let [name, target, date] = &parts[..] else { return Notes::default() };
-    let file = source.join(date).join(target).join(name.trim_start_matches("stack_")).with_extension("json");
+    // the stacks are in "stacks" in the recorder's folder, and else where the recordings are
+    let Some(rest) = stack.strip_prefix(source.join("stacks")).ok().and_then(|p| p.parent().map(Path::to_path_buf)) else { return Notes::default() };
+    let file = source.join(rest).join(name_of(stack).trim_start_matches("stack_")).with_extension("json");
     let Some(v) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return Notes::default() };
     let t = &v["tracking"];
     let disc = match (t["x"].as_f64(), t["y"].as_f64(), t["radius"].as_f64(), t["lost"].as_bool()) {
@@ -342,8 +421,18 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
         (m.border_img, m.quilt_img) = (None, None);
     }
     let small = whole.map(|c| Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1)));
-    let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-    let clock = name.split('_').find(|p| p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit())).unwrap_or("").to_string();
+    let more = if loose { vec![] } else { longer(path) };
+    let lane = path.parent().filter(|p| name_of(p).starts_with("lane-"));
+    let mut name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let mut clock = name.split('_').find(|p| p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit())).unwrap_or("").to_string();
+    if let Some(session) = lane.and_then(Path::parent) {
+        // every session has a first round
+        name = format!("{}_c{:03}", name_of(session), cycle(path).unwrap_or(0));
+        clock.clear();
+    }
+    if clock.is_empty() && !loose {
+        clock = header.map(folder::local_clock).unwrap_or_default();
+    }
     Ok(Read {
         frame: Frame {
             clock,
@@ -363,6 +452,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
             roll: 0.0,
             verdict: Verdict::keep(),
             name,
+            more,
         },
         header,
         measure,
@@ -873,6 +963,43 @@ mod tests {
         assert_eq!(really_dark("dark", "noise 7.6 times this folder's median (nearly black)", 1.0).0, "noisy");
         assert_eq!(really_dark("dark", "level 20 % of this folder's median", 0.2).0, "dark");
         assert_eq!(really_dark("patchy", "x", 1.0), ("patchy", "x".into()));
+    }
+
+    #[test]
+    fn the_exposures_of_a_round_are_found_together() {
+        let d = std::env::temp_dir().join(format!("sunlapse-lanes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (day, target) = ("2026-12-24", "sun_ha_camera");
+        for (session, notes) in [("prominence_120000_Sun", true), ("prominence_130000_Sun", false)] {
+            let (rec, st) = (d.join(day).join(target).join(session), d.join("stacks").join(day).join(target).join(session));
+            std::fs::create_dir_all(&rec).unwrap();
+            if notes {
+                let lanes = r#"[{"name":"Long one","exposure_us":54136.0},{"name":"disc","exposure_us":6767.0}]"#;
+                std::fs::write(rec.join("session.json"), format!(r#"{{"details":{{"lanes":{lanes}}}}}"#)).unwrap();
+            }
+            for (lane, level, rounds) in [("disc", 100.0, 1..4), ("Long_one", 800.0, 1..3)] {
+                std::fs::create_dir_all(st.join(format!("lane-{lane}"))).unwrap();
+                for c in rounds {
+                    let p = st.join(format!("lane-{lane}/stack_{lane}_c{c:03}.fits"));
+                    sunlapse_stacks::fits::write(&p, 8, 8, &[level; 64], true, &[]).unwrap();
+                    std::fs::write(p.with_file_name(format!("._stack_{lane}_c{c:03}.fits")), b"x").unwrap();
+                }
+            }
+        }
+        let stacks = d.join("stacks").join(day).join(target);
+        std::fs::write(stacks.join("stack_burst_110000_Sun_b001.fits"), b"").unwrap();
+        assert_eq!(find_target(&d, day, None).unwrap(), stacks);
+        let all = stacks_in(&stacks);
+        assert_eq!(all.len(), 7);
+        assert!(all[1..].iter().all(|p| p.to_string_lossy().contains("lane-disc")), "{all:?}");
+        assert!(longer(&all[0]).is_empty());
+        let one = longer(&all[1]);
+        assert_eq!(name_of(&one[0].source), "stack_Long_one_c001.fits");
+        assert!((one[0].times.unwrap() - 8.0).abs() < 1e-3);
+        // the last round was stopped before the long exposure, and the second session has no notes
+        assert!(longer(&all[3]).is_empty());
+        assert_eq!(longer(&all[4]).iter().map(|e| e.times).collect::<Vec<_>>(), [None]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

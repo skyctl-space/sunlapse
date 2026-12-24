@@ -280,6 +280,11 @@ pub fn clock(time: f64) -> String {
     })
 }
 
+/// The same on this computer's clock, for seconds of the time in a header, which is UTC.
+pub fn local_clock(time: f64) -> String {
+    chrono::DateTime::from_timestamp(time as i64, 0).map_or(String::new(), |t| t.with_timezone(&chrono::Local).format("%H%M%S").to_string())
+}
+
 /// The day of these seconds, YYYY-MM-DD.
 pub fn day(time: f64) -> Option<String> {
     chrono::DateTime::from_timestamp(time as i64, 0).map(|t| t.format("%Y-%m-%d").to_string())

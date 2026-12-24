@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use sunlapse_core::{fits, picture};
-use sunlapse_develop::{Color, Sharpening};
+use sunlapse_develop::{Color, Round, Sharpening};
 
 /// A file to read and one to write.
 pub type Job = (PathBuf, PathBuf);
@@ -42,8 +42,14 @@ fn each(
     })
 }
 
-pub fn sharpen(jobs: &[Job], s: &Sharpening, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
-    each(jobs, stop, done, |from, to| fits::write_sharpened(from, to, |d, w, h| s.apply(d, w, h)))
+/// `disc`: where the Sun's disc is in all of the pictures.
+pub fn sharpen(jobs: &[Job], s: &Sharpening, disc: Option<Round>, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
+    each(jobs, stop, done, |from, to| {
+        fits::write_sharpened(from, to, |d, w, h, bottom_up| {
+            let at = disc.map(|c| if bottom_up { Round { y: h as f64 - 1.0 - c.y, ..c } } else { c });
+            s.apply_at(d, w, h, at)
+        })
+    })
 }
 
 pub fn color(jobs: &[Job], c: &Color, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {

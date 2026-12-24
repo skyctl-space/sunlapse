@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use sunlapse_develop::Round;
 
 pub const FILE: &str = "session.json";
 const VERSION: u32 = 1;
@@ -56,6 +57,14 @@ impl Verdict {
     }
 }
 
+/// A longer exposure of the same moment as a stack (ADR 0021).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Exposure {
+    pub source: PathBuf,
+    /// How many times longer it is, when the recorder's notes tell.
+    pub times: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     /// The stack's file name without its extension.
@@ -63,6 +72,9 @@ pub struct Frame {
     /// The local time in the file name, HHMMSS: how frames are named to people. Pictures without times have their number, from 1.
     pub clock: String,
     pub source: PathBuf,
+    /// Longer exposures that are put together with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Exposure>,
     pub obs: String,
     pub time: f64,
     pub size: Size,
@@ -465,6 +477,7 @@ impl Session {
                 }
                 for f in self.frames.iter().filter(|f| frames.contains(&f.name)) {
                     parts.push(format!("{} {} {:.6e}", f.name, f.rotate, self.light.gain(&f.quality)).into_bytes());
+                    parts.extend(f.more.iter().map(|e| format!("with {} {:?}", e.source.display(), e.times).into_bytes()));
                     if stage == Stage::Align && self.turns() {
                         parts.push(format!("turned {:.3}", f.roll).into_bytes());
                     }
@@ -586,6 +599,34 @@ impl Session {
         (of(&|f| f.verdict.keep), then)
     }
 
+    /// Whether some frames are made from several exposures.
+    pub fn is_hdr(&self) -> bool {
+        self.frames.iter().any(|f| !f.more.is_empty())
+    }
+
+    /// Where the Sun's disc is in the aligned pictures: in all of them at the same place.
+    pub fn round(&self) -> Option<Round> {
+        let d = self.done(Stage::Align).filter(|_| self.subject == Subject::Sun)?;
+        let frames = || self.frames.iter().enumerate().filter(|(_, f)| d.frames.contains(&f.name));
+        let points = crate::scan::points(frames());
+        let first = points.first()?;
+        let r = self.frames[first.index].disc?.r;
+        if self.turns() {
+            let t = self.turned(frames());
+            return Some(Round { x: -t.corner.0, y: -t.corner.1, r });
+        }
+        let size = self.frames[first.index].size;
+        let moves: Vec<(f64, f64)> = points.iter().map(|p| (first.x - p.x, first.y - p.y)).collect();
+        let (left, top, ..) = limb_align::common(size.w as usize, size.h as usize, &moves);
+        Some(Round { x: first.x - left, y: first.y - top, r })
+    }
+
+    /// The same in one frame's stack, before the alignment.
+    pub fn round_in_stack(&self, f: &Frame) -> Option<Round> {
+        let r = f.disc.filter(|_| self.subject == Subject::Sun)?.r;
+        crate::scan::points([(0, f)].into_iter()).first().map(|p| Round { x: p.x, y: p.y, r })
+    }
+
     /// Whether the alignment also turns the pictures back.
     pub fn turns(&self) -> bool {
         crate::scan::turns(&self.frames, self.rules.derotate)
@@ -700,6 +741,7 @@ mod tests {
             name: format!("stack_burst_{:06}_Sun_b{i:03}", 90000 + i),
             clock: format!("{:06}", 90000 + i),
             source: "/nowhere".into(),
+            more: vec![],
             obs: String::new(),
             time: i as f64 * 45.0,
             size: Size { w: 1000, h: 800 },

@@ -52,5 +52,5 @@ A timelapse of Jupiter or of an eclipse takes the same steps as one of the Sun: 
 - **Derotation of planets.** Each stack has to be short enough by itself.
 - **Aligning the colors with each other,** against the spectrum that the air makes of a low planet.
 - **The field of an alt-azimuth mount** is only turned back for the Sun.
-- **Totality.** A corona without the Sun's edge cannot be aligned, and one exposure cannot show it. The same holds for the Moon in full shadow next to its bright part. Several exposures for one frame (HDR) are the next step.
+- **Totality.** A corona without the Sun's edge cannot be aligned, and one exposure cannot show it. The same holds for the Moon in full shadow next to its bright part. Several exposures for one frame are now possible (ADR 0021).
 - **The Moon's size** is taken as the same all night. It changes by about 1 % from rising to its highest point.

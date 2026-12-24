@@ -3,6 +3,7 @@
 pub mod crop;
 pub mod fits;
 pub mod folder;
+pub mod hdr;
 pub mod looks;
 pub mod orient;
 pub mod picture;

@@ -100,6 +100,19 @@ On the command line it is `sunlapse run --folder FOLDER --subject moon` (or `sun
 
 > This was tried on real stacks of Saturn. The Moon and eclipses were only tried on drawn pictures. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
 
+### Several exposures
+
+A long exposure shows what is faint, a short one what is bright. SkyCtl records both in turn, and SunLapse puts each round together to one frame:
+
+| | In SkyCtl | |
+|---|---|---|
+| Sun | *+ Prominence* | the disc as always, and the prominences about 8 times longer. Leave *Black disc on prominence stacks* off, and let it save the disc's position |
+| Moon, eclipses | *HDR lanes* | for example three exposures, each 4 times longer than the one before. The shortest must not be overexposed anywhere |
+
+Keep the gain and the field the same for the whole recording. Nothing has to be set in SunLapse: it finds the exposures that belong together, moves them onto each other and adds them. The line under the picture then says *2 exposures*. A round that lacks a long exposure is still a frame, only with more noise in the faint parts.
+
+For the Sun, *Outside the disc* in [Sharpening](#sharpening) is then on from the start. For the Moon and planets there is *Lift the dark* under *Tone curve*.
+
 ### What is decided for you
 
 - Dark, dim and patchy frames are left out. Soft and noisy ones are kept, and marked. (Patchy ones are only looked for in SkyCtl's stacks.)
@@ -182,6 +195,16 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 | Unsharp masks | bring out details of the size *Sigma*. An *Amount* of 1 does nothing. *Other amount in the dark* is for prominences and the sky: below the *Limit* the other amount is used, and *Transition* is how gradual that is |
 | Tone curve | what brightness becomes which. If it falls on the right, the disc is shown inverted |
 | Brightness before sharpening | gives the darkest and the brightest pixel of every frame the same values. Usually not needed, because the frames have an even brightness already |
+
+**Outside the disc** (Sun) gives the prominences and the sky their own sharpening and brightness; everything else in the panel then changes only the disc. It works for every day, also with a single exposure. *Show* has only the disc or only the outside on the screen while you adjust. The video always has both.
+
+| | |
+|---|---|
+| Brightness | how many times brighter than the disc the outside is shown |
+| Faint parts | how much more the faintest parts are lightened than the bright ones |
+| Glow off | how much of the glow around the disc is taken off |
+| Sigma, Iterations | deconvolution, as for the disc. Start low: prominences are faint and get noisy sooner |
+| Detail size, Detail | one unsharp mask. A *Detail* of 1 does nothing |
 
 ### Color
 

@@ -1,7 +1,8 @@
 //! Writing the `blinked` and `aligned` copies of a stack with its header kept.
 //! This works in file order, so row order never matters; `picture::read` gives the pixels with the rows from the top.
 
-use crate::picture;
+use crate::session::Exposure;
+use crate::{hdr, picture};
 use anyhow::{bail, ensure, Context, Result};
 use std::path::Path;
 
@@ -137,19 +138,42 @@ fn write_as(
 
 /// Copies a stack as 32-bit float, multiplied by `gain` and limited to 0..1, rotated if asked (ADR 0006).
 pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> Result<()> {
+    write_prepared_with(source, &[], target, rotate, gain)
+}
+
+/// Puts the light of longer exposures into a stack that is read already (ADR 0021). `bottom_up`: its rows begin at the bottom.
+fn add_longer(pixels: &mut [f32], (w, h): (usize, usize), more: &[Exposure], bottom_up: bool) -> Result<Vec<String>> {
+    let mut history = vec![];
+    for e in more {
+        let (w2, h2, mut d) = picture::read_all(&e.source).with_context(|| e.source.display().to_string())?;
+        ensure!((w2, h2, d.len()) == (w, h, pixels.len()), "{} has another size than the shorter exposure", e.source.display());
+        if bottom_up {
+            d = upside_down(&d, w, h);
+        }
+        if let Some(m) = hdr::add(w, h, pixels, &d, e.times) {
+            let name = e.source.file_name().unwrap_or_default().to_string_lossy();
+            history.push(format!("{name} x {:.2} moved {:.2} {:.2}", m.ratio, -m.x, -m.y));
+        }
+    }
+    Ok(history)
+}
+
+/// The same with longer exposures put into it.
+pub fn write_prepared_with(source: &Path, more: &[Exposure], target: &Path, rotate: bool, gain: f64) -> Result<()> {
     let bytes;
     let own: Vec<Vec<u8>>;
-    let (cards, w, h, mut pixels) = if picture::is_fits(source) {
+    let (cards, w, h, bottom_up, mut pixels) = if picture::is_fits(source) {
         bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
         let p = parse(&bytes).with_context(|| source.display().to_string())?;
-        (p.cards, p.w, p.h, p.pixels)
+        (p.cards, p.w, p.h, p.bottom_up, p.pixels)
     } else {
         let (w, h, d) = picture::read_all(source).with_context(|| source.display().to_string())?;
         // the lines about the size and the kind are filled in when it is written
         own = ["SIMPLE  =                    T", "BITPIX  =", "NAXIS   =", "NAXIS1  =", "NAXIS2  =", "ROWORDER= 'TOP-DOWN'"].map(card).to_vec();
-        (own.iter().map(Vec::as_slice).collect(), w, h, d)
+        (own.iter().map(Vec::as_slice).collect(), w, h, false, d)
     };
-    let mut history = vec![format!("values multiplied by {gain:.6e}, limited to 0..1")];
+    let mut history = add_longer(&mut pixels, (w, h), more, bottom_up)?;
+    history.push(format!("values multiplied by {gain:.6e}, limited to 0..1"));
     if rotate {
         rotate180(&mut pixels, w * h);
         history.push("rotated by 180 degrees (meridian flip)".into());
@@ -201,11 +225,12 @@ fn even_sky(d: &mut [f32], w: usize, corner: (f64, f64), radius: f64) {
     }
 }
 
-/// Makes the sharpened copy of an aligned picture: `f` gets the pixels (0 to 1, in one plane or three), the width and the height, and what it returns is written with 16 bits.
-pub fn write_sharpened(source: &Path, target: &Path, f: impl FnOnce(&[f32], usize, usize) -> Vec<f32>) -> Result<()> {
+/// Makes the sharpened copy of an aligned picture: `f` gets the pixels (0 to 1, in one plane or three), the width and the height, whether the rows
+/// begin at the bottom. What it returns is written with 16 bits.
+pub fn write_sharpened(source: &Path, target: &Path, f: impl FnOnce(&[f32], usize, usize, bool) -> Vec<f32>) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
     let Parsed { cards, w, h, bottom_up, pixels } = parse(&bytes).with_context(|| source.display().to_string())?;
-    let out = f(&pixels, w, h);
+    let out = f(&pixels, w, h, bottom_up);
     ensure!(out.len() == pixels.len(), "the sharpened picture has another size");
     // the order of the rows is always told: files without it are from version 0.1 (see `read_sharpened`)
     let order = format!("ROWORDER= '{}'", if bottom_up { "BOTTOM-UP" } else { "TOP-DOWN" });
@@ -228,9 +253,10 @@ pub fn read_sharpened(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     Ok((w, h, pixels))
 }
 
-/// The pixels of a stack as `write_prepared` would write them, with the rows from the top.
-pub fn read_prepared(source: &Path, rotate: bool, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
+/// The pixels of a stack as `write_prepared_with` would write them, with the rows from the top.
+pub fn read_prepared(source: &Path, more: &[Exposure], rotate: bool, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
     let (w, h, mut v) = picture::read_all(source)?;
+    add_longer(&mut v, (w, h), more, false)?;
     if rotate {
         rotate180(&mut v, w * h);
     }
@@ -311,7 +337,7 @@ mod tests {
         let d = tmp("sharp");
         let (src, one, two, old) = (sample(&d), d.join("1.fits"), d.join("2.fits"), d.join("3.fits"));
         write_prepared(&src, &one, false, 0.0005).unwrap();
-        write_sharpened(&one, &two, |v, w, _| v.iter().map(|x| x * (w as f32) / 5.0).collect()).unwrap();
+        write_sharpened(&one, &two, |v, w, _, _| v.iter().map(|x| x * (w as f32) / 5.0).collect()).unwrap();
         let (_, _, a) = sunlapse_stacks::fits::read(&one).unwrap();
         let (w, h, b) = read_sharpened(&two).unwrap();
         assert_eq!((w, h), (4, 3));
@@ -320,7 +346,7 @@ mod tests {
         for (k, v) in [("GAIN", "71"), ("BITPIX", "16"), ("BZERO", "32768"), ("ROWORDER", "BOTTOM-UP")] {
             assert_eq!(cards.iter().filter(|c| c.0 == k).map(|c| c.1.as_str()).collect::<Vec<_>>(), [v], "{k}");
         }
-        let (_, _, p) = read_prepared(&src, false, 0.0005).unwrap();
+        let (_, _, p) = read_prepared(&src, &[], false, 0.0005).unwrap();
         assert_eq!(p, a);
         // as ImPPG wrote it: the same data without a word about the rows
         let bytes = std::fs::read(&two).unwrap();
@@ -345,7 +371,7 @@ mod tests {
                 let to = d.join("copy.fits");
                 write_prepared(source, &to, rotate, 1e-5).unwrap();
                 let (w, h, a) = sunlapse_stacks::fits::read(&to).unwrap();
-                assert_eq!((w, h, a), read_prepared(source, rotate, 1e-5).unwrap());
+                assert_eq!((w, h, a), read_prepared(source, &[], rotate, 1e-5).unwrap());
                 let cards = sunlapse_stacks::fits::read_cards(&to).unwrap();
                 assert!(cards.iter().any(|c| c.0 == "NAXIS" && c.1 == "2") && cards.iter().all(|c| c.0 != "NAXIS3"));
             }
@@ -371,12 +397,12 @@ mod tests {
             }
             write_prepared(&source, &one, true, 1.0).unwrap();
             write_window(&one, &two, 10.0, 5.0, 70, 60).unwrap();
-            write_sharpened(&two, &three, |v, w, h| {
+            write_sharpened(&two, &three, |v, w, h, _| {
                 assert_eq!((v.len(), w, h), (3 * 70 * 60, 70, 60));
                 v.to_vec()
             })
             .unwrap();
-            let (_, _, all) = read_prepared(&source, true, 1.0).unwrap();
+            let (_, _, all) = read_prepared(&source, &[], true, 1.0).unwrap();
             let (ow, oh, v) = read_sharpened(&three).unwrap();
             assert_eq!((ow, oh, v.len()), (70, 60, 3 * 70 * 60));
             for (i, v) in v.iter().enumerate() {

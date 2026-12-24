@@ -4,7 +4,7 @@
 //! Every point of an edge votes for a centre that lies one radius away on its bright side. The votes of a disc's own edge meet in one
 //! place. The edge of the Moon before the Sun curves the other way and is bright outside, so its votes scatter, and so do those of a shadow.
 
-use crate::{edge_of, fit, mean_down, Circle, Fit};
+use crate::{edge_of, fit, mean_down, Circle, Fit, FAINT};
 
 /// The longest side of the picture on which it is searched, in pixels.
 const SIDE: usize = 480;
@@ -118,6 +118,8 @@ pub fn find(w: usize, h: usize, d: &[f32], radii: (f64, f64)) -> Option<(Fit, Ve
         return None;
     }
     let v = votes(sw, sh, &s);
+    let k99 = (s.len() - 1) * 199 / 200;
+    let least = Some(FAINT * *s.clone().select_nth_unstable_by(k99, f32::total_cmp).1);
     let mut found: Vec<(f32, Circle)> = vec![];
     let mut r = radii.0.max(4.0 * k as f64);
     while r <= radii.1 {
@@ -139,10 +141,10 @@ pub fn find(w: usize, h: usize, d: &[f32], radii: (f64, f64)) -> Option<(Fit, Ve
             continue;
         }
         looked.push(c);
-        let p = edge_of(w, h, d, c, true);
+        let p = edge_of(w, h, d, c, least);
         let Some(f) = fit(&p, c, None).filter(|f| f.rms < (0.006 * f.circle.r).max(1.5)) else { continue };
         // once more from the better place: the first guess may have cut off a part of the edge
-        let p = edge_of(w, h, d, f.circle, true);
+        let p = edge_of(w, h, d, f.circle, least);
         let Some(f) = fit(&p, f.circle, None) else { continue };
         if best.as_ref().is_none_or(|b| f.used > b.0.used) {
             best = Some((f, p));
@@ -193,5 +195,23 @@ mod tests {
         assert!((f.circle.x - c.x).hypot(f.circle.y - c.y) < 2.0 && (f.circle.r - c.r).abs() < 2.0, "{f:?}");
         assert!(seen(W, H, &f) < 0.65);
         assert!(find(W, H, &vec![0.1; W * H], (50.0, 600.0)).is_none());
+    }
+
+    #[test]
+    fn a_short_arc_in_front_of_a_noisy_glow() {
+        // a part of a large Moon: the sky's own light was taken off, and its noise around nothing also rises by half
+        let c = Circle { x: 1150.0, y: 1050.0, r: 1100.0 };
+        let mut seed = 7u32;
+        let d: Vec<f32> = (0..W * H)
+            .map(|i| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let r = ((i % W) as f64 - c.x).hypot((i / W) as f64 - c.y) - c.r;
+                let moon = 1.0 / (1.0 + (r / 2.0).exp()) + 0.012 * (-r.max(0.0) / 40.0).exp();
+                (moon + 0.02 * ((seed >> 8) as f64 / (1u32 << 24) as f64 - 0.5)) as f32
+            })
+            .collect();
+        let (f, _) = find(W, H, &d, (50.0, 1750.0)).unwrap();
+        assert!((f.circle.x - c.x).hypot(f.circle.y - c.y) < 8.0 && (f.circle.r - c.r).abs() < 8.0, "{f:?}");
+        assert!(seen(W, H, &f) > 0.9, "{f:?}");
     }
 }

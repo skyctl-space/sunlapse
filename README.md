@@ -37,6 +37,7 @@ The days that SkyCtl recorded are found by themselves. For any other program, **
 ![Adjusting the sharpening: the frame split by a line, as in the video on the left and with the new settings on the right, next to the sliders and the tone curve](docs/images/look.jpg)
 
 - **Sharpening:** deconvolution, unsharp masks and a tone curve. **Color:** curves for red, green and blue, saturation, and local contrast; for stacks in color also the white balance, by itself or by hand. The frame follows your hand.
+- **Prominences** and the sky around the Sun can have their own sharpening and brightness. Days that SkyCtl recorded with several exposures are put together to one picture for each frame.
 - **Compare with the video** before all frames are made again, whole or split by a line.
 - **Go back and forth.** The settings of every video are kept with the day, and the next day starts with your last ones.
 - **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) can be imported, and give practically the same picture. If you have PixInsight, one of your process icons can make the color, or go on from it. The window shows how to make one.

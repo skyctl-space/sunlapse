@@ -127,12 +127,15 @@ function filed(i, which = mode()) {
   return key ? { show: view, key } : lost;
 }
 /** The picture with the settings in the panel, made for this frame alone. Its key is the whole question. */
-const live = (i, show = view) => ({ show: 'live', key: JSON.stringify({ date: s.date, frame: s.frames[i].name, show, sharpening: draft.sharpening, color: show === 'processed' ? draft.color : {} }) });
+const live = (i, show = view) => ({ show: 'live', key: JSON.stringify({ date: s.date, frame: s.frames[i].name, show, sharpening: draft.sharpening, color: show === 'processed' ? draft.color : {}, ...(partly() && { shown }) }) });
+let shown = 'both';                                        // the disc or what is outside, alone, while one adjusts it
+const partly = () => shown !== 'both' && tab === 'sharpening' && s.subject === 'sun' && !!draft.sharpening?.outside;
 const broken = new Set();        // the ones that could not be made
 function source(i, which = mode()) {
   if (exporting()) return filed(i, 'before');              // the copy is made of the video as it is
   const f = filed(i, which);
   if (!KIND[view] || playing || which === 'before' && comparable(i)) return f;
+  if (partly()) { const p = live(i); return broken.has(p.key) ? f : p; }
   if (!unsaved(view) && (f.key === s.keys.new[view] || s.keys.video && !adjusted(view) && !f.lost)) return f;
   const p = live(i); return broken.has(p.key) ? f : p;
 }
@@ -444,6 +447,7 @@ function badge() {
   if (making) [text, color] = ['Making this picture…', 'blue'];
   else if (!f.verdict.keep) [text, color] = [f.verdict.by_user ? 'Left out by you' : `Left out: ${cause(f).toLowerCase()}, ${brief(f.verdict.reason)}`, 'coral'];
   else if (view === 'processed' && p.show === 'live' && draft.color.pixinsight) [text, color] = [painter() === 'alone' ? (s.colored ? 'As recorded: PixInsight has not worked on this frame yet' : 'Gray: PixInsight has not colored this frame yet') : 'Not finished: PixInsight comes after this', 'amber'];
+  else if (partly() && p.show === 'live') [text, color] = [shown === 'disc' ? 'Only the disc is shown' : 'Only what is outside the disc is shown', 'blue'];
   else if (p.lost) [text, color] = [`There is no ${NAMES[view].toLowerCase()} picture of this frame yet. This is the stack.`, 'amber'];
   else if (adjusted(view)) {
     if (p.show !== 'live' && p.key !== s.keys.new[view]) text = 'As in the video';
@@ -461,6 +465,7 @@ function label() {
   if (n > 1) [text, color] = [`${n} frames selected, ${time(s.frames[sel[0]].clock)} to ${time(s.frames[sel.at(-1)].clock)}`, 'blue'];
   else if (!f.verdict.keep) [text, color] = ['left out', 'coral'];
   else if (isMarked(f)) [text, color] = [`${f.grade}, still in the video: ${why(f)}`, 'amber'];
+  if (n === 1 && f.exposures > 1) text += `, ${f.exposures} exposures`;
   if (n === 1 && s.tune_on.includes(at)) text += ', sharp, good to adjust on';
   w.textContent = text; w.className = 'cut ' + color;
   const some = sel.some(i => s.frames[i].verdict.keep);
@@ -699,6 +704,23 @@ function curves(name, what, get, others) {
 const flat = () => ({ points: [[0, 0], [1, 1]], join: 'smooth' });
 const line3 = (x, y) => ({ points: [[0, 0], [x, y], [1, 1]], join: 'akima' });
 const TINTS = { 'As recorded': () => [flat(), flat(), flat()], 'H-alpha orange': () => [line3(.27, .49), flat(), line3(.48, .3)], 'Calcium blue': () => [line3(.5, .27), line3(.5, .4), line3(.4, .62)], Yellow: () => [line3(.4, .55), line3(.45, .47), line3(.6, .28)], };
+const OUTSIDE = () => ({ sigma: 1.5, iterations: 20, mask: { sigma: 2, amount: 1.6 }, glow: 1, light: 7, faint: 20 });
+function outsidePart(d) {
+  const what = 'Outside', o = d => d.outside, on = !!d.outside;
+  return part('Outside the disc', tick('Adjust it on its own', what, d => !!d.outside, (d, on) => { if (on) d.outside = OUTSIDE(); else { delete d.outside; shown = 'both'; } }, 'The prominences and the sky get their own sharpening and brightness. Everything above then changes only the disc'),
+    ...(!on ? [] : [
+      el('div', { className: 'paint' }, el('span', { className: 'soft', textContent: 'Show' }), el('div', { className: 'seg', role: 'group', aria: { label: 'Show' } },
+        ...[['both', 'Both', 'The whole picture'], ['disc', 'Disc', 'Only the disc, while you adjust. The video always has both'], ['outside', 'Outside', 'Only what is outside the disc, while you adjust. The video always has both']]
+          .map(([w, textContent, title]) => el('button', { textContent, title, aria: { pressed: w === shown }, data: { id: 'shown ' + w }, onclick: () => { shown = w; if (playing) play(false); if (view !== 'calibrated') { view = 'calibrated'; tools(); } look(); badge(); show(); } })))),
+      knob('Brightness', what, d => o(d)?.light, (d, v) => (o(d).light = v), { min: .1, max: 30, most: 1000, step: .1, digits: 1, tip: 'How many times brighter than the disc it is shown' }),
+      knob('Faint parts', what, d => o(d)?.faint, (d, v) => (o(d).faint = v), { max: 200, most: 1000, step: 1, digits: 0, tip: 'How much more the faintest parts are lightened than the bright ones' }),
+      knob('Glow off', what, d => o(d)?.glow, (d, v) => (o(d).glow = v), { max: 1, tip: 'How much of the glow around the disc is taken off: 0 nothing, 1 all of it' }),
+      knob('Sigma', what, d => o(d)?.sigma, (d, v) => (o(d).sigma = v), { most: 20, tip: 'Deconvolution: how wide the blur is that is taken out, in pixels' }),
+      knob('Iterations', what, d => o(d)?.iterations, (d, v) => (o(d).iterations = Math.round(v)), { max: 150, most: 500, step: 1, digits: 0, tip: 'Deconvolution: how far it goes. 0 leaves it out' }),
+      knob('Detail size', what, d => o(d)?.mask.sigma, (d, v) => (o(d).mask.sigma = v), { most: 100, tip: 'Unsharp mask: the size of the details, in pixels' }),
+      knob('Detail', what, d => o(d)?.mask.amount, (d, v) => (o(d).mask.amount = v), { most: 100, tip: 'Unsharp mask: 1 does nothing, more sharpens, less blurs' }),
+    ]));
+}
 const sharpeningParts = d => [
   part('Deconvolution', null,
     knob('Sigma', 'Deconvolution', d => d.sigma, (d, v) => (d.sigma = v), { most: 20, tip: 'How wide the blur is that is taken out, in pixels' }),
@@ -713,7 +735,9 @@ const sharpeningParts = d => [
         knob('Limit', what, d => d.masks[i]?.adaptive?.threshold, (d, v) => (d.masks[i].adaptive.threshold = v), { max: 1, step: .005, digits: 3, tip: 'The brightness, 0 to 1, where one amount goes over into the other' }),
         knob('Transition', what, d => d.masks[i]?.adaptive?.width, (d, v) => (d.masks[i].adaptive.width = v), { max: .5, most: 1, step: .005, digits: 3, tip: 'How gradual that is' })] : [])); }),
     !d.masks.length && el('p', { className: 'soft', textContent: 'None. The deconvolution is all that sharpens.' })),
-  part('Tone curve', plus('Reset', 'reset tone', () => { held.tone = null; edit('the tone curve', d => (d.tone = flat())); look(); }), ...curves('tone', 'Tone curve', d => d.tone, [])),
+  part('Tone curve', plus('Reset', 'reset tone', () => { held.tone = null; edit('the tone curve', d => (d.tone = flat())); look(); }), ...curves('tone', 'Tone curve', d => d.tone, []),
+    (s.hdr && s.subject !== 'sun' || d.dark > 0) && knob('Lift the dark', 'Tone curve', d => d.dark ?? 0, (d, v) => { if (v > 0) d.dark = v; else delete d.dark; }, { max: 1000, most: 100000, step: 1, digits: 0, tip: 'Before the curve: brings up what only the long exposures show. 0 leaves it dark' })),
+  s.subject === 'sun' && outsidePart(d),
   part('Brightness before sharpening', null,
     tick('Stretch every frame to the same range', 'Stretch', d => !!d.normalize, (d, on) => { if (on) d.normalize = { min: 0, max: 1 }; else delete d.normalize; }, 'The darkest pixel of a frame gets the first value, the brightest the second'),
     ...(d.normalize ? [knob('Darkest', 'Stretch', d => d.normalize?.min, (d, v) => (d.normalize.min = v), { min: -.5, max: .5, least: -10, most: 10 }), knob('Brightest', 'Stretch', d => d.normalize?.max, (d, v) => (d.normalize.max = v), { min: .5, max: 2, least: -10, most: 10 })] : [])),
@@ -811,7 +835,7 @@ function look() {
   $('export-end').hidden = true; $('revert-line').hidden = !(s.next.sharpening || s.next.color) || n.sharpening.video == null || n.color.video == null;
   all('#best button').forEach(b => b.setAttribute('aria-current', +b.dataset.frame === at));
   // the panel is built again only when its parts are others; a value moves in the slider that is there
-  const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString(), painter(), draft.color.pixinsight, s.pixinsight].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
+  const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, !!d.outside, shown, d.dark > 0, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString(), painter(), draft.color.pixinsight, s.pixinsight].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
   if (sign !== looked && !pressed) {
     looked = sign; syncs = []; editor = null;
     refill($('best'), el('span', { className: 'soft', textContent: 'Sharp frames' }), ...s.tune_on.map(i => el('button', { className: 'num', textContent: time(s.frames[i].clock), title: 'Shows this frame, one of the sharpest of the day (S)', data: { id: 'best' + i, frame: i }, aria: { current: i === at }, onclick: () => go(i) })));

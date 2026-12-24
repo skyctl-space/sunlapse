@@ -161,9 +161,9 @@ impl Pipeline<'_> {
 
     /// Something else in the pictures than was thought also needs other adjustments to begin with.
     fn take_in(&self, s: &mut Session, found: scan::Scan) -> Result<()> {
-        let before = (s.subject, s.colored);
+        let before = (s.subject, s.colored, s.is_hdr());
         s.rescan(found);
-        if (s.subject, s.colored) != before {
+        if (s.subject, s.colored, s.is_hdr()) != before {
             self.inherit_looks(s)?;
         }
         Ok(())
@@ -186,6 +186,14 @@ impl Pipeline<'_> {
                     Kind::Sharpening => Settings::Sharpening(sharpening.clone()),
                     Kind::Color => Settings::Color(color.clone()),
                 })?;
+            }
+        }
+        // the day they are from may have had one exposure only
+        if s.is_hdr() {
+            let mut own = s.sharpening()?.settings;
+            if own.outside.is_none() && own.dark == 0.0 {
+                (own.outside, own.dark) = (sharpening.outside, sharpening.dark);
+                s.adjust(&Settings::Sharpening(own))?;
             }
         }
         Ok(())
@@ -272,7 +280,7 @@ impl Pipeline<'_> {
         let written = Mutex::new(before.clone());
         let r = todo.par_iter().try_for_each(|f| {
             go_on(self.stop)?;
-            fits::write_prepared(&f.source, &s.path(Stage::Blink, &f.name), f.rotate, s.light.gain(&f.quality))?;
+            fits::write_prepared_with(&f.source, &f.more, &s.path(Stage::Blink, &f.name), f.rotate, s.light.gain(&f.quality))?;
             (self.events)(Event::Progress(Stage::Blink, 0.5 + 0.5 * (done.fetch_add(1, Ordering::Relaxed) + 1) as f64 / todo.len() as f64));
             written.lock().unwrap_or_else(|e| e.into_inner()).insert(f.name.clone());
             anyhow::Ok(())
@@ -365,7 +373,7 @@ impl Pipeline<'_> {
         self.note(format!("sharpening {}", s.looks.number(Kind::Sharpening, &s.looks.used()).unwrap_or(0)));
         self.note_left_out("sharpening", &look.left_out);
         let b = self.begin(s, Stage::Align, Stage::Calibrate)?;
-        let r = develop::sharpen(&b.jobs, &look.settings, self.stop, &|n| b.done(n));
+        let r = develop::sharpen(&b.jobs, &look.settings, s.round(), self.stop, &|n| b.done(n));
         b.end(s);
         r
     }
@@ -479,6 +487,7 @@ mod tests {
         };
         let c = Config { ffmpeg: program("ffmpeg", FFMPEG), ..Config::default() };
         let frame = |i: usize| Frame {
+            more: vec![],
             name: format!("f{i:02}"),
             clock: format!("1000{i:02}"),
             source: root.join("none"),

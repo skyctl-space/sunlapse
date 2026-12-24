@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 use sunlapse_core::fits;
 use sunlapse_core::session::{Frame, Session, Stage};
-use sunlapse_develop::{Bench, Color, Sharpening, Tone};
+use sunlapse_develop::{Bench, Color, Sharpening, Shown, Tone};
 
 /// Frames that stay ready to be adjusted (about 60 MB each), and pictures that were not fetched yet.
 const BENCHES: usize = 3;
@@ -41,6 +41,7 @@ pub struct Wanted<'a> {
     pub sharpening: &'a Sharpening,
     /// Without it, the sharpened picture in grey.
     pub color: Option<&'a Color>,
+    pub shown: Shown,
     /// Every pixel, or small enough to follow the hand.
     pub full: bool,
 }
@@ -57,7 +58,7 @@ fn input(s: &Session, f: &Frame) -> Result<(From, bool)> {
 
 fn pixels(s: &Session, f: &Frame, p: &Path, stack: bool) -> Result<(usize, usize, Vec<f32>)> {
     if stack {
-        return fits::read_prepared(p, f.rotate, s.light.gain(&f.quality));
+        return fits::read_prepared(p, &f.more, f.rotate, s.light.gain(&f.quality));
     }
     fits::read(p)
 }
@@ -69,7 +70,8 @@ pub fn sharpened(s: &Session, f: &Frame) -> Result<(usize, usize, Vec<f32>)> {
     }
     let ((p, _), stack) = input(s, f)?;
     let (w, h, d) = pixels(s, f, &p, stack)?;
-    let d = s.sharpening()?.settings.apply(&d, w, h);
+    let at = if stack { s.round_in_stack(f) } else { s.round() };
+    let d = s.sharpening()?.settings.apply_at(&d, w, h, at);
     Ok((w, h, d))
 }
 
@@ -83,13 +85,15 @@ impl Live {
                 Some(b) => b,
                 None => {
                     let (w, h, d) = pixels(s, f, &from.0, stack)?;
-                    (from.clone(), Bench::new(w, h, d))
+                    let at = if stack { s.round_in_stack(f) } else { s.round() };
+                    (from.clone(), Bench::new(w, h, d).with_disc(at))
                 }
             };
-            let shot = match how.color {
+            let mut shot = match how.color {
                 Some(c) => mine.1.shot(how.sharpening, c),
                 None => mine.1.sharpened(how.sharpening),
             };
+            mine.1.cover(&mut shot, how.shown);
             all.push_front(mine);
             all.truncate(BENCHES);
             shot

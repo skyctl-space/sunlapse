@@ -34,6 +34,9 @@ pub struct Fit {
 const EDGE: f32 = 0.45;
 /// What is inside of an edge has at least this part of its brightest value.
 const THIN: f32 = 0.4;
+/// Where a disc is searched, what is inside of its edge has at least this part of the picture's brightest: the glow around the Moon has not,
+/// and there noise alone would make edges.
+pub(crate) const FAINT: f32 = 0.04;
 /// Rays per degree, and the fewest points worth fitting.
 const RAYS: usize = 4;
 const MIN_POINTS: usize = 60;
@@ -50,12 +53,13 @@ fn sample(d: &[f32], w: usize, h: usize, x: f64, y: f64) -> Option<f32> {
 
 /// The limb's points near a guess that may be off by a tenth of the radius.
 pub fn edge(w: usize, h: usize, d: &[f32], guess: Circle) -> Vec<(f64, f64)> {
-    edge_of(w, h, d, guess, false)
+    edge_of(w, h, d, guess, None)
 }
 
-/// With `thin`, also that of a crescent.
-fn edge_of(w: usize, h: usize, d: &[f32], guess: Circle, thin: bool) -> Vec<(f64, f64)> {
+/// With `least`, the brightness that a disc has at least, also that of a crescent.
+fn edge_of(w: usize, h: usize, d: &[f32], guess: Circle, least: Option<f32>) -> Vec<(f64, f64)> {
     assert_eq!(d.len(), w * h);
+    let (thin, least) = (least.is_some(), EDGE * least.unwrap_or(0.0));
     let mut out = vec![];
     for k in 0..360 * RAYS {
         let (s, c) = (k as f64 / RAYS as f64).to_radians().sin_cos();
@@ -83,7 +87,7 @@ fn edge_of(w: usize, h: usize, d: &[f32], guess: Circle, thin: bool) -> Vec<(f64
                     Some((_, false)) => inside(3, 12).filter(|n| n.1).map(|n| n.0),
                     None => None,
                 };
-                if let Some(level) = level.filter(|l| a < *l && b >= *l && b > a && *l > 0.0) {
+                if let Some(level) = level.filter(|l| a < *l && b >= *l && b > a && *l > least) {
                     let r = 1.12 * guess.r - (i as f64 - 1.0 + ((level - a) / (b - a)) as f64);
                     out.push((guess.x + r * c, guess.y + r * s));
                     break;

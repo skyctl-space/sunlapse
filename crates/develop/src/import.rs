@@ -27,7 +27,7 @@ pub fn imppg(text: &str) -> Result<Read<Sharpening>> {
         bail!("these are not settings of ImPPG");
     }
     let find = |name: &str| d.descendants().find(|n| n.has_tag_name(name));
-    let mut s = Sharpening { sigma: 0.0, iterations: 0, prevent_ringing: false, masks: vec![], tone: Tone::default(), normalize: None };
+    let mut s = Sharpening { sigma: 0.0, iterations: 0, prevent_ringing: false, masks: vec![], tone: Tone::default(), ..Sharpening::default() };
     if let Some(n) = find("lucy-richardson") {
         (s.sigma, s.iterations, s.prevent_ringing) = (number(&n, "sigma")?, number(&n, "iterations")?.round() as u32, on(&n, "deringing"));
     }

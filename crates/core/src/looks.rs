@@ -7,7 +7,7 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use sunlapse_develop::{Color, Kind, Mask, Process, Read, Sharpening, Tone};
+use sunlapse_develop::{Color, Kind, Mask, Outside, Process, Read, Sharpening, Tone};
 
 pub const FOLDER: &str = "looks";
 pub const KINDS: [Kind; 2] = [Kind::Sharpening, Kind::Color];
@@ -124,11 +124,19 @@ pub fn usual(s: &Session) -> (Sharpening, Color) {
             Color { balance: s.balance.unwrap_or([1.0; 3]).map(|v| v as f32), ..Color::natural() },
         )
     };
-    match s.subject {
+    let (mut sharpening, color) = match s.subject {
         Subject::Sun if !s.colored => (Sharpening::default(), Color::default()),
         Subject::Sun | Subject::Moon => own(1.3, 1.2),
         Subject::Planet => own(1.6, 1.5),
+    };
+    // what the longer exposures show would stay in the dark
+    if s.is_hdr() {
+        match s.subject {
+            Subject::Sun => sharpening.outside = Some(Outside::default()),
+            _ => sharpening.dark = 100.0,
+        }
     }
+    (sharpening, color)
 }
 
 /// Either kind of settings, so that they can be handled alike.

@@ -1,6 +1,6 @@
 //! One picture to try adjustments on. What an adjustment does not change is not calculated again, so that a curve follows the hand.
 
-use crate::{Color, Contrast, Levels, Mask, Sharpening, Tone};
+use crate::{Color, Contrast, Levels, Mask, Outside, Round, Sharpening, Shown, Tone};
 use tone_curves::histogram;
 
 /// Fine enough to show the darkest hundredth of the brightness on its own.
@@ -32,9 +32,13 @@ pub struct Bench {
     /// One plane or three, and their brightness.
     input: Vec<f32>,
     light: Vec<f32>,
+    /// Where the Sun's disc is, when that is known.
+    disc: Option<Round>,
     deconvolved: Step<(Option<Levels>, f32, u32, bool)>,
-    masked: Step<Vec<Mask>>,
-    toned: Step<Tone>,
+    masked: Step<(Vec<Mask>, f32)>,
+    /// What is outside the disc, before its brightness is changed.
+    outside: Step<(f32, u32, Mask)>,
+    toned: Step<(Tone, Option<Outside>)>,
     local: Step<Vec<Contrast>>,
 }
 
@@ -51,7 +55,13 @@ impl Bench {
     /// Rows from the top, values 0 to 1, in one plane or in three.
     pub fn new(w: usize, h: usize, input: Vec<f32>) -> Bench {
         let light = crate::grey(&input, w * h);
-        Bench { w, input, light, deconvolved: Step::new(), masked: Step::new(), toned: Step::new(), local: Step::new() }
+        let (deconvolved, masked, outside, toned, local) = (Step::new(), Step::new(), Step::new(), Step::new(), Step::new());
+        Bench { w, input, light, disc: None, deconvolved, masked, outside, toned, local }
+    }
+
+    /// With the Sun's disc at this place.
+    pub fn with_disc(self, disc: Option<Round>) -> Bench {
+        Bench { disc, ..self }
     }
 
     /// The sharpened picture, before its color is changed.
@@ -76,13 +86,27 @@ impl Bench {
         }
     }
 
+    /// Leaves only the disc or only its surroundings of a picture, when it is known where the disc is.
+    pub fn cover(&self, shot: &mut Shot, shown: Shown) {
+        if let Some(at) = self.disc {
+            shown.cover(&mut shot.rgb, self.w, at);
+        }
+    }
+
     fn sharpen(&mut self, s: &Sharpening) -> bool {
         let (w, input) = (self.w, &self.light);
         let new = self.deconvolved.update((s.normalize, s.sigma, s.iterations, s.prevent_ringing), false, || s.deconvolve(input, w));
-        let new = self.masked.update(s.masks.clone(), new, || s.mask(&self.deconvolved.d, input, w));
-        let new = self.toned.update(s.tone.clone(), new, || {
+        let new = self.masked.update((s.masks.clone(), s.dark), new, || s.mask(&self.deconvolved.d, input, w));
+        let outside = s.outside.zip(self.disc);
+        if let Some((o, _)) = outside {
+            self.outside.update((o.sigma, o.iterations, o.mask), false, || o.sharpen(input, w));
+        }
+        let new = self.toned.update((s.tone.clone(), s.outside), new, || {
             let mut d = self.masked.d.clone();
             tone_curves::apply(&mut d, &s.tone.curve());
+            if let Some((o, at)) = outside {
+                o.place(&mut d, &self.outside.d, w, at);
+            }
             d
         });
         // the next color has to start from this
@@ -106,21 +130,34 @@ mod tests {
     }
 
     fn changes(input: Vec<f32>) {
-        let mut b = Bench::new(60, 50, input.clone());
+        let at = Some(Round { x: 30.0, y: 60.0, r: 40.0 });
+        let mut b = Bench::new(60, 50, input.clone()).with_disc(at);
         let (mut s, mut c) = (Sharpening::default(), Color::default());
         let mut last = vec![];
-        for n in 0..6 {
+        for n in 0..10 {
             match n {
                 1 => c.red = Tone::through(&[(0.0, 0.2), (1.0, 1.0)], Joined::Straight),
                 2 => s.tone.points[2].1 = 0.3,
                 3 => c.contrast[0].amount = 0.9,
                 4 => s.masks[0].amount = 2.0,
                 5 => s.iterations = 5,
+                6 => s.outside = Some(Outside::default()),
+                7 => s.outside.as_mut().unwrap().light = 1.0,
+                8 => s.outside.as_mut().unwrap().sigma = 0.8,
+                9 => s.dark = 3.0,
                 _ => {}
             }
             let shot = b.shot(&s, &c);
-            let again = c.apply(&s.apply(&input, 60, 50), 60, 50);
+            let again = c.apply(&s.apply_at(&input, 60, 50, at), 60, 50);
             assert!(shot.rgb.iter().zip(&again).all(|(a, b)| a.abs_diff(*b) <= (input.len() > 3000) as u8), "{n}");
+            let mut part = |shown| {
+                let mut one = b.shot(&s, &c);
+                b.cover(&mut one, shown);
+                one.rgb
+            };
+            let (disc, outside) = (part(Shown::Disc), part(Shown::Outside));
+            assert!(shot.rgb.iter().zip(disc.iter().zip(&outside)).all(|(v, (d, o))| *v == d + o && (*d == 0 || *o == 0)));
+            assert_eq!(part(Shown::Both), shot.rgb);
             assert_ne!(shot.rgb, last, "{n}");
             assert_eq!(b.sharpened(&s).rgb.len(), shot.rgb.len());
             assert_eq!(shot.before_tone.iter().sum::<u32>(), 3000);
