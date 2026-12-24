@@ -3650,6 +3650,7 @@ name = "sunlapse-tools"
 version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
+ "color-align",
  "fs4",
  "jpeg-encoder",
  "limb-align",

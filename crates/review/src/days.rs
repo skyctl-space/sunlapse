@@ -61,7 +61,7 @@ pub fn about(s: &Session) -> Value {
     };
     let same = || s.first_stale().is_none() && videos::to_stack(s).0.is_empty();
     json!({
-        "title": title(s.subject, &names), "from": clock(s.kept().next()), "to": clock(s.kept().last()), "kind": kind,
+        "day": day_of(s), "title": title(s.subject, &names), "from": clock(s.kept().next()), "to": clock(s.kept().last()), "kind": kind,
         "exposures": s.frames.iter().map(|f| 1 + f.more.len()).max(), "kept": s.kept().count(),
         "state": match video { None => "draft", Some(_) if same() => "done", _ => "changed" },
         "seconds": video.map(|v| v.frames.len() as f64 / v.fps.unwrap_or(s.video.fps)),
@@ -127,7 +127,7 @@ impl Review {
             let folder = s.pictures.as_ref().map(|_| &s.stacks);
             let mut day = about(&s);
             let more =
-                json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "day": day_of(&s), "cover": has_cover(&s) });
+                json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "cover": has_cover(&s) });
             day.as_object_mut().into_iter().for_each(|d| d.extend(more.as_object().cloned().unwrap_or_default()));
             days.insert(s.date.clone(), day);
         }
