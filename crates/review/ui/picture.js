@@ -245,7 +245,7 @@ function see() {
   else if (!f.verdict.keep && !playing) [kind, a, b] = ['out', 'Left out by you', 'The video goes on without it.'];
   else if (showing === 'faint') [a, b] = ['Faint tiles and smudges', 'As it was recorded, with much more contrast.'];
   else if (showing === 'stack') [a, b] = ['As it was recorded', night ? 'A few pictures of this video.' : 'The stack, before anything is done to it.'];
-  else if (p.kind === 'filed') [a, b] = ['The finished picture', night ? 'The video of this frame is not there.' : 'The stack of this frame is not there.'];
+  else if (p.kind === 'filed') [a, b] = coming ? ['As it is in the video', 'One moment…'] : ['The finished picture', night ? 'The video of this frame is not there.' : 'The stack of this frame is not there.'];
   else if (p.kind === 'recorded') [a, b] = ['As it was recorded', 'More could not be made of this frame.'];
   else if (old) [a, b] = ['As it is in the video', own ? 'Draft, small and quick.' : 'Every pixel, with the look of the video.'];
   else if (partly() && !playing) [a, b] = [shown === 'disc' ? 'Only the disc' : 'Only what is outside', 'To adjust it. The video has both.'];

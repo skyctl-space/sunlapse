@@ -104,7 +104,7 @@ function sentence() {
 function guide() {
   const [t, next] = sentence(), quiet = mem.guide === false && !!s, p = s?.plan, mine = runsHere(), row = s && (mine || p.todo && !(isBusy() && !work.trying && work.date === s.date));
   if ($('say').textContent !== t) $('say').textContent = t;
-  $('say').hidden = quiet; $('guide').hidden = quiet && !row;
+  $('say').hidden = quiet; $('guide').hidden = (quiet || !t) && !row;
   fillIn($('then'), String(quiet || next), () => !quiet && next ? el('button', { className: 'next', data: { id: 'next' }, onclick: () => station(next) }, `Next: ${STATION[next]}`, icon('right')) : null);
   const ids = row ? Object.keys(STEP).filter(id => p.steps.some(x => x.id === id) || mine && work.plan.some(x => x.id === id)) : [], of = id => mine ? work.plan.find(x => x.id === id) : p.steps.find(x => x.id === id && x.todo);
   fillIn($('made'), JSON.stringify([ids.map(id => [id, !!of(id)]), mine, p?.first, row && copiesAndFiles()]), () => row && [el('span', { className: 'cap', textContent: mine ? 'Being made' : p.first ? 'Will be made' : 'Made again' }),
