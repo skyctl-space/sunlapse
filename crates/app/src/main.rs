@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use sunlapse_review::Review;
-use sunlapse_tools::{export::MARKS, Config};
+use sunlapse_tools::{export::MARKS, pictures::Pictures, Config};
 use tauri::http::{Request, Response};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -85,17 +85,51 @@ fn choose_export(
     Ok(f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string()))
 }
 
+/// Asks where exported pictures go: for one frame its file, otherwise the folder in which a new one is made for them.
+#[tauri::command(async)]
+fn choose_pictures(
+    app: tauri::AppHandle,
+    r: State<Shared>,
+    date: &str,
+    how: Pictures,
+    still: Option<&str>,
+    folder: Option<&str>,
+) -> Result<Option<String>, String> {
+    let folder = folder.map(Path::new).filter(|f| f.is_dir());
+    let d = app.dialog().file();
+    let f = if let Some(frame) = still {
+        let (own, name) = review(&r)?.still_name(date, &how, frame).map_err(|e| format!("{e:#}"))?;
+        let d = d.set_title("Export this frame").set_directory(folder.unwrap_or(&own)).set_file_name(name);
+        d.add_filter(if how.is_tiff() { "TIFF" } else { "FITS" }, how.ends()).blocking_save_file()
+    } else {
+        let d = d.set_title("Choose where the folder with the pictures goes").set_can_create_directories(true);
+        if let Some(f) = folder { d.set_directory(f) } else { d }.blocking_pick_folder()
+    };
+    Ok(f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string()))
+}
+
 /// Opens a frame in the user's own PixInsight, the one that runs already if there is one.
 #[tauri::command(async)]
 fn open_in_pixinsight(r: State<Shared>, date: &str, frame: &str, alone: bool) -> Result<(), String> {
     let (program, file) = review(&r)?.for_pixinsight(date, frame, alone).map_err(|e| format!("{e:#}"))?;
+    to_pixinsight(&program, &file)
+}
+
+/// The same with the picture that was exported last.
+#[tauri::command(async)]
+fn exported_in_pixinsight(r: State<Shared>) -> Result<(), String> {
+    let (program, file) = review(&r)?.exported_for_pixinsight().map_err(|e| format!("{e:#}"))?;
+    to_pixinsight(&program, &file)
+}
+
+fn to_pixinsight(program: &Path, file: &Path) -> Result<(), String> {
     let failed = |why: String| format!("{} could not be opened: {why}", program.display());
     // on a Mac it is the bundle that is opened
     if let (true, Some(app)) = (cfg!(target_os = "macos"), program.ancestors().find(|a| a.extension().is_some_and(|e| e == "app"))) {
-        let o = Command::new("open").arg("-a").arg(app).arg(&file).output().map_err(|e| failed(e.to_string()))?;
+        let o = Command::new("open").arg("-a").arg(app).arg(file).output().map_err(|e| failed(e.to_string()))?;
         return if o.status.success() { Ok(()) } else { Err(failed(String::from_utf8_lossy(&o.stderr).trim().into())) };
     }
-    Command::new(&program).arg(&file).spawn().map(|_| ()).map_err(|e| failed(e.to_string()))
+    Command::new(program).arg(file).spawn().map(|_| ()).map_err(|e| failed(e.to_string()))
 }
 
 /// Opens one of our pages in the browser.
@@ -133,7 +167,7 @@ fn open_video(r: State<Shared>, date: &str, exported: bool) -> Result<(), String
     hand_over(&if exported { r.exported() } else { r.video(date) }.map_err(|e| format!("{e:#}"))?, false)
 }
 
-/// Shows the video, the one exported last or the settings in use in the file manager.
+/// Shows the video, what was exported last or the settings in use in the file manager.
 #[tauri::command(async)]
 fn reveal(r: State<Shared>, date: &str, what: &str) -> Result<(), String> {
     let r = review(&r)?;
@@ -221,6 +255,8 @@ fn main() {
             choose_path,
             choose_logo,
             choose_export,
+            choose_pictures,
+            exported_in_pixinsight,
             open_in_pixinsight,
             open_page,
             open_video,

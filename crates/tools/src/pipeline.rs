@@ -266,7 +266,7 @@ impl Pipeline<'_> {
         s.kept().map(|f| f.name.clone()).collect()
     }
 
-    fn blink(&self, s: &mut Session) -> Result<()> {
+    pub(crate) fn blink(&self, s: &mut Session) -> Result<()> {
         let pixels: f64 = s.kept().map(|f| f.size.area()).sum();
         let (need, free) = ((pixels * 11.0) as u64 + (1 << 30), fs4::available_space(&s.dir).context("cannot read the free space")?);
         ensure!(free > need, "{} needs about {} GB and the drive has {} GB free", s.dir.display(), need >> 30, free >> 30);
@@ -330,7 +330,7 @@ impl Pipeline<'_> {
     }
 
     /// Averages the aligned pictures of a planet with their neighbors, in the same folder.
-    fn average(&self, s: &Session, folder: &Path) -> Result<()> {
+    pub(crate) fn average(&self, s: &Session, folder: &Path) -> Result<()> {
         let Some(minutes) = s.averages() else { return Ok(()) };
         let new = folder.join("averaged");
         std::fs::create_dir_all(&new)?;
@@ -349,7 +349,7 @@ impl Pipeline<'_> {
         Ok(())
     }
 
-    fn align_on_limb(&self, s: &Session, out: &Path) -> Result<Size> {
+    pub(crate) fn align_on_limb(&self, s: &Session, out: &Path) -> Result<Size> {
         // a frame that was brought back although its limb was not found
         let lost: Vec<String> = s.kept().filter(|f| !f.disc.is_some_and(|d| d.fitted)).map(|f| f.clock.clone()).collect();
         ensure!(lost.is_empty(), "{}'s edge was not found in {}: leave these frames out", s.subject.called(), lost.join(", "));
@@ -462,7 +462,7 @@ impl Pipeline<'_> {
         export::export(&self.ffmpeg()?, &Self::video(s), how, to, frames, self.stop, &|f| (self.events)(Event::Progress(Stage::Render, f)))
     }
 
-    fn ffmpeg(&self) -> Result<PathBuf> {
+    pub(crate) fn ffmpeg(&self) -> Result<PathBuf> {
         self.config.ffmpeg_program().context("ffmpeg was not found; install it, or name it in the settings (ffmpeg = \"...\")")
     }
 

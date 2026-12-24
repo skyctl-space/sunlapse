@@ -20,7 +20,7 @@ let view = 'processed', compare = 'after', holding = false, contrast = false, pl
 let zoom = 0, centre = [.5, .5], splitAt = .5; // 0 is the whole picture, 1 every pixel of it, 2 twice as large
 let tab = 'frames', fps = 12;
 let mem = {};            // what is remembered until the next time: see keep()
-let out = { width: 1920, height: 1080, zoom: 1, x: .5, y: .5, fps: null, mark: null }; // what an exported video shows, places as parts of the whole
+let out = { what: 'video', stage: 'sharpened', tiff: false, part: false, logo: false, width: 1920, height: 1080, zoom: 1, x: .5, y: .5, fps: null, mark: null }; // what is exported; places are parts of the whole
 let undo = [];           // {text, run}, the latest last
 let work = { running: false, runs: 0 };
 let edition = 0;         // changes when pictures may have been made again with the same settings
@@ -133,7 +133,7 @@ let shown = 'both';                                        // the disc or what i
 const partly = () => shown !== 'both' && tab === 'sharpening' && s.subject === 'sun' && !!draft.sharpening?.outside;
 const broken = new Set();        // the ones that could not be made
 function source(i, which = mode()) {
-  if (exporting()) return filed(i, 'before');              // the copy is made of the video as it is
+  if (exporting()) { const f = filed(i, 'before'), p = s.frames[i].processed; return f.lost && p ? { show: 'processed', key: p } : f; } // it is made of the video as it is
   const f = filed(i, which);
   if (!KIND[view] || playing || which === 'before' && comparable(i)) return f;
   if (partly()) { const p = live(i); return broken.has(p.key) ? f : p; }
@@ -235,7 +235,7 @@ function paint() {
   const c = $('picture'), g = c.getContext('2d'), r = devicePixelRatio, w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
-  $('split').hidden = !drawn?.old; $('crop').hidden = !exporting() || !drawn || !ready(drawn);
+  $('split').hidden = !drawn?.old; $('crop').hidden = !exporting() || !drawn || !ready(drawn) || !framing() && !marked();
   if (!drawn || !ready(drawn)) return;
   g.imageSmoothingQuality = 'high';
   const [px, py, pw, ph] = place(drawn);
@@ -922,7 +922,7 @@ function setTab(t) {
   if (!s) return;
   current = null;
   // each panel with the picture that it changes
-  const v = view; if (t === 'sharpening') view = 'calibrated'; else if (t !== 'frames') view = 'processed';
+  const v = view; if (t === 'sharpening') view = 'calibrated'; else if (t === 'export') view = exportView(); else if (t !== 'frames') view = 'processed';
   if (playing && (v !== view || t === 'export')) play(false); else refresh();
 }
 const TABS = ['frames', 'sharpening', 'color', 'export'];
@@ -1189,8 +1189,8 @@ viewer.ondblclick = twice;
 // two fingers on a trackpad: a Mac tells the size, Windows sends a wheel with Ctrl
 let pinch = 0;
 let onLogo = false;
-viewer.addEventListener('gesturestart', e => { e.preventDefault(); onLogo = exporting() && e.target === mark; pinch = onLogo ? out.mark.size : exporting() ? out.zoom : nowAt(); });
-viewer.addEventListener('gesturechange', e => { e.preventDefault(); if (s && pinch) onLogo ? logoTo(pinch * e.scale) : exporting() ? cropBy(pinch * e.scale / out.zoom) : zoomTo(pinch * e.scale, e); });
+viewer.addEventListener('gesturestart', e => { e.preventDefault(); onLogo = exporting() && e.target === mark; pinch = onLogo ? out.mark.size : exporting() ? zoomOut() : nowAt(); });
+viewer.addEventListener('gesturechange', e => { e.preventDefault(); if (s && pinch) onLogo ? logoTo(pinch * e.scale) : exporting() ? cropBy(pinch * e.scale / zoomOut()) : zoomTo(pinch * e.scale, e); });
 viewer.addEventListener('gestureend', e => { e.preventDefault(); pinch = 0; });
 viewer.addEventListener('wheel', e => {
   if (!s) return;
@@ -1232,7 +1232,7 @@ addEventListener('keydown', e => {
   if (!s) return;
   if ((e.metaKey || e.ctrlKey) && key === 'z') { e.preventDefault(); if (typing) on.blur(); return back(); }
   if (typing) return;
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && '+=-0'.includes(key)) { e.preventDefault(); return key === '0' ? exporting() ? cropTo(1) : zoomTo(0) : closer(key === '-' ? .8 : 1.25, pic.last); }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && '+=-0'.includes(key)) { e.preventDefault(); return key === '0' ? exporting() ? cropBy(0) : zoomTo(0) : closer(key === '-' ? .8 : 1.25, pic.last); }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (on === line && /^(arrow|home|end|page)/.test(key)) return;
   if (opened?.[1].contains(on) && /^arrow(up|down)$/.test(key)) {
@@ -1248,7 +1248,7 @@ addEventListener('keydown', e => {
   else if (key === 'z') zoomTo(zoom ? 0 : 1, pic.last);
   else if (key === '+' || key === '=') closer(1.25, pic.last);
   else if (key === '-' || key === '_') closer(.8, pic.last);
-  else if (key === '0') exporting() ? cropTo(1) : zoomTo(0);
+  else if (key === '0') exporting() ? cropBy(0) : zoomTo(0);
   else if (key === 'b') hold(true);
   else if (key >= '1' && key <= '4') { if (!exporting()) look4(VIEWS[key - 1]); }
   else return;
@@ -1261,7 +1261,7 @@ async function begin(first) {                                   // the day of th
       mem = await call('remember');
       if (TABS.includes(mem.tab)) tab = mem.tab;
       if (mem.fps > 0) fps = mem.fps;
-      if (mem.export?.width) out = { ...out, ...mem.export };
+      if (mem.export) out = { ...out, ...mem.export };
       setTab(tab);
     }
     const l = await call('sessions');

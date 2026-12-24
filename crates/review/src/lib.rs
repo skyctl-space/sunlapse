@@ -2,7 +2,6 @@
 
 mod live;
 pub mod picture;
-mod state;
 
 use anyhow::{bail, ensure, Context, Result};
 use live::Live;
@@ -22,8 +21,9 @@ use sunlapse_core::space;
 use sunlapse_core::subject::Subject;
 use sunlapse_develop::{Color, Kind, Sharpening, Tone};
 use sunlapse_tools::export::{self, Export};
+use sunlapse_tools::pictures::{self, Pictures};
 use sunlapse_tools::videos::{self, How};
-use sunlapse_tools::{config, Config, Event, Pipeline, Stopped};
+use sunlapse_tools::{config, state, Config, Event, Pipeline, Stopped};
 
 /// What a run is doing, for the window's progress line.
 #[derive(Clone, Default)]
@@ -37,6 +37,8 @@ struct Work {
     doing: Option<String>,
     /// The finished video is copied to this file, in another size.
     export: Option<PathBuf>,
+    /// What is exported there: the "video", its "pictures" in a folder, or one as a "still".
+    exports: &'static str,
     /// The last run was ended by the user.
     stopped: bool,
     date: String,
@@ -69,7 +71,7 @@ impl Work {
     fn json(&self) -> Value {
         let step = self.plan.iter().position(|p| Some(p.stage) == self.stage).map(|n| n + 1);
         json!({
-            "running": self.running, "opening": self.opening, "trying": self.trying, "doing": self.doing, "export": self.export, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
+            "running": self.running, "opening": self.opening, "trying": self.trying, "doing": self.doing, "export": self.export, "exports": self.exports, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
             "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "color": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
         })
     }
@@ -93,7 +95,7 @@ pub struct Review {
     live: Live,
     /// The session last used, so that a picture does not need `session.json` to be read again.
     open: Mutex<Option<Arc<Session>>>,
-    /// The video exported last, to play it or to show where it is.
+    /// The video, the folder or the picture exported last, to open it or to show where it is.
     exported: Arc<Mutex<Option<PathBuf>>>,
 }
 
@@ -313,6 +315,12 @@ impl Review {
                 let how: Export = serde_json::from_value(a["how"].clone())?;
                 self.export(date()?, how, Path::new(a["to"].as_str().context("where should the video go?")?))
             }
+            // the pictures of the video as files with their full depth: all in a new folder in `to`, or that of one frame in the file `to`
+            "pictures" => {
+                let how: Pictures = serde_json::from_value(a["how"].clone())?;
+                let to = Path::new(a["to"].as_str().context("where should the pictures go?")?);
+                self.pictures(date()?, how, a["still"].as_str(), to, a["replace"] == true)
+            }
             // what the window looked like, for the next time
             "remember" => state::remember(&self.file, a["changes"].as_object()),
             "about" => Ok(json!({ "version": VERSION, "name": version_name(VERSION) })),
@@ -422,9 +430,26 @@ impl Review {
         Ok(v)
     }
 
-    /// The video that was exported last.
+    /// What was exported last: a file, or a folder with pictures.
     pub fn exported(&self) -> Result<PathBuf> {
-        lock(&self.exported).clone().filter(|f| f.is_file()).context("the exported video is not there any more")
+        lock(&self.exported).clone().filter(|f| f.exists()).context("what was exported is not there any more")
+    }
+
+    /// The picture that was exported last, and the program to open it with.
+    pub fn exported_for_pixinsight(&self) -> Result<(PathBuf, PathBuf)> {
+        let file = self.exported()?;
+        ensure!(
+            sunlapse_core::picture::rank(&file).is_some() && file.is_file(),
+            "PixInsight gets one picture at a time; open the others there yourself"
+        );
+        Ok((self.config().pixinsight_program().context("PixInsight was not found; choose it in the settings")?, file))
+    }
+
+    /// The name to begin with for the exported picture of a frame, and the folder of the day.
+    pub fn still_name(&self, date: &str, how: &Pictures, frame: &str) -> Result<(PathBuf, String)> {
+        ensure!(is_known(date), "which day?");
+        let s = self.session(date)?;
+        Ok((s.dir.clone(), format!("{}.{}", pictures::name(&s, how.stage, Some(&s.frames[index(&s, frame)?])), how.ends()[0])))
     }
 
     /// The name to begin with for an exported video, and the folder of the day.
@@ -450,7 +475,7 @@ impl Review {
         self.video(date)?;
         let s = self.session(date)?;
         let (config, exported) = (self.config(), self.exported.clone());
-        let start = Work { export: Some(to.clone()), date: date.into(), ..Work::default() };
+        let start = Work { export: Some(to.clone()), exports: "video", date: date.into(), ..Work::default() };
         self.start(start, move |work, stop| {
             let frames = s.in_video.as_ref().map_or(0, |v| v.frames.len());
             {
@@ -463,6 +488,42 @@ impl Review {
                 }
             };
             Pipeline { config: &config, events: &events, stop }.export(&s, &how, &to)?;
+            *lock(&exported) = Some(to);
+            Ok(())
+        })
+    }
+
+    fn pictures(&self, date: &str, how: Pictures, still: Option<&str>, to: &Path, replace: bool) -> Result<Value> {
+        how.check()?;
+        let s = self.session(date)?;
+        let there = |f: &Path| f.is_absolute() && f.is_dir();
+        let (to, replace) = if still.is_some() {
+            ensure!(to.parent().is_some_and(there), "there is no such folder to export to");
+            let good = to.extension().is_some_and(|e| how.ends().iter().any(|g| e.eq_ignore_ascii_case(g)));
+            // one was asked about replacing the name that was typed, not the one with an end added to it
+            if good {
+                (to.to_path_buf(), replace)
+            } else {
+                (PathBuf::from(format!("{}.{}", to.display(), how.ends()[0])), false)
+            }
+        } else {
+            ensure!(there(to), "there is no such folder to export to");
+            (pictures::free_place(to, &pictures::name(&s, how.stage, None), ""), false)
+        };
+        let (config, exported, still) = (self.config(), self.exported.clone(), still.map(str::to_string));
+        let kind = if still.is_some() { "still" } else { "pictures" };
+        let start = Work { export: Some(to.clone()), exports: kind, date: date.into(), ..Work::default() };
+        self.start(start, move |work, stop| {
+            {
+                let mut w = lock(work);
+                (w.frames, w.since) = (if still.is_some() { 1 } else { pictures::frames(&s).len() }, Some(Instant::now()));
+            }
+            let events = |e: Event| {
+                if let Event::Progress(_, x) = e {
+                    lock(work).part = x;
+                }
+            };
+            Pipeline { config: &config, events: &events, stop }.pictures(&s, &how, still.as_deref(), &to, replace)?;
             *lock(&exported) = Some(to);
             Ok(())
         })
@@ -991,6 +1052,57 @@ mod tests {
         assert!(r.exported().is_err() && r.logo("/etc/hosts").is_err() && r.logo("%2Fnowhere%2Fa.png").is_err());
         std::fs::write(root.join("a b.png"), "x").unwrap();
         assert_eq!(r.at("/logo", &format!("{}/a%20b.png", root.display())).unwrap(), ("image/png", b"x".to_vec()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exported_pictures_need_a_video_a_place_and_a_frame_that_is_in_it() {
+        let (r, root) = review("pictures");
+        let day = "2026-12-22";
+        let ask = |how: Value, still: Value, to: PathBuf| {
+            r.call("pictures", &json!({ "date": day, "how": how, "still": still, "to": to })).map_err(|e| e.to_string())?;
+            while r.is_working() {
+                std::thread::sleep(std::time::Duration::from_millis(5))
+            }
+            lock(&r.work).error.clone().map_or(Ok(()), Err)
+        };
+        assert!(ask(json!({}), Value::Null, root.clone()).unwrap_err().contains("no video yet"));
+        assert!(ask(json!({}), Value::Null, root.join("nowhere")).unwrap_err().contains("no such folder"));
+        assert!(ask(json!({ "stage": "raw" }), Value::Null, root.clone()).is_err());
+        let s = Session::update(&root.join("261222"), |s| {
+            std::fs::create_dir_all(s.dir.join("aligned"))?;
+            let frames: Vec<String> = s.kept().map(|f| f.name.clone()).collect();
+            let d: Vec<f32> = (0..100 * 80).map(|i| i as f32 / 8000.0).collect();
+            for f in &frames {
+                sunlapse_stacks::fits::write(&s.path(Stage::Align, f), 100, 80, &d, true, &[])?;
+            }
+            s.set_done(Stage::Align, frames.into_iter().collect());
+            s.in_video = Some(session::InVideo {
+                calibrate: s.wanted(Stage::Calibrate),
+                frames: s.kept().map(|f| f.name.clone()).collect(),
+                ..Default::default()
+            });
+            Ok(())
+        });
+        s.unwrap();
+        let out = root.with_extension("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let how = json!({ "stage": "aligned" });
+        let first = json!("stack_burst_100000_b0");
+        assert!(ask(how.clone(), json!("stack_burst_100001_b1"), out.join("a.fits")).unwrap_err().contains("not in the video"));
+        assert!(ask(how.clone(), Value::Null, root.clone()).unwrap_err().contains("is for the stacks"));
+        // each export of the folder is another one, and a name without an end gets one
+        for name in ["SunLapse 2026-12-22 aligned", "SunLapse 2026-12-22 aligned 2"] {
+            ask(how.clone(), Value::Null, out.clone()).unwrap();
+            assert_eq!(r.exported().unwrap(), out.join(name));
+            assert_eq!(std::fs::read_dir(out.join(name)).unwrap().count(), 3);
+            assert!(r.exported_for_pixinsight().is_err());
+        }
+        ask(how.clone(), first.clone(), out.join("a.b")).unwrap();
+        assert_eq!(r.exported().unwrap(), out.join("a.b.fits"));
+        assert!(ask(how, first, out.join("a.b")).unwrap_err().contains("is there already"));
+        assert_eq!(r.still_name(day, &Pictures::default(), "stack_burst_100000_b0").unwrap().1, "SunLapse 2026-12-22 100000 sharpened.fits");
+        std::fs::remove_dir_all(out).unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 

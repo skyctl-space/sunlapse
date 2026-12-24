@@ -50,16 +50,30 @@ pub fn read_all(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     Ok((w, h, d))
 }
 
-/// Writes a picture with 16 bits as a TIFF, for another program to go on with: grey, or with three values for each pixel.
-pub fn write_tiff(to: &Path, w: usize, h: usize, d: &[u16]) -> Result<()> {
+/// Writes a picture with 16 bits as a TIFF, for another program to go on with: grey, or with three values for each pixel. `about` is what the
+/// file tells about itself, if there is something to tell.
+pub fn write_tiff(to: &Path, w: usize, h: usize, d: &[u16], about: &str) -> Result<()> {
     use tiff::encoder::{colortype, TiffEncoder};
+    use tiff::tags::Tag;
     let failed = || format!("cannot write {}", to.display());
     let part = to.with_extension("part");
     let mut e = TiffEncoder::new(std::io::BufWriter::new(std::fs::File::create(&part).with_context(failed)?)).with_context(failed)?;
+    macro_rules! write {
+        ($kind:ty) => {{
+            let mut i = e.new_image::<$kind>(w as u32, h as u32).with_context(failed)?;
+            i.encoder().write_tag(Tag::Software, "SunLapse").with_context(failed)?;
+            if !about.is_empty() {
+                // the kind of text that the format has knows no other signs
+                let about: String = about.chars().map(|c| if c.is_ascii() { c } else { '?' }).collect();
+                i.encoder().write_tag(Tag::ImageDescription, about.as_str()).with_context(failed)?;
+            }
+            i.write_data(d).with_context(failed)?;
+        }};
+    }
     if d.len() == w * h {
-        e.write_image::<colortype::Gray16>(w as u32, h as u32, d).with_context(failed)?;
+        write!(colortype::Gray16)
     } else {
-        e.write_image::<colortype::RGB16>(w as u32, h as u32, d).with_context(failed)?;
+        write!(colortype::RGB16)
     }
     drop(e);
     std::fs::rename(&part, to).with_context(failed)

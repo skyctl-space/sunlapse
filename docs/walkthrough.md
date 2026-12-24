@@ -63,6 +63,8 @@ For a phone, a web page or a television, go to **Export**.
 
 The full video stays as it is. You can export as many copies as you want.
 
+At the top of **Export** you can also choose **Pictures** or **One still**, to go on with the pictures in PixInsight or another program. [The guide](guide.md#pictures-for-pixinsight-and-other-programs) tells what you get.
+
 ## The next day
 
 SunLapse remembers where you were. A new day starts with the settings of the last one, so it is often only: choose the day, look at a frame, *Make video*.

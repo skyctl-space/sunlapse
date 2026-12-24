@@ -54,6 +54,8 @@ Planets are new. They were tried on Jupiter and Saturn, and the Moon and eclipse
 
 The video of a day has every pixel. When you want to show it somewhere, export a copy: choose the size, such as upright for a phone, drag a frame over the part you want, set how fast the day goes by, and add your logo. This is optional, and the full video stays as it is.
 
+To go on in PixInsight or another program, export the pictures themselves: a folder with every frame of the video, or one still. Take them aligned, sharpened or finished, as FITS with 32 bits or TIFF with 16.
+
 ## Install
 
 1. Download SunLapse for Mac (Apple silicon) or Windows from the [releases](https://github.com/skyctl-space/sunlapse/releases).

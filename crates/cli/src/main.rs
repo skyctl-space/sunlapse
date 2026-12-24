@@ -10,13 +10,14 @@ use std::time::Instant;
 use sunlapse_core::folder::{is_day, is_name, Sort};
 use sunlapse_core::looks;
 use sunlapse_core::scan::{span, Derotate, Orient};
-use sunlapse_core::session::{Session, Stage};
+use sunlapse_core::session::{Frame, Session, Stage};
 use sunlapse_core::space;
 use sunlapse_core::subject::Subject;
 use sunlapse_develop::{Color, Kind};
 use sunlapse_tools::export::{Export, Mark};
+use sunlapse_tools::pictures::{self, Far, Pictures};
 use sunlapse_tools::videos::{self, best, How, Score};
-use sunlapse_tools::{Config, Event, Pipeline};
+use sunlapse_tools::{state, Config, Event, Pipeline};
 
 #[derive(Parser)]
 #[command(version, about = "From a day of stacks of the Sun, the Moon or a planet to a timelapse, with one command")]
@@ -32,6 +33,32 @@ struct Day {
     /// The session's folder (default: YYMMDD in the sessions folder of the settings)
     #[arg(long)]
     session: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum ExportArg {
+    /// A copy of the finished video
+    Video,
+    /// A new folder with a picture for each frame of the video, in order
+    Pictures,
+    /// One picture
+    Still,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum StageOut {
+    /// Linear: exposures put together, aligned, planets averaged, nothing else
+    Aligned,
+    /// Before the color
+    Sharpened,
+    /// With the color, as in the video
+    Finished,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum FormatArg {
+    Fits,
+    Tiff,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -227,14 +254,29 @@ enum Command {
         #[arg(long)]
         color: Option<u32>,
     },
-    /// Make a copy of the finished video in another size or speed, with a logo if wanted
+    /// Make a copy of the finished video in another size or speed, or write its pictures as files with their full depth
     Export {
         #[command(flatten)]
         day: Day,
-        /// The new file (default: next to the video, named by its size)
+        /// A copy of the video, a folder with one picture for each of its frames, or the picture of one frame
+        #[arg(long = "as", value_enum, default_value = "video", value_name = "WHAT")]
+        what: ExportArg,
+        /// The new file, or for pictures the new folder (default: next to the video). A copy of the video replaces what is there, pictures never do
         #[arg(long)]
         to: Option<PathBuf>,
-        /// Its size in pixels
+        /// How far pictures are made (default: as the last time, in the window or here; at first sharpened)
+        #[arg(long, value_enum)]
+        stage: Option<StageOut>,
+        /// FITS with 32 bits or TIFF with 16, for pictures before the color (default: as the last time; at first FITS). Finished ones are TIFF
+        #[arg(long, value_enum)]
+        format: Option<FormatArg>,
+        /// The frame for a still: its time, number or name (default: the sharpest)
+        #[arg(long)]
+        frame: Option<String>,
+        /// Cut the pictures as a copy of the video with this size, zoom and center would be, without resizing (default: whole pictures)
+        #[arg(long)]
+        part: bool,
+        /// The size of the video in pixels
         #[arg(long, default_value = "1920x1080", value_parser = size)]
         size: (u32, u32),
         /// 1 fills the frame with as much of the picture as possible, 2 with half of that; less than 1 leaves black bars
@@ -246,7 +288,7 @@ enum Command {
         /// Frames per second, 1 to 60 (default: as in the full video)
         #[arg(long)]
         fps: Option<f64>,
-        /// A PNG, JPEG or WebP picture to lay over the video
+        /// A PNG, JPEG or WebP picture to lay over the video, or over finished pictures
         #[arg(long)]
         logo: Option<PathBuf>,
         /// Where the logo goes, from 0,0 (left, top) to 1,1
@@ -269,6 +311,42 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+}
+
+/// What is written of the frames: what was asked for, and for the rest what was chosen the last time, here or in the window.
+fn pictures_as(stage: Option<StageOut>, format: Option<FormatArg>, part: Option<Export>, mark: Option<Mark>) -> Result<Pictures> {
+    let file = Config::path();
+    let mut last = state::remember(&file, None)?["export"].as_object().cloned().unwrap_or_default();
+    let far = match stage {
+        Some(StageOut::Aligned) => Far::Aligned,
+        Some(StageOut::Sharpened) => Far::Sharpened,
+        Some(StageOut::Finished) => Far::Finished,
+        // a logo goes only on these
+        None if mark.is_some() => Far::Finished,
+        None => last.get("stage").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
+    };
+    anyhow::ensure!(far != Far::Finished || format != Some(FormatArg::Fits), "finished pictures are TIFF; FITS is for --stage aligned or sharpened");
+    let tiff = format.map_or_else(|| last.get("tiff").is_some_and(|v| v == true), |f| f == FormatArg::Tiff);
+    let how = Pictures { stage: far, tiff, part, mark };
+    how.check()?;
+    if stage.is_some() || format.is_some() {
+        last.insert("stage".into(), serde_json::json!(far));
+        last.insert("tiff".into(), tiff.into());
+        state::remember(&file, serde_json::json!({ "export": last }).as_object())?;
+    }
+    Ok(how)
+}
+
+/// The frame for a picture: the one that was asked for, or the sharpest of the video.
+fn still<'a>(s: &'a Session, what: Option<&str>) -> Result<&'a Frame> {
+    let there = pictures::frames(s);
+    if let Some(w) = what {
+        let found = s.find(w)?;
+        anyhow::ensure!(found.len() == 1, "{} frames match \"{w}\"; a still is one", found.len());
+        return Ok(&s.frames[found[0]]);
+    }
+    let sharpest = s.by_sharpness().into_iter().map(|i| &s.frames[i]).find(|f| there.iter().any(|t| t.name == f.name));
+    sharpest.or(there.first().copied()).context("there is no video yet: the pictures are made as they are in it")
 }
 
 /// Ctrl+C ends the whole program, and the programs it started with it; what was finished by then is written down.
@@ -326,6 +404,9 @@ fn absolute(p: &std::path::Path) -> Result<PathBuf> {
 }
 
 fn gb(bytes: u64) -> String {
+    if bytes < 1_000_000_000 {
+        return format!("{:.0} MB", bytes as f64 / 1e6);
+    }
     format!("{:.1} GB", bytes as f64 / 1e9)
 }
 
@@ -525,7 +606,23 @@ fn real_main() -> Result<()> {
             look(&s);
             next(&s);
         }
-        Command::Export { day, to, size: (width, height), zoom, center: (x, y), fps, logo, logo_at, logo_size, logo_opacity } => {
+        Command::Export {
+            day,
+            what,
+            to,
+            stage,
+            format,
+            frame,
+            part,
+            size: (width, height),
+            zoom,
+            center: (x, y),
+            fps,
+            logo,
+            logo_at,
+            logo_size,
+            logo_opacity,
+        } => {
             let s = Session::load(&session_dir(&config, &day)?.1)?;
             let mark = logo.map(|f| absolute(&f)).transpose()?.map(|file| Mark {
                 file,
@@ -535,11 +632,31 @@ fn real_main() -> Result<()> {
                 opacity: logo_opacity,
                 ..Mark::default()
             });
-            let to = to.unwrap_or_else(|| s.dir.join(format!("SunLapse {} {width}x{height}.mp4", s.date)));
             if s.first_stale().is_some() {
                 println!("The latest changes are not in the video; this exports it as it is.");
             }
-            let r = p.export(&s, &Export { width, height, zoom, x, y, fps, mark }, &to);
+            let how = Export { width, height, zoom, x, y, fps, mark };
+            let (r, to) = if what == ExportArg::Video {
+                let plain = stage.is_none() && format.is_none() && !part;
+                anyhow::ensure!(plain, "--stage, --format and --part are for pictures: add --as pictures or --as still");
+                anyhow::ensure!(frame.is_none(), "--frame is for one picture: add --as still");
+                let to = to.unwrap_or_else(|| s.dir.join(format!("SunLapse {} {width}x{height}.mp4", s.date)));
+                (p.export(&s, &how, &to), to)
+            } else {
+                anyhow::ensure!(fps.is_none(), "--fps is for a video");
+                anyhow::ensure!(frame.is_none() || what == ExportArg::Still, "--frame is for one picture: add --as still");
+                let how = pictures_as(stage, format, part.then(|| how.clone()), how.mark.clone())?;
+                let still = (what == ExportArg::Still).then(|| still(&s, frame.as_deref())).transpose()?;
+                let end = if still.is_some() { format!(".{}", how.ends()[0]) } else { String::new() };
+                let to = match to {
+                    Some(t) => std::path::absolute(t)?,
+                    None => pictures::free_place(&s.dir, &pictures::name(&s, how.stage, still), &end),
+                };
+                let n = if still.is_some() { 1 } else { pictures::frames(&s).len() };
+                let kind = if how.is_tiff() { "TIFF, 16 bits" } else { "FITS, 32 bits" };
+                println!("{n} {} picture{}, {kind}, about {}", how.stage, if n == 1 { "" } else { "s" }, gb(how.bytes(&s) * n as u64));
+                (p.pictures(&s, &how, still.map(|f| f.name.as_str()), &to, false), to)
+            };
             printer.end(&mut printer.state.lock().unwrap());
             r?;
             println!("{}", to.display());

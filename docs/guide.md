@@ -166,7 +166,7 @@ The app opens the day you had open last, at the same frame and with the same tab
 
 **Above the picture** are the four steps of a frame: the stack, aligned, sharpened, finished. Each says how it stands for the frame you see: *as in the video*, *new* (with adjustments that the video does not have), *preview* (nothing is made of this frame yet), or how far a run is.
 
-**On the right**, *Frames* lists what was left out, what you should check, and why. *Sharpening* and *Color* have the adjustments, and *Export* makes a copy of the video (both below).
+**On the right**, *Frames* lists what was left out, what you should check, and why. *Sharpening* and *Color* have the adjustments, and *Export* makes a copy of the video, or files of its pictures (all below).
 
 **To look closer,** pinch on the trackpad, turn the wheel with Cmd (Ctrl on Windows), or press + and −. Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
 
@@ -299,6 +299,8 @@ A run makes one video, with every pixel. *Export* makes a copy of it for a certa
 
 The buttons 3, 6, 12 and 24 beside *Play* set the speed of the copy while *Export* is open, and *Play* shows it that fast. In the other tabs they only change how fast you look through the day. No picture and no video of the day has to be made again for another speed. A copy with fewer than 24 frames per second shows each of them more than once, because some players and web sites refuse such a video.
 
+This is with *Video* chosen at the top. *Pictures* and *One still* are in the [next section](#pictures-for-pixinsight-and-other-programs).
+
 *Export…* asks where the file goes. It is H.264 in MP4, which plays everywhere. The choices are kept for the next time. If the video is not up to date, update it first: the copy has what the video has.
 
 On the command line:
@@ -306,6 +308,40 @@ On the command line:
 ```
 sunlapse export 2026-12-22 --help
 ```
+
+## Pictures for PixInsight and other programs
+
+To go on with the pictures yourself, choose at the top of *Export*:
+
+- **Pictures** makes a new folder with one file for each frame of the video, in order. Frames that you left out are not in it.
+- **One still** makes one file, of the frame on the screen.
+
+Then choose how far they are made:
+
+| Step | What you get |
+|---|---|
+| Aligned | the light as it was recorded, linear. Several exposures are put together, the frames are aligned, a planet is averaged with its neighbors. Nothing else, so you can sharpen yourself |
+| Sharpened | also with your sharpening and its tone curve, before the color. This is the usual choice for PixInsight: only the color is left to do |
+| Finished | with the color, as in the video |
+
+Finished pictures are TIFF files with 16 bits for each color. The others are FITS files with 32 bits, with the time, the exposure and the other headers of your stacks, or TIFF with 16 bits if your program does not read FITS. All of them are deeper than the pictures in the folder `processed`, which are only for the video.
+
+You get the whole picture, or with *A part* what is in the bright frame. It is never resized. The frame has the shape of the size that is chosen under *Video*. On finished pictures you can put your logo.
+
+The panel tells how much space it takes. *Export…* asks for a place. For *Pictures*, SunLapse makes a new folder there, such as `SunLapse 2026-12-22 sharpened`, and never writes into one that is there already. The files in it are named like `SunLapse_0001_093015_sharpened.fits`: the number in the video, the time, the step. If you press *Stop*, nothing is left.
+
+Afterwards *Show in Finder* shows what was made. *Open in PixInsight* opens a still, if you have PixInsight. To work on a whole folder there, set up your process on one picture and run it on the others with an ImageContainer.
+
+The pictures have the adjustments of the video, like a copy of it. If you changed something since, update the video first.
+
+On the command line:
+
+```
+sunlapse export 2026-12-22 --as pictures --stage aligned --to ~/Pictures/aligned
+sunlapse export 2026-12-22 --as still --frame 093015
+```
+
+Without `--stage` and `--format` it is as the last time. Without `--frame` it is the sharpest frame.
 
 ## Freeing disk space
 

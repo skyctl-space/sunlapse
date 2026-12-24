@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde_json.workspace = true
 clap = { version = "4", features = ["derive"] }
 sunlapse-core.workspace = true
 sunlapse-develop.workspace = true

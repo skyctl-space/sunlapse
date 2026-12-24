@@ -269,6 +269,29 @@ pub fn write_sharpened(source: &Path, target: &Path, f: impl FnOnce(&[f32], usiz
     write_as(target, &cards, (w, h, pixels.len() / (w * h)), &kind, &data, &["sharpened".into()])
 }
 
+/// The sharpened pixels of an aligned picture as `write_sharpened` gets them, but as they are, not rounded to 16 bits: with the rows from the
+/// top, and limited to 0..1.
+pub fn read_with(source: &Path, f: impl FnOnce(&[f32], usize, usize, bool) -> Vec<f32>) -> Result<(usize, usize, Vec<f32>)> {
+    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    let Parsed { w, h, bottom_up, pixels, .. } = parse(&bytes).with_context(|| source.display().to_string())?;
+    let mut out = f(&pixels, w, h, bottom_up);
+    ensure!(out.len() == pixels.len(), "the sharpened picture has another size");
+    out.iter_mut().for_each(|v| *v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 });
+    Ok((w, h, if bottom_up { upside_down(&out, w, h) } else { out }))
+}
+
+/// Writes pixels for another program, with the rows from the top, under the header of the picture they were made from. The file begins with the
+/// top row and says so: this is right for programs that look for the word about it, and for those that take the first row for the top one.
+pub fn write_for_others(source: &Path, target: &Path, (w, h): (usize, usize), pixels: &[f32], history: &[String]) -> Result<()> {
+    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    let p = parse(&bytes).with_context(|| source.display().to_string())?;
+    let planes = pixels.len() / (w * h).max(1);
+    ensure!(planes * w * h == pixels.len() && matches!(planes, 1 | 3), "the picture has another size than it says");
+    let data = |out: &mut Vec<u8>| pixels.iter().for_each(|p| out.extend_from_slice(&p.to_be_bytes()));
+    let kind = ["BITPIX  =                  -32 / 32-bit floating point", "ROWORDER= 'TOP-DOWN'           / the first row is the top one"];
+    write_as(target, &p.cards, (w, h, planes), &kind, &data, history)
+}
+
 /// A sharpened picture with its rows from the top and values from 0 to 1. Those of version 0.1 were written by ImPPG, which begins with the
 /// bottom row and does not say so.
 pub fn read_sharpened(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
@@ -383,6 +406,55 @@ mod tests {
         o[at..at + 8].copy_from_slice(b"NOTHING ");
         std::fs::write(&old, o).unwrap();
         assert_eq!(read_sharpened(&old).unwrap().2, b);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_picture_for_others_begins_with_its_top_row_and_keeps_the_header() {
+        let d = tmp("others");
+        let (w, h) = (4, 3);
+        let seen: Vec<f32> = (0..3 * w * h).map(|i| (i * i) as f32 / 1300.0).collect();
+        for (order, planes) in [("TOP-DOWN", 1), ("BOTTOM-UP", 1), ("TOP-DOWN", 3), ("BOTTOM-UP", 3)] {
+            let (one, two) = (d.join("1.fit"), d.join("2.fits"));
+            let own = [
+                "SIMPLE  =                    T",
+                "BITPIX  =",
+                "NAXIS   =",
+                "NAXIS1  =",
+                "NAXIS2  =",
+                &format!("ROWORDER= '{order}'"),
+                "DATE-OBS= '2026-12-24T05:59:57.123'",
+                "HISTORY something else",
+            ]
+            .map(card);
+            let seen = &seen[..planes * w * h];
+            let in_file = if order == "TOP-DOWN" { seen.to_vec() } else { upside_down(seen, w, h) };
+            write(&one, &own.iter().map(Vec::as_slice).collect::<Vec<_>>(), w, h, &in_file, &[]).unwrap();
+            let (_, _, v) = read_with(&one, |v, _, _, bottom_up| {
+                assert_eq!(bottom_up, order == "BOTTOM-UP");
+                v.iter().map(|v| v * 2.0).collect()
+            })
+            .unwrap();
+            assert!(v.iter().zip(seen).all(|(a, b)| *a == (b * 2.0).min(1.0)), "{order}");
+            write_for_others(&one, &two, (w, h), &v, &["sharpened".into()]).unwrap();
+            // as a program reads it that knows nothing about the order: the first number in the file is the upper left corner
+            let b = std::fs::read(&two).unwrap();
+            let data = &b[b.len() - BLOCK..];
+            assert_eq!(data.as_chunks::<4>().0.iter().take(v.len()).map(|c| f32::from_be_bytes(*c)).collect::<Vec<_>>(), v);
+            assert_eq!(read(&two).unwrap(), (w, h, v));
+            let text = String::from_utf8_lossy(&b[..b.len() - BLOCK]).to_string();
+            let count = |t: &str| text.as_bytes().chunks(CARD).filter(|c| c.starts_with(t.as_bytes())).count();
+            for t in [
+                "ROWORDER= 'TOP-DOWN'",
+                "ROWORDER",
+                "DATE-OBS= '2026-12-24T05:59:57.123'",
+                "HISTORY something else",
+                "HISTORY sunlapse: sharpened",
+                "BITPIX  =                  -32",
+            ] {
+                assert_eq!(count(t), 1, "{order} {t}");
+            }
+        }
         std::fs::remove_dir_all(d).unwrap();
     }
 

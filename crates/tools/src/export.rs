@@ -86,7 +86,7 @@ impl Export {
     }
 
     /// The frame on a picture of this size: left, top, width, height. It stays on the picture, or in its middle where it is larger.
-    fn frame(&self, w: f64, h: f64) -> [f64; 4] {
+    pub(crate) fn frame(&self, w: f64, h: f64) -> [f64; 4] {
         let shape = self.width as f64 / self.height as f64;
         let cw = w.min(h * shape) / self.zoom;
         let ch = cw / shape;

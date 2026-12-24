@@ -28,7 +28,7 @@ pub struct Task<'a> {
     pub icon: &'a str,
     /// Writes the picture for a target, by its number, to this file.
     pub make: &'a (dyn Fn(usize, &Path) -> Result<()> + Sync),
-    /// The finished pictures (JPEG).
+    /// The finished pictures: JPEG, or all of them TIFF with 16 bits.
     pub targets: &'a [PathBuf],
     /// A folder for the pictures in between, the script and its log.
     pub work: &'a Path,

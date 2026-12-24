@@ -1,5 +1,5 @@
 // Runs inside PixInsight. `job` is defined above by SunLapse: {icon, frames: [[from, to], ...], log}.
-// Every line of the log is one event; the last one is "end" or "error ...".
+// Every line of the log is one event; the last one is "end" or "error ...". A picture that goes to a .tif file is written with 16 bits.
 (function () {
    // The icon file is loaded by the application's own event loop, which does not go on while a script runs. So a script that comes too early
    // ends at once, and SunLapse sends it again. One that is sent while another is at work, or after it, does nothing.
@@ -11,7 +11,8 @@
       let look = ProcessInstance.fromIcon(job.icon);
       if (look == null) throw new Error("the icon \"" + job.icon + "\" could not be read");
       say("begin");
-      let format = new FileFormat("JPEG", false/*read*/, true/*write*/);
+      let deep = /\.tif$/i.test(job.frames[0][1]);
+      let format = new FileFormat(deep ? ".tif" : "JPEG", false/*read*/, true/*write*/);
       for (let i = 0; i < job.frames.length; ++i) {
          let from = job.frames[i][0], to = job.frames[i][1];
          // the pictures are made while this runs, a few ahead
@@ -26,9 +27,9 @@
          try {
             if (!look.executeOn(w.mainView, false/*swapFile*/)) throw new Error("the process icon \"" + job.icon + "\" failed on a frame");
             let f = new FileFormatInstance(format);
-            if (f.isNull || !f.create(to, "quality 100")) throw new Error("cannot write " + to);
+            if (f.isNull || !f.create(to, deep ? "" : "quality 100")) throw new Error("cannot write " + to);
             let d = new ImageDescription;
-            d.bitsPerSample = 8;
+            d.bitsPerSample = deep ? 16 : 8;
             d.ieeefpSampleFormat = false;
             if (!f.setOptions(d) || !f.writeImage(w.mainView.image)) throw new Error("cannot write " + to);
             f.close();

@@ -1,3 +1,5 @@
+**Go on with your pictures in PixInsight or any other program.** *Export* now has *Pictures*, a folder with every frame of the video in order, and *One still*, the frame on the screen. Take them aligned and linear, sharpened, or finished with their color. They are FITS files with 32 bits and all their headers, or TIFF with 16, and a still opens in PixInsight with one click. [What you get](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#pictures-for-pixinsight-and-other-programs).
+
 **Prominences get their own sharpening and brightness.** Switch on *Outside the disc* in *Sharpening*, and what you change there leaves the disc as it is. It works for every day of the Sun.
 
 - **See them apart.** *Show* has only the disc, or only what is outside, on the screen while you adjust. The video always has both.

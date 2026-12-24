@@ -1,11 +1,20 @@
 'use strict';
-// The last, optional step: a copy of the finished video in another size, with a part of the picture, another speed and a logo.
+// The last, optional step: a copy of the finished video in another size, with a part of the picture, another speed and a logo; or its pictures
+// as files with their full depth, all of them or the one on the screen.
 const SIZES = [['Full HD', 1920, 1080], ['4K', 3840, 2160], ['Upright, for a phone', 1080, 1920], ['Upright, 4:5', 1080, 1350], ['Square', 1080, 1080]];
 const even = n => clamp(Math.round(n / 2) * 2, 64, 8192);
 
+const asVideo = () => out.what === 'video';
+/** Pictures can be cut as the video is, but never have bars. */
+const framing = () => asVideo() || out.part, zoomOut = () => asVideo() ? out.zoom : Math.max(1, out.zoom);
+/** The logo is on the video, and on finished pictures if one wants it there. */
+const marked = () => asVideo() || out.stage === 'finished' && out.logo ? out.mark : null;
+/** The step whose pictures are exported is the one on the screen. */
+const exportView = () => asVideo() ? 'processed' : { aligned: 'aligned', sharpened: 'calibrated', finished: 'processed' }[out.stage];
 /** The frame on a picture of this size: left, top, width, height. It stays on the picture, or in its middle where it is larger. The Rust side has the same. */
 function cropOf(w, h) {
-  const shape = out.width / out.height, cw = Math.min(w, h * shape) / out.zoom, ch = cw / shape, put = (mid, all, part) => part >= all ? (all - part) / 2 : clamp(mid * all - part / 2, 0, all - part);
+  if (!framing()) return [0, 0, w, h];
+  const shape = out.width / out.height, cw = Math.min(w, h * shape) / zoomOut(), ch = cw / shape, put = (mid, all, part) => part >= all ? (all - part) / 2 : clamp(mid * all - part / 2, 0, all - part);
   return [put(out.x, w, cw), put(out.y, h, ch), cw, ch];
 }
 const picSize = () => { const z = s.size.aligned || s.size.now; return [Math.floor(z.w / 2) * 2, Math.floor(z.h / 2) * 2]; };
@@ -13,18 +22,20 @@ const picSize = () => { const z = s.size.aligned || s.size.now; return [Math.flo
 const wholeZoom = () => { const [w, h] = picSize(), a = out.width / out.height; return Math.min(w, h * a) / Math.max(w, h * a); };
 /** Sets the zoom and makes the frame's middle what is really in it, so that a move begins from there. */
 function cropTo(zoom, x = out.x, y = out.y) {
+  if (!framing()) return;
   edit('', o => {
-    o.zoom = +clamp(zoom, wholeZoom(), 8).toFixed(4); [o.x, o.y] = [clamp(x, 0, 1), clamp(y, 0, 1)];
+    o.zoom = +clamp(zoom, asVideo() ? wholeZoom() : 1, 8).toFixed(4); [o.x, o.y] = [clamp(x, 0, 1), clamp(y, 0, 1)];
     const [w, h] = picSize(), [cx, cy, cw, ch] = cropOf(w, h); o.x = +((cx + cw / 2) / w).toFixed(5); o.y = +((cy + ch / 2) / h).toFixed(5);
   });
 }
-const cropBy = k => cropTo(out.zoom * k);
+/** Makes the frame's part k times smaller; 0 is as much as possible. */
+const cropBy = k => cropTo(k ? zoomOut() * k : 1);
 
 const crop = $('crop'), mark = $('mark'), grip = $('mark-size');
 let framed = [0, 0, 1, 1];                                 // where the frame is in the view
 function frame(x, y, w, h) {
   framed = [x, y, w, h]; Object.assign(crop.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-  const m = out.mark; mark.hidden = grip.hidden = !m; if (!m) return;
+  const m = marked(); mark.hidden = grip.hidden = !m; crop.classList.toggle('whole', !framing()); if (!m) return;
   if (mark.dataset.file !== m.file) { mark.dataset.file = m.file; mark.src = `${tauri ? tauri.core.convertFileSrc('', 'frame') : '/frame/'}logo?${encodeURIComponent(m.file)}`; }
   const mw = m.size * w, mh = mark.naturalWidth ? mw * mark.naturalHeight / mark.naturalWidth : 0, edge = m.margin * w;
   const left = edge + (w - mw - 2 * edge) * m.x, top = edge + (h - mh - 2 * edge) * m.y, [gx, gy] = gripAt(m);
@@ -47,11 +58,11 @@ function markBad(text) { mark.dataset.bad = text; const p = $('mark-bad'); if (p
 crop.onpointerdown = e => {
   if (e.button || !drawn || e.pointerType === 'touch' && !e.isPrimary) return;
   e.preventDefault(); crop.focus({ preventScroll: true }); crop.setPointerCapture(e.pointerId);
-  const corner = e.target.dataset.corner, onGrip = e.target === grip, onMark = e.target === mark, b = viewer.getBoundingClientRect(), [px, py, pw, ph] = place(drawn), [fx, fy, fw, fh] = framed, first = { ...out, mark: out.mark && { ...out.mark } };
+  const corner = e.target.dataset.corner, onGrip = e.target === grip, onMark = e.target === mark, b = viewer.getBoundingClientRect(), [px, py, pw, ph] = place(drawn), [fx, fy, fw, fh] = framed, first = { ...out, zoom: zoomOut(), mark: out.mark && { ...out.mark } };
   if (corner) {                                            // the opposite corner stays where it is
     const right = corner.includes('e'), low = corner.includes('s'), ax = right ? fx : fx + fw, ay = low ? fy : fy + fh, shape = fw / fh;
     crop.onpointermove = m => {
-      const w = Math.max(20, right ? m.clientX - b.left - ax : ax - m.clientX + b.left, (low ? m.clientY - b.top - ay : ay - m.clientY + b.top) * shape), z = clamp(first.zoom * fw / w, wholeZoom(), 8), W = first.zoom * fw / z, H = W / shape;
+      const w = Math.max(20, right ? m.clientX - b.left - ax : ax - m.clientX + b.left, (low ? m.clientY - b.top - ay : ay - m.clientY + b.top) * shape), z = clamp(first.zoom * fw / w, asVideo() ? wholeZoom() : 1, 8), W = first.zoom * fw / z, H = W / shape;
       cropTo(z, (ax + (right ? W : -W) / 2 - px) / pw, (ay + (low ? H : -H) / 2 - py) / ph);
     };
   } else if (onGrip) {
@@ -62,13 +73,13 @@ crop.onpointerdown = e => {
     const m0 = first.mark, free = [fw - mark.offsetWidth - 2 * m0.margin * fw, fh - mark.offsetHeight - 2 * m0.margin * fw];
     const at = (from, moved, room) => { if (Math.abs(room) < 1) return from; const v = clamp(from + moved / room, 0, 1), near = [0, .5, 1].find(n => Math.abs(n - v) < .03); return +(near ?? v).toFixed(4); };
     crop.onpointermove = m => edit('', o => { o.mark.x = at(m0.x, m.clientX - e.clientX, free[0]); o.mark.y = at(m0.y, m.clientY - e.clientY, free[1]); });
-  } else crop.onpointermove = m => cropTo(out.zoom, first.x + (m.clientX - e.clientX) / pw, first.y + (m.clientY - e.clientY) / ph);
+  } else crop.onpointermove = m => cropTo(zoomOut(), first.x + (m.clientX - e.clientX) / pw, first.y + (m.clientY - e.clientY) / ph);
 };
 crop.onpointerup = crop.onpointercancel = () => (crop.onpointermove = null);
 crop.onkeydown = e => {
   const step = (e.shiftKey ? .05 : .005), go = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-  if (!go || e.metaKey || e.ctrlKey) return;
-  e.preventDefault(); e.stopPropagation(); cropTo(out.zoom, out.x + go[0], out.y + go[1]);
+  if (!go || !framing() || e.metaKey || e.ctrlKey) return;
+  e.preventDefault(); e.stopPropagation(); cropTo(zoomOut(), out.x + go[0], out.y + go[1]);
 };
 
 function sizeRow() {
@@ -117,35 +128,110 @@ function speedRow() {
   syncs.push(() => { speeds(); exportEnd(); note.textContent = `${s.video ? `The copy lasts ${lasts(copySeconds())} seconds. ` : ''}Press play to see it this fast.`; });
   return [knob('Frames/s', 'Speed', speed, (o, v) => { o.fps = v; }, { min: 1, max: 60, step: 1, tip: 'How many frames of the day are shown in one second' }), note];
 }
+const WHATS = [['video', 'Video'], ['pictures', 'Pictures'], ['still', 'One still']];
+const STEPS_OUT = [['aligned', 'Aligned'], ['sharpened', 'Sharpened'], ['finished', 'Finished']];
+/** Buttons of which one is pressed. */
+function choices(label, id, list, get, put) {
+  const all = list.map(([v, text]) => [v, el('button', { textContent: text, data: { id: `${id} ${v}` }, onclick: () => put(v) })]);
+  syncs.push(() => all.forEach(([v, b]) => b.setAttribute('aria-pressed', get() === v)));
+  return el('div', { className: 'seg wide', role: 'group', aria: { label } }, ...all.map(a => a[1]));
+}
+/** Changes what is exported, and with it the panel and the picture. */
+function exportAs(f) {
+  if (playing) play(false);
+  edit('', f); looked = ''; drawn = null; view = exportView(); refresh(); look();
+}
+const inVideo = f => f.in_video && f.verdict.keep;
+const isTiff = () => out.stage === 'finished' || out.tiff;
+/** The size of the pictures that are written. */
+function outSize() {
+  const z = s.size.aligned || s.size.now, [x, y, w, h] = cropOf(z.w, z.h), one = (at, part, all) => clamp(Math.round(at + part), Math.round(at) + 1, all) - Math.round(at);
+  return { w: one(x, w, z.w), h: one(y, h, z.h) };
+}
+const outBytes = () => { const z = outSize(); return z.w * z.h * (s.colored || out.stage === 'finished' ? 3 : 1) * (isTiff() ? 2 : 4); };
+/** What a stage has, for this day. */
+function stageNote() {
+  if (out.stage === 'aligned') return `The light as it was recorded, linear: ${[s.hdr && 'the exposures of each round put together', 'aligned', s.average?.minutes > 0 && 'averaged with the neighbors'].filter(Boolean).join(', ')}, and nothing else. For your own sharpening.`;
+  if (out.stage === 'sharpened') return 'With your sharpening and its tone curve, before the adjustments in Color. For your own color.';
+  return `As in the video, with its color${s.looks.color.settings.pixinsight ? ', which PixInsight makes again for this' : ''}. For small corrections, or for showing it.`;
+}
+function pictureParts() {
+  const how = el('p', { className: 'soft' }), kind = el('p', { className: 'soft' }), size = el('p', { className: 'soft' });
+  syncs.push(() => {
+    how.textContent = stageNote();
+    kind.textContent = out.stage === 'finished' ? 'TIFF with 16 bits for each color.' : out.tiff ? 'For programs that do not read FITS. The headers are in its description.' : 'Every value as it was computed, with the time, the exposure and the other headers.';
+    const z = outSize(); size.textContent = `${pixels(z)} pixels, never resized.${out.part ? ' Drag the frame on the picture, or its corners. It has the shape of the size chosen under Video.' : ''}`;
+  });
+  return [
+    part('Step', null, choices('Step', 'stage', STEPS_OUT, () => out.stage, v => exportAs(o => { o.stage = v; })), how),
+    part('File', null, out.stage !== 'finished' && choices('Kind of file', 'file', [[false, 'FITS, 32 bits'], [true, 'TIFF, 16 bits']], () => out.tiff, v => edit('', o => { o.tiff = v; })), kind),
+    part('Part of the picture', null, choices('Part of the picture', 'part', [[false, 'Whole picture'], [true, 'A part']], () => out.part, v => exportAs(o => { o.part = v; })),
+      out.part && el('div', { className: 'wh two' }, el('button', { textContent: 'Fill', title: 'As much of the picture as possible', data: { id: 'crop fill' }, onclick: () => cropTo(1) }), el('button', { textContent: 'Center', data: { id: 'crop center' }, onclick: () => cropTo(zoomOut(), .5, .5) })), size),
+    out.stage === 'finished' && part('Logo', null, tick('Put the logo on it', 'Logo', () => out.logo, (o, v) => { o.logo = v; }, 'It is not on the pictures unless you want it there'), ...(out.logo ? markRows() : [])),
+  ];
+}
+function videoParts() {
+  return [
+    part('Size', null, ...sizeRow()),
+    part('Part of the picture', null,
+      knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, tip: '1 fills the video with as much of the picture as possible' }),
+      el('div', { className: 'wh' }, el('button', { textContent: 'Fill', title: 'As much of the picture as possible, without bars', data: { id: 'crop fill' }, onclick: () => cropTo(1) }), el('button', { textContent: 'Whole picture', title: 'All of it, with black bars where it does not reach', data: { id: 'crop whole' }, onclick: () => cropTo(wholeZoom()) }), el('button', { textContent: 'Center', data: { id: 'crop center' }, onclick: () => cropTo(out.zoom, .5, .5) })),
+      el('p', { className: 'soft', textContent: 'Drag the frame on the picture to move it, or its corners to change its size.' })),
+    part('Speed', null, ...speedRow()),
+    part('Logo', null, ...markRows())];
+}
+const LEADS = {
+  video: 'The full video is ready without this. Here you make a copy of it for showing it somewhere.',
+  pictures: 'A folder with one file for each frame of the video, in order, to go on in PixInsight or another program.',
+  still: 'The frame on the screen as a file, to go on in PixInsight or another program.',
+};
 function exportPanel() {
   all('#best button').forEach(b => b.remove()); $('revert-line').hidden = true;
-  const sign = JSON.stringify([s.date, 'export', out.mark?.file, s.video?.at, s.size.aligned]);
+  const sign = JSON.stringify([s.date, 'export', out.what, out.stage, out.part, out.logo, out.mark?.file, s.video?.at, s.size.aligned]);
   if (sign !== looked && !pressed) {
     looked = sign; syncs = []; editor = null; $('best').replaceChildren();
+    $('crop-tip').textContent = framing() ? `The frame shows what the exported ${asVideo() ? 'video has' : out.what === 'still' ? 'picture has' : 'pictures have'}. Drag it, or pinch to zoom.` : `The whole ${out.stage} picture is exported.`;
     refill($('knobs'),
-      el('p', { className: 'soft lead', textContent: 'The full video is ready without this. Here you make a copy of it for showing it somewhere.' }),
-      part('Size', null, ...sizeRow()),
-      part('Part of the picture', null,
-        knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, tip: '1 fills the video with as much of the picture as possible' }),
-        el('div', { className: 'wh' }, el('button', { textContent: 'Fill', title: 'As much of the picture as possible, without bars', data: { id: 'crop fill' }, onclick: () => cropTo(1) }), el('button', { textContent: 'Whole picture', title: 'All of it, with black bars where it does not reach', data: { id: 'crop whole' }, onclick: () => cropTo(wholeZoom()) }), el('button', { textContent: 'Center', data: { id: 'crop center' }, onclick: () => cropTo(out.zoom, .5, .5) })),
-        el('p', { className: 'soft', textContent: 'Drag the frame on the picture to move it, or its corners to change its size.' })),
-      part('Speed', null, ...speedRow()),
-      part('Logo', null, ...markRows()));
+      el('div', { className: 'lead' }, choices('What to export', 'what', WHATS, () => out.what, v => exportAs(o => { o.what = v; })), el('p', { className: 'soft', textContent: LEADS[out.what] })),
+      ...(asVideo() ? videoParts() : pictureParts()));
   }
   sync(); exportEnd();
 }
+/** What will be made, or why it cannot be: the text, and whether something is in the way. */
+function exportPlan() {
+  const v = s.video, f = s.frames[at], n = s.frames.filter(inVideo).length;
+  if (!v) return ['Make the video first. ' + (asVideo() ? 'The copy is made from it.' : 'The pictures are made as they are in it.'), true];
+  if (out.what === 'still' && !inVideo(f)) return [f.verdict.keep ? 'This frame is not in the video yet. Update the video first, or choose another frame.' : 'This frame is left out. Choose another one.', true];
+  const what = asVideo() ? `${lasts(copySeconds())} seconds, H.264, plays everywhere.` : `${out.what === 'still' ? 'One picture of ' + time(f.clock) : count(n, 'picture')}, ${space(outBytes() * (out.what === 'still' ? 1 : n))} on the disk.`;
+  return [what + (s.next.stale ? ` Your latest changes are not in the video yet, so they will not be in ${asVideo() ? 'the copy' : out.what === 'still' ? 'the picture' : 'the pictures'}.` : ''), false];
+}
+const space = b => b < 1e9 ? mb(b) : gb(b);
 /** The end of the panel: what will be made, and what became of the last one. */
 function exportEnd() {
   const box = $('export-end'); box.hidden = !exporting() || !s; if (box.hidden) return;
-  const v = s.video, mine = work.export && work.date === s.date, busy = work.running, done = mine && !busy && !work.stopped && !work.error;
-  const text = !v ? 'Make the video first. The copy is made from it.' : done ? `Saved as ${nameOf(work.export)}.` : mine && !busy && work.stopped ? 'Stopped. Nothing was saved.' : s.next.stale ? 'Your latest changes are not in the video yet, so they will not be in the copy.' : `${lasts(copySeconds())} seconds, H.264, plays everywhere.`;
-  refill(box, el('p', { className: done ? '' : v && s.next.stale ? 'amber' : 'soft', textContent: text, title: done ? work.export : '' }),
-    done && el('div', {}, el('button', { textContent: 'Play', data: { id: 'exported play' }, onclick: attempt(() => shell('open_video', { date: s.date, exported: true })) }), el('button', { textContent: MAC ? 'Show in Finder' : 'Show the file', data: { id: 'exported show' }, onclick: attempt(() => shell('reveal', { date: s.date, what: 'exported' })) })),
-    el('button', { className: 'pri', textContent: mine && busy ? 'Exporting…' : 'Export…', disabled: !v || busy || !!(out.mark && mark.dataset.bad), title: busy && !mine ? 'Wait until the present work is done' : '', data: { id: 'export' }, onclick: exportNow }));
+  const mine = work.export && work.date === s.date, busy = work.running, ended = mine && !busy, done = ended && !work.stopped && !work.error, [text, blocked] = exportPlan();
+  const show = el('button', { textContent: MAC ? 'Show in Finder' : work.exports === 'pictures' ? 'Show the folder' : 'Show the file', data: { id: 'exported show' }, onclick: attempt(() => shell('reveal', { date: s.date, what: 'exported' })) });
+  const use = work.exports === 'video' ? el('button', { textContent: 'Play', data: { id: 'exported play' }, onclick: attempt(() => shell('open_video', { date: s.date, exported: true })) })
+    : work.exports === 'still' && s.pixinsight && el('button', { textContent: 'Open in PixInsight', data: { id: 'exported pixinsight' }, onclick: attempt(() => shell('exported_in_pixinsight')) });
+  refill(box,
+    done && el('p', { textContent: `Saved as ${nameOf(work.export)}.`, title: work.export }), done && el('div', {}, use, show),
+    ended && work.stopped && el('p', { textContent: 'Stopped. Nothing was saved.' }),
+    el('p', { className: blocked || !s.next.stale ? 'soft' : 'amber', textContent: text }),
+    el('button', { className: 'pri', textContent: mine && busy ? 'Exporting…' : 'Export…', disabled: blocked || busy || !!(marked() && mark.dataset.bad), title: busy && !mine ? 'Wait until the present work is done' : '', data: { id: 'export' }, onclick: exportNow }));
 }
 const exportNow = attempt(async () => {
+  if (!asVideo()) return exportPictures();
   const how = plain(out), to = tauri ? await shell('choose_export', { date: s.date, width: how.width, height: how.height, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || '');
   if (!to) return;
   keep('folder', to.replace(/[\\/][^\\/]*$/, '')); if (how.mark) keep('mark', how.mark);
   await start('export', { date: s.date, how, to });
 });
+async function exportPictures() {
+  const { stage, tiff, part, width, height, zoom, x, y } = out, how = plain({ stage, tiff, part: part ? { width, height, zoom, x, y } : null, mark: marked() });
+  const one = out.what === 'still', still = one ? s.frames[at].name : null;
+  const to = tauri ? await shell('choose_pictures', { date: s.date, how, still, folder: mem.folder ?? null }) : prompt(one ? 'Save as' : 'Make the folder with the pictures in', mem.folder || '');
+  if (!to) return;
+  keep('folder', one ? to.replace(/[\\/][^\\/]*$/, '') : to); if (how.mark) keep('mark', how.mark);
+  // the system asked already whether a file that is there may be replaced
+  await start('pictures', { date: s.date, how, to, still, replace: !!tauri });
+}

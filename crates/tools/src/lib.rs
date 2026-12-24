@@ -5,10 +5,12 @@ mod average;
 pub mod config;
 pub mod develop;
 pub mod export;
+pub mod pictures;
 pub mod pipeline;
 pub mod pixinsight;
 pub mod process;
 pub mod render;
+pub mod state;
 pub mod videos;
 
 pub use config::Config;

@@ -1,6 +1,6 @@
 # 15. A run makes the full video; a smaller copy is an extra step
 
-- Status: Accepted
+- Status: Accepted, extended by [0025](0025-pictures-for-other-programs.md)
 - Date: 2026-12-23
 
 ## Context

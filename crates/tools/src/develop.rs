@@ -13,7 +13,7 @@ pub type Job = (PathBuf, PathBuf);
 const AT_ONCE: usize = 4;
 
 /// `done` gets the number of each finished job.
-fn each(
+pub(crate) fn each(
     jobs: &[Job],
     stop: &AtomicBool,
     done: &(dyn Fn(usize) -> Result<()> + Sync),
@@ -42,14 +42,14 @@ fn each(
     })
 }
 
+/// Where the disc is in the order of a file's rows.
+pub(crate) fn seen(disc: Option<Round>, h: usize, bottom_up: bool) -> Option<Round> {
+    disc.map(|c| if bottom_up { Round { y: h as f64 - 1.0 - c.y, ..c } } else { c })
+}
+
 /// `disc`: where the Sun's disc is in all of the pictures.
 pub fn sharpen(jobs: &[Job], s: &Sharpening, disc: Option<Round>, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
-    each(jobs, stop, done, |from, to| {
-        fits::write_sharpened(from, to, |d, w, h, bottom_up| {
-            let at = disc.map(|c| if bottom_up { Round { y: h as f64 - 1.0 - c.y, ..c } } else { c });
-            s.apply_at(d, w, h, at)
-        })
-    })
+    each(jobs, stop, done, |from, to| fits::write_sharpened(from, to, |d, w, h, bottom_up| s.apply_at(d, w, h, seen(disc, h, bottom_up))))
 }
 
 pub fn color(jobs: &[Job], c: &Color, stop: &AtomicBool, done: &(dyn Fn(usize) -> Result<()> + Sync)) -> Result<()> {
@@ -61,7 +61,7 @@ pub fn color(jobs: &[Job], c: &Color, stop: &AtomicBool, done: &(dyn Fn(usize) -
 
 /// Writes a sharpened picture (width, height, pixels) the way PixInsight gets it: as it is, or in our color.
 pub fn for_pixinsight(c: &Color, alone: bool, (w, h, d): (usize, usize, Vec<f32>), to: &Path) -> Result<()> {
-    picture::write_tiff(to, w, h, &c.for_pixinsight(&d, w, h, alone))
+    picture::write_tiff(to, w, h, &c.for_pixinsight(&d, w, h, alone), "")
 }
 
 fn write_jpeg(target: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<()> {
