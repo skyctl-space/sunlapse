@@ -3625,8 +3625,8 @@ version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "chrono",
- "color-align",
  "image",
+ "rayon",
  "serde",
  "serde_json",
  "sunlapse-core",

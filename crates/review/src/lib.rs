@@ -1,9 +1,11 @@
 //! The review of a session, as plain calls with JSON in and out: what a window needs and nothing about windows (ADR 0010, 0014).
 
+mod draft;
 mod live;
 pub mod picture;
 
 use anyhow::{bail, ensure, Context, Result};
+use draft::Drafts;
 use live::Live;
 use picture::{Picture, Show, Size};
 use serde::Deserialize;
@@ -93,6 +95,7 @@ pub struct Review {
     work: Arc<Mutex<Work>>,
     stop: Arc<AtomicBool>,
     live: Live,
+    drafts: Arc<Drafts>,
     /// The session last used, so that a picture does not need `session.json` to be read again.
     open: Mutex<Option<Arc<Session>>>,
     /// The video, the folder or the picture exported last, to open it or to show where it is.
@@ -153,6 +156,7 @@ impl Review {
             work: Arc::default(),
             stop: Arc::default(),
             live: Live::default(),
+            drafts: Arc::default(),
             open: Mutex::default(),
             exported: Arc::default(),
         }
@@ -251,17 +255,31 @@ impl Review {
                     (serde_json::from_value(a["sharpening"].clone())?, serde_json::from_value(a["color"].clone())?);
                 sharpening.check()?;
                 color.check()?;
-                let date = date()?;
-                // the lock has to be free again before the session is read
-                let open = lock(&self.open).clone().filter(|s| s.date == date);
-                let s = open.map_or_else(|| self.session(date), Ok)?;
-                let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
+                let s = self.opened(date()?)?;
+                let i = index(&s, a["frame"].as_str().context("which frame?")?)?;
                 let shown = a.get("shown").map(|v| serde_json::from_value(v.clone())).transpose()?.unwrap_or_default();
                 // PixInsight takes its time: here is only what it gets
                 let grey = a["show"] == "calibrated" || color.pixinsight.as_ref().is_some_and(|p| p.alone);
                 let how = live::Wanted { sharpening: &sharpening, color: (!grey).then_some(&color), shown, full: a["full"] == true };
-                self.live.make(&s, f, &how)
+                let small =
+                    if a["small"] == true { Some(self.drafts.input(&s, i).context("the draft of this frame is not made yet")?) } else { None };
+                self.live.make(&s, &s.frames[i], self.drafts.canvas(&s).as_ref(), small, &how)
             }
+            // a small picture of every frame with settings that need not be saved yet
+            "draft" => {
+                let s = self.session(date()?)?;
+                let how = draft::Wanted {
+                    sharpening: a
+                        .get("sharpening")
+                        .map_or_else(|| Ok(s.sharpening()?.settings), |v| anyhow::Ok(serde_json::from_value(v.clone())?))?,
+                    color: a.get("color").map_or_else(|| Ok(s.color()?.settings), |v| anyhow::Ok(serde_json::from_value(v.clone())?))?,
+                    far: draft::Far::parse(a["show"].as_str())?,
+                };
+                how.sharpening.check()?;
+                how.color.check()?;
+                Ok(self.drafts.begin(s, how, number("at").unwrap_or(0) as usize))
+            }
+            "draft_work" => Ok(self.drafts.state(date()?)),
             "curve" => {
                 let tone: Tone = serde_json::from_value(a["tone"].clone())?;
                 Ok(json!(live::curve(&tone, a["wide"] == true, number("n").unwrap_or(100) as usize)))
@@ -534,6 +552,7 @@ impl Review {
         let (s, config) = (self.session(date)?, self.config());
         let f = s.frames[index(&s, frame)?].clone();
         ensure!(s.process().is_some(), "no process icon is chosen yet");
+        let canvas = self.drafts.canvas(&s);
         let start = Work { trying: true, date: date.into(), ..Work::default() };
         self.start(start, move |work, stop| {
             lock(work).since = Some(Instant::now());
@@ -543,7 +562,7 @@ impl Review {
             let p = Pipeline { config: &config, events: &|_| {}, stop };
             let made = to.join("made.jpg");
             let r = p
-                .in_pixinsight(&s, &to, std::slice::from_ref(&made), &|_| live::sharpened(&s, &f), &|_| Ok(()))
+                .in_pixinsight(&s, &to, std::slice::from_ref(&made), &|_| live::sharpened(&s, &f, canvas.as_ref()), &|_| Ok(()))
                 .and_then(|_| picture::keep(&s, &f.name, &s.wanted(Stage::Finish), &made));
             let _ = std::fs::remove_dir_all(&to);
             r
@@ -560,7 +579,7 @@ impl Review {
         std::fs::create_dir_all(&dir)?;
         // it is the name of the window there
         let to = dir.join(format!("SunLapse_{}_{}.tif", f.clock, if alone { "sharpened" } else { "color" }));
-        sunlapse_tools::develop::for_pixinsight(&s.color()?.settings, alone, live::sharpened(&s, f)?, &to)?;
+        sunlapse_tools::develop::for_pixinsight(&s.color()?.settings, alone, live::sharpened(&s, f, self.drafts.canvas(&s).as_ref())?, &to)?;
         Ok((program, to))
     }
 
@@ -568,6 +587,13 @@ impl Review {
     pub fn settings_file(&self, date: &str, what: &str) -> Result<PathBuf> {
         ensure!(is_known(date), "which day?");
         Ok(self.session(date)?.look_file(kind(what)?).context("these settings have no file")?.0)
+    }
+
+    /// The day that is looked at, without reading it again.
+    fn opened(&self, date: &str) -> Result<Arc<Session>> {
+        // the lock has to be free again before the session is read
+        let open = lock(&self.open).clone().filter(|s| s.date == date);
+        open.map_or_else(|| self.session(date), Ok)
     }
 
     fn session(&self, date: &str) -> Result<Arc<Session>> {
@@ -584,6 +610,11 @@ impl Review {
         ensure!(key == "-" || key.bytes().all(|b| b.is_ascii_hexdigit()), "which settings?");
         if show == "live" {
             return self.live.picture(key);
+        }
+        match show {
+            "draft" => return self.drafts.picture(date, frame, key),
+            "small" => return self.drafts.small(date, frame),
+            _ => {}
         }
         let show = Show::parse(show)?;
         let get = |s: &Session| Picture { session: s, frame: &s.frames[index(s, frame)?], show, key, size, contrast }.jpeg();
@@ -1214,8 +1245,8 @@ mod tests {
         };
         let (one, v) = live(json!(Sharpening::default()), "processed");
         assert_eq!(
-            (v["stack"].clone(), v["before_tone"]["wide"].as_array().unwrap().len()),
-            (json!(true), v["before_color"]["even"].as_array().unwrap().len())
+            (v["small"].clone(), v["before_tone"]["wide"].as_array().unwrap().len()),
+            (json!(false), v["before_color"]["even"].as_array().unwrap().len())
         );
         let i = image::load_from_memory(&one).unwrap();
         assert_eq!((i.width(), i.height()), (100, 80));

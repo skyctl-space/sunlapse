@@ -2,9 +2,11 @@
 //! (local contrast, curves). They are saved as JSON, and read from the settings files of ImPPG and PixInsight as well.
 
 mod bench;
+mod dials;
 mod import;
 mod outside;
 pub use bench::{Bench, Shot};
+pub use dials::{scaled, Dials, Tint};
 pub use import::icons;
 pub use outside::{Outside, Round, Shown};
 

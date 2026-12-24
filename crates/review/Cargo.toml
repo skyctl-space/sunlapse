@@ -9,7 +9,7 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-color-align.workspace = true
+rayon = "1"
 serde.workspace = true
 serde_json.workspace = true
 sunlapse-stacks.workspace = true
