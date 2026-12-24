@@ -57,6 +57,7 @@ const lower = t => t ? t[0].toLowerCase() + t.slice(1) : '';
 const nameOf = path => path.split(/[\\/]/).pop();
 const isDate = d => /^\d{4}-\d\d-\d\d$/.test(d);
 const day = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const shortDay = d => isDate(d) ? new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : d;
 function when(t, words) {
   const d = new Date(t * 1000), hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (d.toDateString() === new Date().toDateString()) return words ? `today at ${hm}` : hm;

@@ -23,7 +23,7 @@ const saveCopies = attempt(() => (wanting = wanting.catch(() => {}).then(async (
   clearTimeout(copier); if (!s || !loose) return;
   const old = wantsOf(s), now = copyOf(wants), what = wantWords; loose = false; if (same(old, now)) return;
   try { await change('extras', now); } catch (e) { wants = wantsOf(s); active = null; refresh(); throw e; }
-  undo.push({ text: what, run: async () => { active = null; await change('extras', old); } });
+  did(what, async () => { active = null; await change('extras', old); });
   if (now.copies.length) keep('copies', now.copies); const m = now.copies.find(c => c.mark)?.mark; if (m) keep('mark', m);
   refresh();
 })));
@@ -37,7 +37,7 @@ let pace = null;                                           // the speed from bef
 const setPace = v => { pace ??= s.fps; s.fps = v; sync(); path(); clearTimeout(setPace.timer); setPace.timer = setTimeout(savePace, 500); };
 const savePace = attempt(async () => {
   const old = pace, fps = s?.fps; pace = null; if (old == null || old === fps) return;
-  await change('speed', { fps }); undo.push({ text: 'the speed', run: () => change('speed', { fps: old }) }); refresh();
+  await change('speed', { fps }); did('the speed', () => change('speed', { fps: old })); refresh();
 });
 
 // ---- the frame on the picture ------------------------------------------------------------------------------------------------------
@@ -50,7 +50,7 @@ function cropOf(w, h) {
   const shape = o.width / o.height, cw = Math.min(w, h * shape) / zoomOut(), ch = cw / shape, put = (mid, all, part) => part >= all ? (all - part) / 2 : clamp(mid * all - part / 2, 0, all - part);
   return [put(o.x, w, cw), put(o.y, h, ch), cw, ch];
 }
-const filmSize = () => [Math.floor(s.size.now.w / 2) * 2, Math.floor(s.size.now.h / 2) * 2];
+const filmSize = () => { const { w, h } = sizeNow(); return [Math.floor(w / 2) * 2, Math.floor(h / 2) * 2]; };
 /** The zoom at which the whole picture is in the frame. */
 const wholeZoom = () => { const [w, h] = filmSize(), o = cutNow(), a = o.width / o.height; return Math.min(w, h * a) / Math.max(w, h * a); };
 /** Sets the zoom and makes the frame's middle what is really in it, so that a move begins from there. */
@@ -160,7 +160,7 @@ function copyRows(c) {
 }
 const FRESH_FILES = { stage: 'sharpened', tiff: false, part: null, mark: null };
 /** The size of a picture that is written, and how much room it takes. */
-function oneSize(p) { const [w, h] = [s.size.now.w, s.size.now.h]; if (!p.part) return { w, h }; const shape = p.part.width / p.part.height, cw = Math.min(w, h * shape) / Math.max(1, p.part.zoom); return { w: Math.round(cw), h: Math.round(cw / shape) }; }
+function oneSize(p) { const { w, h } = sizeNow(); if (!p.part) return { w, h }; const shape = p.part.width / p.part.height, cw = Math.min(w, h * shape) / Math.max(1, p.part.zoom); return { w: Math.round(cw), h: Math.round(cw / shape) }; }
 const isTiff = p => p.stage === 'finished' || p.tiff;
 const oneBytes = p => { const z = oneSize(p); return z.w * z.h * (s.colored || p.stage === 'finished' ? 3 : 1) * (isTiff(p) ? 2 : 4); };
 /** The kind of file, for all frames or for one: `get` and `set` reach the choice. */
@@ -180,7 +180,7 @@ function filesRows() {
     el('div', { className: 'backs' }, flat('Save them somewhere else…', 'files export', exportFiles, { disabled: !s.video || isBusy(), title: s.video ? 'Makes them now, as they are in the finished video' : 'Make the video first' }))];
 }
 PANELS.video = {
-  sign: () => [wants.copies.map(c => [c.width, c.height, c.fps != null, c.mark?.file]), wants.files && [wants.files.stage, wants.files.part && [wants.files.part.width, wants.files.part.height], wants.files.mark?.file], active, kept().length, s.size.now, !!s.video, isBusy(), mem.copies?.length, mem.mark?.file],
+  sign: () => [wants.copies.map(c => [c.width, c.height, c.fps != null, c.mark?.file]), wants.files && [wants.files.stage, wants.files.part && [wants.files.part.width, wants.files.part.height], wants.files.mark?.file], active, kept().length, sizeNow(), !!s.video, isBusy(), mem.copies?.length, mem.mark?.file],
   make() {
     const w = wants, n = kept().length, len = el('span', { className: 'soft' }), used = new Set(), range = el('input', { type: 'range', min: 3, max: 60, step: 1, aria: { label: 'Frames a second' }, data: { id: 'speed' }, oninput: () => setPace(+range.value) }), out = el('output'), last = (mem.copies ?? []).filter(c => c.width);
     syncs.push(() => { range.value = s.fps; range.style.setProperty('--at', clamp((s.fps - 3) / 57, 0, 1)); out.textContent = `${s.fps} a second`; len.textContent = `${lengthNow()} long`; });

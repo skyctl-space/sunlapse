@@ -34,7 +34,7 @@ function tryStack() {
 const chooseWay = attempt(async how => {
   if (playing) play(false);
   const old = s.videos.how; if (isHow(old, how)) return;
-  await flush(); await change('stacking', { how }); undo.push({ text: 'the way of stacking', run: () => change('stacking', { how: old }) }); refresh();
+  await flush(); await change('stacking', { how }); did('the way of stacking', () => change('stacking', { how: old })); refresh();
 });
 const findWay = attempt(async () => { await start('ways', { date: s.date }); });
 const trials = new Map();                                  // pictures of trial stacks, by frame, way and look
@@ -61,7 +61,7 @@ PANELS.stacks = {
       group('Tried on', el('div', { className: 'three' }, samples().map(([name, i]) => {
         const b = el('button', { data: { id: 'try ' + name }, onclick: () => go(i) }, el('b', { textContent: name }), el('span', { textContent: `Video ${i + 1}` })); syncs.push(() => b.setAttribute('aria-pressed', at === i)); return b;
       })), text(`Or stop at any video in the line below. One takes ${about(v.seconds_each)}.`, 'soft')),
-      everything('ways', 'All 12 ways', () => [text(v.scores ? 'How much detail each way brings out. The best is 100. SunLapse takes the fewest pictures that still come near to that, because the best ones are the sharpest.' : 'The sharpest pictures of a video are put together. In small patches, each part of the picture is laid on the others on its own.', 'soft'), table(v), !v.scores && v.count > 0 && (isFinding() ? finding() : [el('div', { className: 'pair' }, el('button', { textContent: 'Find out which is best', title: 'Stacks five of the videos in all 12 ways', disabled: isBusy(), data: { id: 'find way' }, onclick: findWay })), text('This tries all of them on five videos and takes some minutes. You can go on meanwhile.', 'soft')])]),
+      everything('ways', 'All 12 ways', () => [text(v.scores ? 'How much detail each way brings out; the best is 100. SunLapse suggests the fewest pictures that reach 75: the fewer, the sharper they are.' : 'The sharpest pictures of a video are put together. In small patches, each part of the picture is laid on the others on its own.', 'soft'), table(v), !v.scores && v.count > 0 && (isFinding() ? finding() : [el('div', { className: 'pair' }, el('button', { textContent: 'Find out which is best', title: 'Stacks five of the videos in all 12 ways', disabled: isBusy(), data: { id: 'find way' }, onclick: findWay })), text('This tries all of them on five videos and takes some minutes. You can go on meanwhile.', 'soft')])]),
       !v.count && text('The videos are not there now. Connect their drive before you start.', 'amber'),
       text('Nothing else is stacked before you start. The draft is made from a few pictures of each video.', 'soft')];
   },

@@ -23,7 +23,8 @@ const why = f => rejected(f) ? `${lower(cause(f))}, ${brief(f.verdict.reason)}` 
 const selected = () => { const a = Math.min(at, from ?? at), b = Math.max(at, from ?? at); return Array.from({ length: b - a + 1 }, (_, k) => a + k); };
 /** Three frames to check a look on: of the sharpest, one in the middle, and the poorest that is kept. */
 function samples() {
-  const by = kept().sort((a, b) => s.frames[b].sharp - s.frames[a].sharp), three = [s.tune_on[0] ?? by[0], by[by.length >> 1], by.at(-1)];
+  const all = kept(), can = tab === 'stacks' ? all.filter(i => !s.frames[i].given) : all, by = (can.length ? can : all).sort((a, b) => s.frames[b].sharp - s.frames[a].sharp); // to try a way of stacking it takes a video
+  const three = [by.includes(s.tune_on[0]) ? s.tune_on[0] : by[0], by[by.length >> 1], by.at(-1)];
   return ['Sharpest', 'Typical', 'Poorest'].map((name, k) => [name, three[k]]).filter(([, i], k) => i != null && three.indexOf(i) === k);
 }
 
@@ -35,7 +36,7 @@ const decide = attempt(async (frames, keep, fine) => {
   const old = list.map(i => ({ frame: s.frames[i].name, verdict: s.frames[i].verdict })), first = s.frames[list[0]], before = s.size.now;
   await change('decide', { frames: old.map(o => o.frame), keep, ...(fine && { reason: 'fine' }) });
   const what = `${list.length === 1 ? time(first.clock) : count(list.length, word())} ${fine ? 'marked as fine' : keep ? 'taken back' : 'left out'}`, now = s.size.now, k = now.w * now.h / before.w / before.h;
-  undo.push({ text: what, run: async () => { await change('restore_verdicts', { verdicts: old }); at = Math.max(0, s.frames.findIndex(f => f.name === old[0].frame)); from = null; } });
+  did(what, async () => { await change('restore_verdicts', { verdicts: old }); at = Math.max(0, s.frames.findIndex(f => f.name === old[0].frame)); from = null; });
   if (list.length > 1) from = null;
   toast(what + (k < .995 ? `. The whole picture gets smaller, ${pixels(now)}` : k > 1.005 ? `. The whole picture gets larger, ${pixels(now)}` : ''), true);
   refresh();
@@ -45,6 +46,8 @@ function leave() {
   const f = selected(); decide(f, !f.some(i => s.frames[i].verdict.keep));
 }
 const back = attempt(async () => { await flush(); const u = undo.at(-1); if (!u) return; toast(); await u.run(); undo.splice(undo.indexOf(u), 1); refresh(); });
+/** Notes a step that can be taken back. What was told before it is over. */
+function did(text, run) { undo.push({ text, run }); toast(); }
 let fading = 0;
 /** One line over the window for some seconds, with a way back (`true`) or something else to do: [words, what]. */
 function toast(t, more) {
@@ -75,7 +78,6 @@ function foot() {
   const c = $('time'); c.setAttribute('aria-valuemax', s.frames.length); c.setAttribute('aria-valuenow', at + 1); c.setAttribute('aria-valuetext', `${time(f.clock)}, ${t}`);
   timeline();
 }
-let top95 = 1;
 function timeline() {
   const c = $('time'), g = c.getContext('2d'), r = devicePixelRatio, w = c.clientWidth, h = c.clientHeight, n = s.frames.length; if (!w) return;
   if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
@@ -91,15 +93,15 @@ function timeline() {
       if (x - last > 44 && x < w - 34) { g.fillStyle = '#ababab'; g.fillText(numbered ? i + 1 : `${f.clock.slice(0, 2)}:${f.clock.slice(2, 4)}`, x + 1, h); last = x; }
     }
     if (!f.verdict.keep) { g.fillStyle = '#f0705a'; g.fillRect(x, low + 2, Math.max(2, thin), 5); return; }
-    const v = Math.max(3, Math.min(1, f.sharp / top95) * (low - 14));
+    const v = Math.max(3, Math.min(1, f.sharp) * (low - 14));
     g.fillStyle = marked ? '#f0c04a' : '#8f8f8f'; g.fillRect(x, low - v, thin, v);
     if (marked) { g.beginPath(); g.arc(x + thin / 2, 6, 2.4, 0, 7); g.fill(); }
   });
   for (const t of s.flips) {
     const i = s.frames.findIndex(f => f.clock === t); if (i < 0) continue;
-    const note = 'turned from here', wide = g.measureText(note).width + 6, x = i * d + 4 + wide > w ? i * d - wide : i * d + 5;
-    g.fillStyle = '#161616cc'; g.fillRect(x - 2, 0, wide, 13); g.fillStyle = '#cfcfcf'; for (let y = 0; y < low; y += 6) g.fillRect(i * d, y, 1, 3);
-    g.fillText(note, x, 13);
+    g.fillStyle = '#cfcfcf'; for (let y = 0; y < low; y += 6) g.fillRect(i * d, y, 1, 3);
+    const note = 'turned from here', wide = g.measureText(note).width + 6, x = [i * d + 5, i * d - wide].find(x => x >= 0 && x + wide <= w && !s.frames.some((f, k) => isMarked(f) && (k + 1) * d > x - 4 && k * d < x + wide));
+    if (x != null) g.fillText(note, x, 13);                // where no dot is
   }
   g.fillStyle = '#fff'; g.fillRect(clamp((at + .5) * d - 1, 0, w - 2), 0, 2, h - 14);
 }
@@ -176,13 +178,13 @@ function workedOut() {
     s.field.turned >= 1 && ['Field', `the view turned by ${s.field.turned}° over the day, ${s.field.back ? 'every frame is turned back' : 'and stays as recorded'}`],
     m > 0 && ['Averaged', `with neighbors up to ${count(m, 'minute')} away, for less noise`],
     far >= .1 && ['Colors', c.joined ? 'laid on each other' : `up to ${far.toFixed(1)} pixels apart, as recorded`],
-    ['Picture', `${pixels(s.size.now)}, what all frames share`], s.skipped.length > 0 && ['Not used', `${count(s.skipped.length, 'file')}, see All settings`]];
+    ['Picture', `${pixels(sizeNow())}, what all frames share`], s.skipped.length > 0 && ['Not used', `${count(s.skipped.length, 'file')}, see All settings`]];
   return el('dl', { className: 'facts' }, rows.filter(Boolean).map(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
 }
 
 // ---- what can be corrected about a day --------------------------------------------------------------------------------------------
 /** One decision for the whole day, with a way back. */
-const settle = (f, words) => attempt(async (...a) => { if (playing) play(false); const [args, old, name] = f(...a), t = words(...a); await change(name, args); undo.push({ text: lower(t), run: () => change(name, old) }); toast(t, true); refresh(); });
+const settle = (f, words) => attempt(async (...a) => { if (playing) play(false); const [args, old, name] = f(...a), t = words(...a); await change(name, args); did(lower(t), () => change(name, old)); toast(t, true); refresh(); });
 const setAverage = settle(minutes => [{ minutes }, { minutes: s.average.minutes }, 'average'], minutes => minutes ? `Every picture is averaged with those up to ${count(minutes, 'minute')} away` : 'Every picture stays alone');
 const joinColors = settle(() => [{ on: !s.colors.joined }, { on: s.colors.joined }, 'colors'], () => s.colors.joined ? 'The colors stay as recorded' : 'Red and blue are laid on green');
 const derotate = settle(() => [{ on: !s.field.back }, { on: s.field.back }, 'derotate'], () => s.field.back ? 'The frames stay as recorded' : 'Every frame is turned back');

@@ -10,7 +10,9 @@ function take(v) {
   film = exact({ sharpening: v.looks.sharpening.of_video ?? v.looks.sharpening.settings, color: v.looks.color.of_video ?? v.looks.color.settings });
   also = new Map(Object.entries(v.also).map(([k, l]) => [k, new Set(l)])); broken.clear();
   const last = s.frames.length - 1; at = Math.min(at, last); if (from !== null) from = Math.min(from, last);
-  const h = s.frames.map(f => f.sharp).sort((a, b) => a - b); top95 = h[Math.floor(h.length * .95)] || 1;
+  // the sharpness is told compared with the best ones of the same kind: the noise of a rough picture looks like detail
+  const best = rough => { const h = s.frames.filter(f => !!f.rough === rough).map(f => f.sharp).sort((a, b) => a - b); return h[Math.floor(h.length * .95)] || 1; }, [fine, coarse] = [best(false), best(true)];
+  for (const f of s.frames) f.sharp /= f.rough ? coarse : fine;
 }
 function bar() {
   $('to-days').hidden = !s && !opening;

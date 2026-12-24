@@ -9,7 +9,7 @@ const span = d => d.from && d.to ? `${short(d.from)} to ${short(d.to)}` : '';
 const loadDays = latest(async () => {
   conf = await call('settings').catch(e => { fail(e); return conf; }); trouble = '';
   try { days = conf?.sessions.state === 'offline' ? [] : await call('days'); } catch (e) { days = []; trouble = wordsOf(e); }
-  if (!s && !opening) home();
+  if (!s && !opening) { home(); guide(); }
 });
 const pictureCount = d => `${count(d.stacks, d.kind === 'videos' ? 'video' : 'picture')}${d.kind === 'skyctl' ? ' from SkyCtl' : d.from ? '' : ' without times'}${d.exposures > 1 ? `, ${d.exposures === 2 ? 'two' : d.exposures} exposures each` : ''}`;
 const madeNow = d => isBusy() && !work.trying && !work.export && !work.opening && work.date === d.date;
