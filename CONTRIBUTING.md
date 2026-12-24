@@ -38,6 +38,8 @@ The table in the [README](README.md#inside) has the crates. The [decisions](docs
 
 `stack-sharpen`, `wavelet-layers`, `stack-denoise`, `color-align`, `planet-turn` and `tone-curves` do what parts of ImPPG and other programs do, and are MIT. Write them from published methods and by comparing results, never from ImPPG's source, which is GPL (ADR 0008). `cargo run --release -p sunlapse-develop --example compare` compares them with files that such programs made.
 
+`disc-measure` does what LuSol-3D does and more, and is written from published astronomy, never from LuSol's program, pictures or texts (ADR 0030).
+
 `disc-roll` was made without a real recording from an alt-azimuth mount. This makes a day of artificial stacks, with the true angles in `truth.csv`:
 
 ```bash
