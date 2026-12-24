@@ -316,6 +316,9 @@ mod here {
 
     fn one(stacks: &Path, m: &Made, frame: &str, how: How) -> Result<()> {
         ensure!((0.01..=1.0).contains(&how.keep), "keep 1 to 100 percent of the frames");
+        // a trial goes on for a moment when something else was started
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let to = waiting(stacks, frame, how);
         let folder = to.parent().context("no folder")?;
         std::fs::create_dir_all(folder)?;

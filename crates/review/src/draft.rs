@@ -226,6 +226,8 @@ impl Day {
                 self.small.iter_mut().filter(|x| matches!(x, Some(Ok(p)) if p.laid)).for_each(|x| *x = None);
                 (self.k, self.canvas) = (k, canvas);
                 self.state += 1;
+                // the window keeps pictures by their address, and these have another cut
+                self.edition += 1;
                 self.sets.clear();
             }
             self.canvas_of = of;
