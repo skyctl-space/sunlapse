@@ -19,7 +19,7 @@ const loadLooks = latest(async () => {
 });
 /** A small picture of a frame with these adjustments. */
 async function tried(i, show, l, how) {
-  const v = await call('live', { date: s.date, frame: s.frames[i].name, show, sharpening: l.sharpening, color: l.color, ...(how ? { how } : read.has(i) && { small: true }) }), r = await fetch(address(i, 'live', v.id));
+  const v = await call('live', { date: s.date, frame: s.frames[i].name, show, sharpening: l.sharpening, color: l.color, ...(how ? { how } : { small: true }) }), r = await fetch(address(i, 'live', v.id));
   if (!r.ok) throw await r.text(); return createImageBitmap(await r.blob());
 }
 /** Draws the picture into a tile as large as it goes, the top of a disc rather than its middle. */

@@ -176,8 +176,8 @@ const nudge = latest(async () => {
   if (!s || !unsaved || playing) return;
   if (dialing || dialer) await dialed();
   if (!s || !unsaved) return;
-  const i = at, make = small => ({ i, main: live(i, look, false, { small }), old: null }), l = rejected(s.frames[i]) ? layer(i, false) : make(read.has(i));
-  try { await load(l); if (s && i === at && !playing) put(l); } catch { const m = make(false); await load(m); if (s && i === at && !playing) put(m); }
+  const i = at, l = rejected(s.frames[i]) ? layer(i, false) : { i, main: live(i, look, false), old: null };
+  try { await load(l); if (s && i === at && !playing) put(l); } catch { /* the one with every pixel tells what is wrong */ }
   if (s && unsaved && !playing && i === at && !pressed) enlarge(layer(at, true), 220); // not while the slider is held: it would only wait for this
 });
 /** Another day, or its pictures were made again. */

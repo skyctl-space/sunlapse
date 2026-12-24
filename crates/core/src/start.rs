@@ -5,6 +5,7 @@ use crate::session::Session;
 use crate::subject::Subject;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sunlapse_develop::{Color, Dials, Sharpening, Tint};
 
 /// The id of adjustments that did not come from a start, or were changed in another way since.
@@ -60,6 +61,19 @@ pub fn name_of(id: &str) -> &'static str {
         "strong" => "More color",
         "pixinsight" => "My PixInsight process",
         _ => "Own settings",
+    }
+}
+
+/// Whether two settings are the same but for the last digits of their numbers: the window rounds them.
+fn alike(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0));
+            (x - y).abs() <= 1e-5 * x.abs().max(y.abs()).max(1e-3)
+        }
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| alike(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| alike(v, w))),
+        _ => a == b,
     }
 }
 
@@ -133,7 +147,7 @@ impl Session {
         let now = self.in_use()?;
         let gives = |s: &&Start| {
             let (sharpening, color) = s.dials.apply(&s.base.sharpening, &s.base.color, self.colored);
-            Pair { sharpening, color } == now
+            alike(&json!(Pair { sharpening, color }), &json!(now))
         };
         let noted = self.start.iter().find(gives).cloned();
         // days from earlier versions noted nothing
@@ -177,6 +191,23 @@ mod tests {
         s.adjust(&Settings::Sharpening(p.sharpening)).unwrap();
         s.adjust(&Settings::Color(p.color)).unwrap();
         s
+    }
+
+    #[test]
+    fn numbers_that_the_window_rounded_are_still_those_of_the_start() {
+        let mut s = session("rounded", Scan::default());
+        let base = s.usual_start().base;
+        for prom in [-73.0, 17.0, 40.0] {
+            let dials = Dials { prom, detail: 7.0, ..Dials::default() };
+            let (mut sharpening, color) = dials.apply(&base.sharpening, &base.color, false);
+            let o = sharpening.outside.as_mut().unwrap();
+            (o.light, o.share) = (o.light * (1.0 + 3e-7), o.share * (1.0 - 3e-7));
+            s.adjust(&Settings::Sharpening(sharpening)).unwrap();
+            s.adjust(&Settings::Color(color)).unwrap();
+            s.set_start(Start { id: "orange".into(), base: base.clone(), dials }).unwrap();
+            assert_eq!(s.start().unwrap().dials.prom, prom);
+        }
+        std::fs::remove_dir_all(&s.dir).unwrap();
     }
 
     #[test]

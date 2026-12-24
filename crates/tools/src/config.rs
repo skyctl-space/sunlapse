@@ -56,6 +56,12 @@ pub fn list(folders: &[PathBuf]) -> toml_edit::Value {
     folders.iter().map(|p| p.to_string_lossy().to_string()).collect::<toml_edit::Array>().into()
 }
 
+/// The name of the settings' folder. An app that is only for trying something gets another one when it is built.
+const FOLDER: &str = match option_env!("SUNLAPSE_FOLDER") {
+    Some(f) => f,
+    None => "sunlapse",
+};
+
 impl Config {
     pub fn path() -> PathBuf {
         let var = |n: &str| std::env::var_os(n).map(PathBuf::from);
@@ -63,7 +69,7 @@ impl Config {
             return p;
         }
         let folder = if cfg!(windows) { var("APPDATA") } else { var("XDG_CONFIG_HOME") };
-        folder.unwrap_or_else(|| var("HOME").unwrap_or_default().join(".config")).join("sunlapse").join("config.toml")
+        folder.unwrap_or_else(|| var("HOME").unwrap_or_default().join(".config")).join(FOLDER).join("config.toml")
     }
 
     pub fn load() -> Result<Config> {
