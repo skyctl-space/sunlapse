@@ -180,6 +180,11 @@ impl Config {
         Ok(self.root()?.join(name))
     }
 
+    /// Where the stacks go that are made from videos.
+    pub fn stacks_dir(&self) -> Result<PathBuf> {
+        Ok(self.root()?.join("stacks"))
+    }
+
     fn root(&self) -> Result<&PathBuf> {
         self.sessions.as_ref().with_context(|| {
             format!(

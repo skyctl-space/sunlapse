@@ -84,6 +84,20 @@ sunlapse discard "Sun" --frame 12-20                                            
 
 > This was not tried on files of many programs yet. If yours are not read, or in a wrong order, please [tell](https://github.com/skyctl-space/sunlapse/issues) which program wrote them, and one of the names.
 
+### Stacks from videos
+
+If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac and on the command line for now:
+
+```
+sunlapse run --folder "/Volumes/My Drive/Jupiter"                # a folder with only videos: stacks them, then makes the timelapse
+sunlapse stack "/Volumes/My Drive/Jupiter" --try                 # only tells which settings are best
+sunlapse stack "/Volumes/My Drive/Jupiter" --keep 30 --patches false
+```
+
+It tries on five of the videos how many frames to keep, and whether to align the whole picture or many small patches. Then it takes the fewest frames that are practically as good as the best. The list tells how much the others lose. With mild sharpening you will hardly see a difference; the more you want to sharpen, the more it counts.
+
+The videos are only read. The stacks go to the folder `stacks` beside your days, and other settings get another folder, so you can compare. A dark and a flat that SkyCtl chose for a video are used.
+
 ### The Moon, planets and eclipses
 
 What the pictures show is guessed from the names of the folder and the files, such as `Jup` or `moon`. If it is wrong, change *Pictures of* at the bottom of the *Frames* tab. The pictures are then read again.

@@ -1,0 +1,17 @@
+[package]
+name = "sunlapse-restack"
+description = "Makes stacks from a folder of videos with SkyCtl's stacker, and finds the settings that suit them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rustfft = "6"
+
+# the stacker shares memory with the recorder, which it cannot do on Windows
+[target.'cfg(unix)'.dependencies]
+color-align.workspace = true
+skyctl-stack.workspace = true

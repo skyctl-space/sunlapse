@@ -15,6 +15,7 @@ use sunlapse_core::space;
 use sunlapse_core::subject::Subject;
 use sunlapse_develop::{Color, Kind};
 use sunlapse_tools::export::{Export, Mark};
+use sunlapse_tools::videos::{self, best, How, Score};
 use sunlapse_tools::{Config, Event, Pipeline};
 
 #[derive(Parser)]
@@ -156,6 +157,19 @@ enum Command {
         /// Frames per second of the video (default: 24)
         #[arg(long)]
         fps: Option<f64>,
+    },
+    /// Make stacks from a folder of videos (SER files), with the settings that suit them best; the videos are only read
+    Stack {
+        folder: PathBuf,
+        /// The percentage of the frames to use, the sharpest first (default: found by trying it on a few videos)
+        #[arg(long)]
+        keep: Option<f64>,
+        /// Align many small patches instead of the whole picture (default: found by trying it)
+        #[arg(long)]
+        patches: Option<bool>,
+        /// Only try the settings and tell what is best
+        #[arg(long = "try")]
+        only_try: bool,
     },
     /// What was decided and what is out of date
     Status {
@@ -350,6 +364,47 @@ impl Printer {
     }
 }
 
+/// Tells how far something is, in one line where that can be written over.
+fn told() -> impl Fn(&str, f64) + Sync {
+    let (live, last) = (std::io::stdout().is_terminal(), Mutex::new(String::new()));
+    move |what, done| {
+        let mut last = last.lock().unwrap();
+        let line = format!("{what} {:3.0} %", done * 100.0);
+        if live && *last != line {
+            print!("\r\x1b[K{line}{}", if done >= 1.0 { "\n" } else { "" });
+            let _ = std::io::stdout().flush();
+        } else if !live && !last.starts_with(what) {
+            println!("{what}");
+        }
+        *last = line;
+    }
+}
+
+/// How to stack the videos of a folder: as asked, and for what was left open what does best on a few of them.
+fn settings_for(folder: &std::path::Path, keep: Option<f64>, patches: Option<bool>) -> Result<How> {
+    if let (Some(keep), Some(patches)) = (keep, patches) {
+        return Ok(How { keep, patches });
+    }
+    let mut all = videos::analyze(folder, &NEVER, &told())?;
+    if let Some(k) = keep {
+        let near = |s: &Score| (s.how.keep / k).ln().abs();
+        let least = all.iter().map(near).fold(f64::MAX, f64::min);
+        all.retain(|s| near(s) <= least);
+    }
+    all.retain(|s| patches.is_none_or(|p| p == s.how.patches));
+    let best = best(&all).context("nothing was tried")?;
+    println!("{}what the stacks tell about the picture, against the best of these:", if std::io::stdout().is_terminal() { "\r\x1b[K" } else { "" });
+    for s in &all {
+        println!(
+            "  {:<18} {:3.0} %{}",
+            videos::name_of(s.how),
+            s.score * 100.0,
+            if s.how == best { "  <- taken: the fewest frames that are as good" } else { "" }
+        );
+    }
+    Ok(How { keep: keep.unwrap_or(best.keep), patches: best.patches })
+}
+
 fn real_main() -> Result<()> {
     let config = Config::load()?;
     let printer = Printer::new();
@@ -357,7 +412,10 @@ fn real_main() -> Result<()> {
     let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
         Command::Run { day, folder, sort, minutes, subject, source, target, orient, rotate_after, derotate, join_colors, from, fps } => {
-            let folder = folder.map(|f| absolute(&f)).transpose()?;
+            let mut folder = folder.map(|f| absolute(&f)).transpose()?;
+            if let Some(f) = folder.as_mut().filter(|f| videos::has_only_videos(f)) {
+                *f = videos::stack(&config, f, settings_for(f, None, None)?, &NEVER, &told())?;
+            }
             let (date, dir) = match &folder {
                 Some(f) => {
                     let name = config.name_for(f)?;
@@ -417,6 +475,14 @@ fn real_main() -> Result<()> {
             printer.end(&mut printer.state.lock().unwrap());
             r?;
             report(&s, false);
+        }
+        Command::Stack { folder, keep, patches, only_try } => {
+            let folder = absolute(&folder)?;
+            let how = settings_for(&folder, keep.map(|k| k / 100.0), patches)?;
+            if !only_try {
+                let out = videos::stack(&config, &folder, how, &NEVER, &told())?;
+                println!("the stacks are in {}\nNext: sunlapse run --folder \"{0}\"", out.display());
+            }
         }
         Command::Status { day, all } => report(&Session::load(&session_dir(&config, &day)?.1)?, all),
         Command::Discard { day, frames, reason } => {

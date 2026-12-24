@@ -70,6 +70,7 @@ SunLapse is in beta. It has been used on a Mac, with one telescope and one camer
 | [`tone-curves`](crates/tone) | Curves, histograms and local contrast |
 | [`sunlapse-develop`](crates/develop) | The adjustments: how they are saved, imported, and applied step by step |
 | [`sunlapse-stacks`](crates/stacks) | Grades the stacks and reads SkyCtl's notes about them; copied from SkyCtl and compared with it in a test |
+| [`sunlapse-restack`](crates/restack) | Makes stacks from videos with SkyCtl's stacker, and finds how many frames to keep |
 | [`sunlapse-core`](crates/core) | The session: verdicts, orientation, crop, what is out of date |
 | [`sunlapse-tools`](crates/tools) | Makes a day, stage by stage, and runs ffmpeg, and PixInsight if you want it |
 | [`sunlapse`](crates/cli) | The command line |

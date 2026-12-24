@@ -26,3 +26,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0020](0020-moon-planets-eclipses-and-color.md) | The Moon, planets, eclipses, and stacks in color | Accepted, revised by 0022 |
 | [0021](0021-several-exposures-and-the-outside-of-the-disc.md) | Several exposures for one frame, and the outside of the disc | Accepted |
 | [0022](0022-sharper-planets.md) | Sharper planets: colors laid on each other, less noise, wavelets, and the color a planet has | Accepted |
+| [0023](0023-stacks-from-videos.md) | Stacks can be made from the videos again | Accepted |

@@ -8,6 +8,7 @@ pub mod pipeline;
 pub mod pixinsight;
 pub mod process;
 pub mod render;
+pub mod videos;
 
 pub use config::Config;
 pub use pipeline::{Event, Pipeline};

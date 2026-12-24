@@ -14,6 +14,7 @@ serde.workspace = true
 serde_json.workspace = true
 sunlapse-core.workspace = true
 sunlapse-develop.workspace = true
+sunlapse-restack.workspace = true
 fs4 = "0.13"
 jpeg-encoder = "0.6"
 rayon = "1"

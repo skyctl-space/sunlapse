@@ -2,7 +2,7 @@
 resolver = "2"
 members = ["crates/*"]
 # the window needs WebKit; everything else builds without it
-default-members = ["crates/align", "crates/roll", "crates/sharpen", "crates/tone", "crates/wavelets", "crates/colors", "crates/denoise", "crates/develop", "crates/stacks", "crates/core", "crates/tools", "crates/cli", "crates/review"]
+default-members = ["crates/align", "crates/roll", "crates/sharpen", "crates/tone", "crates/wavelets", "crates/colors", "crates/denoise", "crates/develop", "crates/stacks", "crates/restack", "crates/core", "crates/tools", "crates/cli", "crates/review"]
 
 [workspace.package]
 version = "1.0.0-beta.5"
@@ -27,6 +27,7 @@ sunlapse-core = { path = "crates/core" }
 sunlapse-stacks = { path = "crates/stacks" }
 sunlapse-tools = { path = "crates/tools" }
 sunlapse-review = { path = "crates/review" }
+sunlapse-restack = { path = "crates/restack" }
 # the limb fit comes from SkyCtl; its stack grading is copied to crates/stacks and compared with the original in a test (ADR 0004)
 skyctl-core = { git = "https://github.com/skyctl-space/skyctl.git", tag = "v0.30.0" }
 skyctl-stack = { git = "https://github.com/skyctl-space/skyctl.git", tag = "v0.30.0" }
