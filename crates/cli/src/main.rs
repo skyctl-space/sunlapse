@@ -443,6 +443,15 @@ impl Printer {
                     let _ = std::io::stdout().flush();
                 }
             }
+            Event::Stacking(_, f) | Event::Extras(f) => {
+                let p = (f * 100.0) as i32;
+                if self.live && p != st.1 {
+                    st.1 = p;
+                    let what = if matches!(e, Event::Extras(_)) { "copies" } else { "stacking" };
+                    print!("\r\x1b[K{what:<10} {p:3} %");
+                    let _ = std::io::stdout().flush();
+                }
+            }
             Event::Note(n) => println!("{}  {n}", if self.live { "\r\x1b[K" } else { "" }),
         }
     }

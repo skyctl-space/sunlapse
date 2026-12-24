@@ -55,7 +55,8 @@ pub fn local_contrast(d: &[f32], w: usize, s: &LocalContrast) -> Vec<f32> {
     let h = d.len() / w;
     let bin = |v: f32| (v.clamp(0.0, 1.0) * (BINS - 1) as f32).round() as u8;
     let bins: Vec<u8> = d.par_iter().with_min_len(1 << 14).map(|v| bin(*v)).collect();
-    let step = (r as usize / 8).max(1);
+    // a finer grid than this does not show, and takes many times as long
+    let step = (r as usize / 8).max(4).min((r as usize / 2).max(1));
     let (nodes, lines) = ((w - 1).div_ceil(step) + 1, (h - 1).div_ceil(step) + 1);
     let half: Vec<isize> = (-r..=r).map(|y| (((r * r - y * y) as f64).sqrt() + 0.5) as isize).collect();
     let grid: Vec<[f32; BINS]> = (0..lines)

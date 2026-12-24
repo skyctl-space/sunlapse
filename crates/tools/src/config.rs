@@ -224,6 +224,12 @@ pub fn days_of(source: &Path) -> Vec<(String, usize)> {
     days.filter(|d| is_day(d)).filter_map(|d| scan::find_target(source, &d, None).ok().map(|t| (d, scan::stacks_in(&t).len()))).collect()
 }
 
+/// Where the sessions go when nobody chose a folder: beside the films of the user.
+pub fn usual_sessions() -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
+    Some(home.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" }).join("SunLapse"))
+}
+
 /// The free bytes of the disk that a folder is on.
 pub fn free(folder: &Path) -> Option<u64> {
     fs4::available_space(folder).ok()

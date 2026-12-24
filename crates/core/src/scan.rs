@@ -464,6 +464,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
             roll: 0.0,
             apart,
             verdict: Verdict::keep(),
+            way: None,
             name,
             more,
         },

@@ -2,9 +2,11 @@
 //! (local contrast, curves). They are saved as JSON, and read from the settings files of ImPPG and PixInsight as well.
 
 mod bench;
+mod dials;
 mod import;
 mod outside;
 pub use bench::{Bench, Shot};
+pub use dials::{scaled, Dials, Tint};
 pub use import::icons;
 pub use outside::{Outside, Round, Shown};
 
@@ -179,6 +181,13 @@ pub struct Sharpening {
     /// What is outside the Sun's disc gets its own adjustments (ADR 0021).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside: Option<Outside>,
+}
+
+impl Sharpening {
+    /// Leaves the picture as it is.
+    pub fn none() -> Sharpening {
+        Sharpening { sigma: 0.0, iterations: 0, prevent_ringing: false, masks: vec![], tone: Tone::default(), ..Sharpening::default() }
+    }
 }
 
 impl Default for Sharpening {

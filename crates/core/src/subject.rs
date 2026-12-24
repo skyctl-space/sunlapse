@@ -158,6 +158,12 @@ pub fn color_of(texts: &[String]) -> Option<[f64; 3]> {
     world_of(texts).map(|w| w.color.map(|v| v.powf(1.0 / 2.2)))
 }
 
+/// The name of the planet that one of these texts names.
+pub fn planet_in(texts: &[String]) -> Option<String> {
+    let name = world_of(texts)?.names[0];
+    Some(name[..1].to_uppercase() + &name[1..])
+}
+
 pub fn turning_of(texts: &[String]) -> Option<Turning> {
     world_of(texts)?.turning
 }

@@ -1,27 +1,26 @@
 //! The frame on the screen with adjustments that are being tried: made in memory, in a fraction of a second.
 
+use crate::draft;
 use crate::picture::{encode, narrow, WIDTH};
 use anyhow::{ensure, Context, Result};
 use image::RgbImage;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::SystemTime;
+use sunlapse_core::canvas::Canvas;
 use sunlapse_core::fits;
 use sunlapse_core::session::{Frame, Session, Stage};
-use sunlapse_develop::{Bench, Color, Sharpening, Shown, Tone};
+use sunlapse_core::subject::Subject;
+use sunlapse_develop::{scaled, Bench, Color, Round, Sharpening, Shown, Tone};
+use sunlapse_tools::frame;
 
 /// Frames that stay ready to be adjusted (about 60 MB each), and pictures that were not fetched yet.
-const BENCHES: usize = 3;
-const SHOTS: usize = 8;
+const BENCHES: usize = 4;
+const SHOTS: usize = 32;
 /// Bars of a histogram.
 const BARS: usize = 158;
 /// How much wider the dark part is drawn when it is widened (see `curve`): curves for the Sun have most of their points there.
 const WIDE: f32 = 2.5;
-
-/// A frame's file as it was when it was read, and by how much its colors were moved after that.
-type From = (PathBuf, Option<SystemTime>, fits::Apart);
 
 /// Pictures by their number, the latest last.
 #[derive(Default)]
@@ -32,7 +31,8 @@ struct Shots {
 
 #[derive(Default)]
 pub struct Live {
-    benches: Mutex<VecDeque<(From, Bench)>>,
+    /// By what the picture is made from.
+    benches: Mutex<VecDeque<(String, Bench)>>,
     shots: Mutex<Shots>,
 }
 
@@ -46,61 +46,61 @@ pub struct Wanted<'a> {
     pub full: bool,
 }
 
-/// The aligned picture, or the stack before anything was made of it.
-fn input(s: &Session, f: &Frame) -> Result<(From, bool)> {
-    let aligned = s.path(Stage::Align, &f.name);
-    let stack = !aligned.is_file();
-    let p = if stack { f.source.clone() } else { aligned };
-    let time = p.metadata().and_then(|m| m.modified()).ok();
-    ensure!(time.is_some(), "This frame cannot be shown with the new settings: its stack is not there ({}). Is its drive connected?", p.display());
-    let apart = if stack { s.apart(f) } else { fits::Apart::default() };
-    Ok(((p, time, apart), stack))
+/// Width, height, and one plane or three.
+type Pixels = (usize, usize, Vec<f32>);
+
+/// A frame to adjust: aligned as the video has it, in full or as the draft has it.
+pub struct Input {
+    /// Tells it from every other one.
+    pub key: String,
+    /// It is 1/k of the size.
+    pub k: usize,
+    pub disc: Option<Round>,
+    pub picture: Pixels,
 }
 
-fn pixels(s: &Session, f: &Frame, p: &Path, stack: bool) -> Result<(usize, usize, Vec<f32>)> {
-    if stack {
-        let (w, h, mut d) = fits::read_prepared(p, &f.more, f.rotate, s.light.gain(&f.quality))?;
-        // the alignment will do this, together with its own move
-        if d.len() == 3 * w * h {
-            d.chunks_exact_mut(w * h).zip(s.apart(f)).filter(|(_, by)| *by != (0.0, 0.0)).for_each(|(plane, (x, y))| {
-                let moved = color_align::moved(w, plane, x, y);
-                plane.copy_from_slice(&moved);
-            });
-        }
-        return Ok((w, h, d));
+/// The frame with every pixel. One in which the edge was not found is shown as it was recorded.
+fn whole(s: &Session, f: &Frame, canvas: Option<&Canvas>) -> Result<(Option<Round>, Pixels)> {
+    let sun = s.subject == Subject::Sun;
+    if let Some(c) = canvas.filter(|_| f.disc.is_some_and(|d| d.fitted)) {
+        return Ok((sun.then_some(c.round(1)), frame::aligned(s, f, c)?));
     }
-    fits::read(p)
+    ensure!(f.source.is_file(), "This frame cannot be shown: its stack is not there ({}). Is its drive connected?", f.source.display());
+    Ok((s.round_in_stack(f), fits::read_prepared(&f.source, &f.more, f.rotate, s.light.gain(&f.quality))?))
 }
 
 /// The sharpened picture of a frame with the settings in use, every pixel: from its file, or made now.
-pub fn sharpened(s: &Session, f: &Frame) -> Result<(usize, usize, Vec<f32>)> {
+pub fn sharpened(s: &Session, f: &Frame, canvas: Option<&Canvas>) -> Result<(usize, usize, Vec<f32>)> {
     if let Some(p) = s.find_made(Stage::Calibrate, &f.name, &s.wanted(Stage::Calibrate)) {
         return fits::read_sharpened(&p);
     }
-    let ((p, ..), stack) = input(s, f)?;
-    let (w, h, d) = pixels(s, f, &p, stack)?;
-    let at = if stack { s.round_in_stack(f) } else { s.round() };
-    let d = s.sharpening()?.settings.apply_at(&d, w, h, at);
+    let (disc, (w, h, d)) = whole(s, f, canvas)?;
+    let d = s.sharpening()?.settings.apply_at(&d, w, h, disc);
     Ok((w, h, d))
 }
 
 impl Live {
     /// Makes the picture and tells its number, to fetch it with, and the histograms that belong behind the curves.
-    pub fn make(&self, s: &Session, f: &Frame, how: &Wanted) -> Result<Value> {
-        let (from, stack) = input(s, f)?;
+    pub fn make(&self, s: &Session, f: &Frame, canvas: Option<&Canvas>, small: Option<Input>, how: &Wanted) -> Result<Value> {
+        let is_small = small.is_some();
+        let key = small.as_ref().map_or_else(|| format!("{} {canvas:?}", draft::made_from(s, f)), |i| i.key.clone());
         let shot = {
             let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
-            let mut mine = match all.iter().position(|b| b.0 == from).and_then(|i| all.remove(i)) {
+            let mut mine = match all.iter().position(|b| b.0 == key).and_then(|i| all.remove(i)) {
                 Some(b) => b,
                 None => {
-                    let (w, h, d) = pixels(s, f, &from.0, stack)?;
-                    let at = if stack { s.round_in_stack(f) } else { s.round() };
-                    (from.clone(), Bench::new(w, h, d).with_disc(at))
+                    let (disc, (w, h, d)) = match small.as_ref() {
+                        Some(i) => (i.disc, i.picture.clone()),
+                        None => whole(s, f, canvas)?,
+                    };
+                    (key, Bench::new(w, h, d).with_disc(disc))
                 }
             };
+            let k = small.as_ref().map_or(1, |i| i.k);
+            let (sharpening, color) = scaled(how.sharpening, how.color.unwrap_or(&Color::natural()), k);
             let mut shot = match how.color {
-                Some(c) => mine.1.shot(how.sharpening, c),
-                None => mine.1.sharpened(how.sharpening),
+                Some(_) => mine.1.shot(&sharpening, &color),
+                None => mine.1.sharpened(&sharpening),
             };
             mine.1.cover(&mut shot, how.shown);
             all.push_front(mine);
@@ -112,7 +112,7 @@ impl Live {
         if !how.full && w > WIDTH as u32 {
             picture = narrow(&picture, WIDTH as u32);
         }
-        let bytes = encode(&picture, if how.full { 93 } else { 88 })?;
+        let bytes = encode(&picture, if how.full { 93 } else { 86 })?;
         let mut shots = self.shots.lock().unwrap_or_else(|e| e.into_inner());
         shots.last += 1;
         let id = shots.last;
@@ -121,7 +121,7 @@ impl Live {
             shots.all.pop_front();
         }
         let bars = |h: &[u32]| json!({ "even": bars(h, 1.0), "wide": bars(h, WIDE) });
-        Ok(json!({ "id": id, "stack": stack, "before_tone": bars(&shot.before_tone), "before_color": bars(&shot.before_color) }))
+        Ok(json!({ "id": id, "small": is_small, "before_tone": bars(&shot.before_tone), "before_color": bars(&shot.before_color) }))
     }
 
     pub fn picture(&self, id: &str) -> Result<Vec<u8>> {

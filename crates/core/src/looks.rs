@@ -367,6 +367,11 @@ impl Session {
         Ok(true)
     }
 
+    /// Whether these are the adjustments that a used version has: for the list of earlier looks.
+    pub fn numbers(&self, u: &Used) -> (Option<u32>, Option<u32>) {
+        (self.looks.number(Kind::Sharpening, u), self.looks.number(Kind::Color, u))
+    }
+
     /// Uses a version that is there; 0 is the orange of version 0.1.
     pub fn use_version(&mut self, k: Kind, n: u32) -> Result<()> {
         let v = match (k, n) {

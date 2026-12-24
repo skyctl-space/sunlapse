@@ -237,7 +237,7 @@ pub fn write_like(source: &Path, target: &Path, pixels: &[f32], history: &str) -
 }
 
 /// Beyond the radius there are corners that not every frame has. They get the brightness that the sky has there, without a visible edge.
-fn even_sky(d: &mut [f32], w: usize, corner: (f64, f64), radius: f64) {
+pub(crate) fn even_sky(d: &mut [f32], w: usize, corner: (f64, f64), radius: f64) {
     let fade = 0.05 * radius;
     let far = |i: usize| (corner.0 + (i % w) as f64).hypot(corner.1 + (i / w) as f64);
     let mut ring: Vec<f32> = (0..d.len()).filter(|i| (radius - fade..radius).contains(&far(*i))).map(|i| d[i]).collect();

@@ -5,6 +5,8 @@ mod average;
 pub mod config;
 pub mod develop;
 pub mod export;
+pub mod extras;
+pub mod frame;
 pub mod pictures;
 pub mod pipeline;
 pub mod pixinsight;

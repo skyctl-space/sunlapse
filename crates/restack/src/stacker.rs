@@ -2,7 +2,7 @@
 
 use crate::{alike, How};
 use anyhow::{anyhow, ensure, Context, Result};
-use skyctl_stack::calib::{CalSet, Calibration};
+use skyctl_stack::calib::{CalSet, Calibration, Settings};
 use skyctl_stack::{colour::Bayer, ser::Ser, session, source::FrameSource, stack};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -61,6 +61,51 @@ impl FrameSource for Half<'_> {
     fn describe(&self) -> String {
         self.ser.describe()
     }
+}
+
+/// So many frames of a video make a rough picture of it.
+const FEW: usize = 12;
+
+/// A few frames of a video, from its whole length.
+struct Few<'a>(&'a Ser);
+
+impl FrameSource for Few<'_> {
+    fn width(&self) -> usize {
+        FrameSource::width(self.0)
+    }
+    fn height(&self) -> usize {
+        FrameSource::height(self.0)
+    }
+    fn frames(&self) -> usize {
+        self.0.frames().min(FEW)
+    }
+    fn bayer(&self) -> Option<Bayer> {
+        FrameSource::bayer(self.0)
+    }
+    fn read_frame(&self, i: usize) -> Result<Cow<'_, [u16]>, String> {
+        let n = self.frames();
+        FrameSource::read_frame(self.0, (2 * i + 1) * self.0.frames() / (2 * n))
+    }
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+}
+
+/// The name that the stack of a video has, with the end of its file.
+pub fn stack_name(video: &Path) -> Option<String> {
+    let root = video.parent()?;
+    Some(session::output_path(root, Path::new("/out"), video).file_name()?.to_string_lossy().to_string())
+}
+
+/// A rough picture of a video in the place of its stack, in a fraction of a second: to look through the day before it is stacked.
+pub fn rough(video: &Path, out: &Path) -> Result<()> {
+    let root = video.parent().context("the video is in no folder")?;
+    let ser = Ser::open(video).map_err(|e| anyhow!("{e}"))?;
+    let none = CalSet::load(&[], None).map_err(|e| anyhow!(e))?;
+    let options = stack::Options { threads: 2, ..options(How { keep: 1.0, patches: false }) };
+    let settings = Settings::from_sidecar(video);
+    let made = session::stack_source(root, out, video, &Few(&ser), settings, None, &options, &none, true);
+    made.map(|_| ()).map_err(|e| anyhow!("{}: {e}", video.display()))
 }
 
 /// How much a stack made this way tells about what was recorded, in bits.
