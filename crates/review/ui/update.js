@@ -15,13 +15,13 @@ addEventListener('DOMContentLoaded', () => setTimeout(() => { if (tauri && mem.u
 
 function updateBox() {
   if (!newer || $('update-box').open) return;
-  shut(); if (playing) play(false); if ($('about').open) $('about').close();
+  if (playing) play(false); isOpen()?.close();
   $('update-title').textContent = `SunLapse ${newer.name}`; $('update-notes').textContent = newer.notes; $('update-error').hidden = true; updateSay();
   $('update-box').showModal();
 }
 function updateSay(text) {
-  const busy = work.running, go = $('update-now');
-  go.disabled = busy || updating; go.textContent = updating ? 'Updating…' : 'Update and restart';
+  const busy = isBusy(), b = $('update-now');
+  b.disabled = busy || updating; b.textContent = updating ? 'Updating…' : 'Update and restart';
   $('update-state').textContent = text ?? (busy ? 'Wait until the present work is done. Then you can update.' : 'SunLapse closes for a moment and opens again where you are.');
 }
 $('update').onclick = updateBox;
@@ -31,12 +31,12 @@ $('update-now').onclick = async () => {
   updating = true; $('update-later').disabled = true; $('update-error').hidden = true; updateSay('Loading the new version…');
   const progress = new (tauri ? tauri.core.Channel : Object)(); progress.onmessage = p => updateSay(p < 1 ? `Loading the new version, ${Math.round(p * 100)} %` : 'Putting it in place…');
   try { await flush(); await shell('update', { progress }); }
-  catch (e) { $('update-error').hidden = false; $('update-error').firstElementChild.textContent = `This did not work: ${e.message || e}. SunLapse is as it was. `; }
+  catch (e) { $('update-error').hidden = false; $('update-error').firstElementChild.textContent = `This did not work: ${wordsOf(e)} SunLapse is as it was. `; }
   updating = false; $('update-later').disabled = false; updateSay();
 };
 $('about-update').onclick = async () => {
   const b = $('about-update'), say = t => { $('about-newer').textContent = t; }; b.disabled = true; say('Looking…');
-  try { await lookForUpdate(true); if (newer) updateBox(); say(newer ? '' : 'This is the latest version.'); } catch (e) { say(`It could not be found out: ${e.message || e}.`); }
+  try { await lookForUpdate(true); if (newer) updateBox(); say(newer ? '' : 'This is the latest version.'); } catch (e) { say(`It could not be found out: ${wordsOf(e)}`); }
   b.disabled = false;
 };
 /** The menu of the Mac: the answer is in the window about the program. */
