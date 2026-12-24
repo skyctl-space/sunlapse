@@ -252,8 +252,8 @@ impl Review {
                 // PixInsight takes its time: here is our own color in its place
                 let grey = aligned || a["show"] == "calibrated";
                 let how = live::Wanted { sharpening: &sharpening, color: (!grey).then_some(&color), shown, full: a["full"] == true };
-                let small =
-                    if a["small"] == true { Some(self.drafts.input(&s, i).context("the draft of this frame is not made yet")?) } else { None };
+                // the draft may not have read this frame yet: then it is made from the stack itself
+                let small = if a["small"] == true { self.drafts.input(&s, i) } else { None };
                 let (f, rough) = self.best(&s, &s.frames[i], how_of(&a["how"])?)?;
                 let mut made = self.live.make(&s, &f, self.drafts.canvas(&s).as_ref(), small, &how)?;
                 made["rough"] = json!(rough);
