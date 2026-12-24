@@ -53,8 +53,8 @@ function path() {
   const list = stations(), n = news(), b = button(), fin = tab === 'done' || !!s?.video;
   fillIn(nav, JSON.stringify([list, tab, !!s, fin, Object.keys(n), b && [b.id, b.name, b.off, b.title]]), () => {
     const one = id => el('button', { className: 'st', disabled: !s || id === 'done' && !fin, data: { id: 'st ' + id, station: id }, aria: tab === id ? { current: 'step' } : {}, onclick: () => station(id) }, el('b', { textContent: STATION[id] }), el('span'), n[id] && el('i', { className: 'new', title: 'Not in the video yet' }));
-    return [list.slice(0, -1).map((id, k) => [k > 0 && icon('right'), one(id)]), el('div', { className: 'tail' + (b ? '' : ' short') }, icon('right'),
-      b && [el('button', { className: 'go' + (b.id === 'stop' ? '' : ' pri'), disabled: b.off, title: b.title ?? '', data: { id: 'go' }, onclick: () => b.id === 'stop' ? halt() : run() }, el('b', { textContent: b.name }), el('span')), icon('right')], one('done'))];
+    return [list.slice(0, -1).map(id => [one(id), icon('right')]),
+      b && [el('button', { className: 'go' + (b.id === 'stop' ? '' : ' pri'), disabled: b.off, title: b.title ?? '', data: { id: 'go' }, onclick: () => b.id === 'stop' ? halt() : run() }, el('b', { textContent: b.name }), el('span')), icon('right')], one('done')];
   });
   for (const e of nav.querySelectorAll('.st')) { const t = s ? says(e.dataset.station) : '…', x = e.querySelector('span'); if (x.textContent !== t) { x.textContent = t; e.title = s ? t : ''; } }
   const x = nav.querySelector('.go span'); if (x && x.textContent !== b.sub) x.textContent = b.sub;
