@@ -3,8 +3,8 @@
 use crate::develop::{self, Job};
 use crate::export::{self, Export};
 use crate::pixinsight::{PixInsight, Task};
-use crate::process::go_on;
-use crate::{average, render, Config};
+use crate::process::{go_on, Stopped};
+use crate::{average, render, videos, Config};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
@@ -16,6 +16,7 @@ use sunlapse_core::crop::{self, Size};
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
 use sunlapse_core::session::{self, Frame, InVideo, Session, Stage, TRIES};
+use sunlapse_core::start::{self, Pair, Start, LAST, OWN};
 use sunlapse_core::{fits, folder, scan, space};
 use sunlapse_develop::{Color, Kind};
 
@@ -30,6 +31,10 @@ pub enum Event {
     Start(Stage, usize),
     /// The part done, 0 to 1.
     Progress(Stage, f64),
+    /// Videos are stacked, before all stages: how many, and the part done.
+    Stacking(usize, f64),
+    /// Copies and files are made, after all stages: the part done.
+    Extras(f64),
     Note(String),
 }
 
@@ -178,9 +183,14 @@ impl Pipeline<'_> {
         days.retain(|p| Session::exists(p));
         days.sort_by_key(|p| (p.join(session::FILE).metadata().and_then(|m| m.modified()).ok(), p.clone()));
         let days: Vec<Session> = days.iter().rev().filter_map(|d| Session::load(d).ok()).filter(|d| d.is_like(s)).collect();
+        if let Some(d) = days.iter().find(|d| s.pace.is_empty() && !d.pace.is_empty()) {
+            s.pace = d.pace.clone();
+        }
         let (sharpening, color) = looks::usual(s);
+        let mut inherited = false;
         for k in looks::KINDS {
             let taken = days.iter().filter_map(|d| d.look_file(k)).any(|(f, icon)| s.load_look(&f, icon).is_ok_and(|l| l.0 == k));
+            inherited |= taken;
             if !taken {
                 s.adjust(&match k {
                     Kind::Sharpening => Settings::Sharpening(sharpening.clone()),
@@ -203,6 +213,9 @@ impl Pipeline<'_> {
                 s.adjust(&Settings::Sharpening(own))?;
             }
         }
+        let base: Pair = s.in_use()?;
+        s.last = inherited.then(|| base.clone());
+        s.start = Some(if inherited { Start { id: LAST.into(), base, dials: Default::default() } } else { s.usual_start() });
         Ok(())
     }
 
@@ -220,6 +233,7 @@ impl Pipeline<'_> {
             d.close_versions(&used);
             Ok(())
         })?;
+        self.stack(s)?;
         while let Some(stage) = s.first_stale() {
             go_on(self.stop)?;
             let (n, t) = (s.lacking(stage).len(), Instant::now());
@@ -239,6 +253,38 @@ impl Pipeline<'_> {
             r?;
             ensure!(s.is_current(stage), "the stage \"{stage}\" ended without all its files");
         }
+        self.extras(s, &|x| (self.events)(Event::Extras(x))).map_err(|e| {
+            if e.is::<Stopped>() {
+                e
+            } else {
+                e.context("The video is ready, but not everything besides it")
+            }
+        })
+    }
+
+    /// Stacks the videos of the kept frames that are only rough pictures so far, and measures them again.
+    fn stack(&self, s: &mut Session) -> Result<()> {
+        let (todo, _) = videos::to_stack(s);
+        if !todo.is_empty() {
+            (self.events)(Event::Stacking(todo.len(), 0.0));
+            videos::stack_these(&s.stacks, &todo, self.stop, &|x| (self.events)(Event::Stacking(todo.len(), x)))?;
+        }
+        // also those of a run that was stopped right here
+        let Some(m) = videos::made(&s.stacks).filter(|m| m.rough_first) else { return Ok(()) };
+        let way = |f: &str| m.stacked.get(f).map(|h| videos::name_of(*h));
+        if s.frames.iter().all(|f| f.way == way(&f.name)) {
+            return Ok(());
+        }
+        let found = scan::scan(&s.source, &s.stacks, &s.rules, &|_, _| !self.stop.load(Ordering::Relaxed));
+        let found = go_on(self.stop).and(found)?;
+        s.take_stacks(found.clone(), &way);
+        Session::update(&s.dir, |d| {
+            d.take_stacks(found, &way);
+            Ok(())
+        })?;
+        let kept = s.kept().count();
+        self.note(format!("{} videos stacked with {}", todo.len(), videos::name_of(m.how)));
+        ensure!(kept >= 2, "only {kept} frames are kept: nothing to make a video of");
         Ok(())
     }
 
@@ -478,7 +524,10 @@ impl Pipeline<'_> {
             looks: s.looks.used(),
             frames: self.names(s),
             at: looks::now(),
+            fps: Some(s.video.fps),
         });
+        let name = s.start().map_or(OWN.into(), |x| x.id);
+        s.note_look(&s.looks.used(), start::name_of(&name).into(), looks::now());
         Ok(())
     }
 }
@@ -487,7 +536,7 @@ impl Pipeline<'_> {
 #[cfg(unix)]
 mod tests {
     use super::*;
-    use crate::Stopped;
+
     use std::os::unix::fs::PermissionsExt;
     use sunlapse_core::scan::{Rules, Scan};
     use sunlapse_core::session::{Quality, Verdict};
@@ -532,6 +581,7 @@ mod tests {
             rotate: false,
             roll: 0.0,
             apart: None,
+            way: None,
             verdict: Verdict::keep(),
         };
         let scan = Scan { frames: (0..40).map(frame).collect(), ..Scan::default() };
