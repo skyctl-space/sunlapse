@@ -182,15 +182,33 @@ fn lanes(dir: &Path) -> Vec<(Option<f64>, Vec<PathBuf>)> {
     let mut all: Vec<_> = folders.iter().map(|f| (told(f), stacks(f), f)).filter(|l| !l.1.is_empty()).collect();
     if all.iter().any(|l| l.0.is_none()) {
         // without notes the brightness has to tell
-        let level = |p: &PathBuf| {
-            let (w, h, d) = picture::read(p).ok()?;
-            Some(d.iter().step_by((w * h / 50_000).max(1)).filter(|v| v.is_finite()).map(|v| *v as f64).sum::<f64>())
-        };
-        all.sort_by_cached_key(|l| (level(&l.1[0]).unwrap_or(f64::MAX) as u64, l.2.clone()));
+        let light = brightness(&all.iter().map(|l| l.1[0].as_path()).collect::<Vec<_>>());
+        let mut order: Vec<_> = light.into_iter().zip(all).collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1 .2.cmp(b.1 .2)));
+        all = order.into_iter().map(|l| l.1).collect();
         return all.into_iter().map(|l| (None, l.1)).collect();
     }
     all.sort_by(|a, b| a.0.unwrap_or(0.0).total_cmp(&b.0.unwrap_or(0.0)).then_with(|| a.2.cmp(b.2)));
     all.into_iter().map(|l| (l.0, l.1)).collect()
+}
+
+/// How bright stacks of one round are beside each other. The recorder writes 0 where a long exposure is too bright, which is most of the
+/// Sun: only what all of them have is compared.
+fn brightness(stacks: &[&Path]) -> Vec<f64> {
+    const FEWEST: usize = 500;
+    let all: Vec<Vec<f32>> = stacks.iter().map(|p| picture::read(p).map_or(vec![], |p| p.2)).collect();
+    let n = all.iter().map(Vec::len).min().unwrap_or(0);
+    let step = (n / 200_000).max(1);
+    let shared: Vec<usize> = (0..n).step_by(step).filter(|i| all.iter().all(|d| d[*i] > 0.0 && d[*i].is_finite())).collect();
+    let sum = |d: &Vec<f32>| -> f64 {
+        let valid = |v: &f32| if v.is_finite() { *v as f64 } else { 0.0 };
+        match (d.is_empty(), shared.len() >= FEWEST && all.iter().all(|x| x.len() == n)) {
+            (true, _) => f64::MAX,
+            (_, true) => shared.iter().map(|i| valid(&d[*i])).sum(),
+            _ => d.iter().map(valid).sum::<f64>() / d.len() as f64,
+        }
+    };
+    all.iter().map(sum).collect()
 }
 
 /// The longer exposures of the same round, and how many times longer each one is.
@@ -1094,11 +1112,13 @@ mod tests {
                 let lanes = r#"[{"name":"Long one","exposure_us":54136.0},{"name":"disc","exposure_us":6767.0}]"#;
                 std::fs::write(rec.join("session.json"), format!(r#"{{"details":{{"lanes":{lanes}}}}}"#)).unwrap();
             }
-            for (lane, level, rounds) in [("disc", 100.0, 1..4), ("Long_one", 800.0, 1..3)] {
+            // the recorder writes 0 where the long exposure is too bright: over all it has less light
+            let picture = |level: f32, masked: usize| (0..80 * 80).map(|i| if i < masked { 0.0 } else { level }).collect::<Vec<f32>>();
+            for (lane, light, rounds) in [("disc", picture(100.0, 0), 1..4), ("Long_one", picture(800.0, 5800), 1..3)] {
                 std::fs::create_dir_all(st.join(format!("lane-{lane}"))).unwrap();
                 for c in rounds {
                     let p = st.join(format!("lane-{lane}/stack_{lane}_c{c:03}.fits"));
-                    sunlapse_stacks::fits::write(&p, 8, 8, &[level; 64], true, &[]).unwrap();
+                    sunlapse_stacks::fits::write(&p, 80, 80, &light, true, &[]).unwrap();
                     std::fs::write(p.with_file_name(format!("._stack_{lane}_c{c:03}.fits")), b"x").unwrap();
                 }
             }
