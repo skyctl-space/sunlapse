@@ -6,160 +6,78 @@
 <title>SunLapse</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="empty">
+<body data-screen="start">
 <svg hidden>
-  <symbol id="i-down" viewBox="0 0 9 6"><path d="M1 1l3.5 3.5L8 1"/></symbol>
-  <symbol id="i-next" viewBox="0 0 7 12"><path d="M1.5 1.5L5.5 6l-4 4.5"/></symbol>
-  <symbol id="i-prev" viewBox="0 0 7 12"><path d="M5.5 1.5L1.5 6l4 4.5"/></symbol>
-  <symbol id="i-check" viewBox="0 0 11 11"><path d="M1.5 6L4.3 8.8 9.5 2.5"/></symbol>
-  <symbol id="i-new" viewBox="0 0 11 11"><path d="M5.5 4.4a1.1 1.1 0 1 0 .01 0z"/></symbol>
-  <symbol id="i-busy" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 4.3 4.3"/></symbol>
-  <symbol id="i-wait" viewBox="0 0 11 11"><path d="M5.5 1.2a4.3 4.3 0 1 0 .01 0zM5.5 3.2v2.5l1.8 1"/></symbol>
-  <symbol id="i-old" viewBox="0 0 11 11"><path d="M5.5 1v5.2M5.5 8.6v1.2"/></symbol>
-  <symbol id="i-cross" viewBox="0 0 11 11"><path d="M2 2l7 7M9 2l-7 7"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 11 11"><path d="M5.5 1.5v8M1.5 5.5h8"/></symbol>
-  <symbol id="i-minus" viewBox="0 0 11 11"><path d="M1.5 5.5h8"/></symbol>
-  <symbol id="i-out" viewBox="0 0 11 11"><path d="M4.5 2H2v7h7V6.5M6.5 1.5h3v3M9.3 1.7L5.2 5.8"/></symbol>
-  <symbol id="i-gear" viewBox="0 0 16 16"><path d="M8 5.6a2.4 2.4 0 1 0 .01 0zM6.9 1.6h2.2l.4 1.9 1.4.8 1.8-.6 1.1 1.9-1.4 1.3v1.6l1.4 1.3-1.1 1.9-1.8-.6-1.4.8-.4 1.9H6.9l-.4-1.9-1.4-.8-1.8.6-1.1-1.9 1.4-1.3V6.9L2.2 5.6l1.1-1.9 1.8.6 1.4-.8z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></symbol>
+  <symbol id="i-right" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.5 3.4 3.4L13 4.8"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.6v6.6M8 12.8v.2"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3 8h10"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 16 16"><path d="M7 2.6a4.4 4.4 0 1 0 .01 0zM10.4 10.4l3.4 3.4"/></symbol>
+  <symbol id="i-out" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.3 2.7 7.5 8.5M6 3.5H2.8v9.7h9.7V10"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.8 12.8V3.4h4.4l1.4 1.8h6.6v7.6z"/></symbol>
 </svg>
 
 <header>
-  <button id="day" class="menu" aria-expanded="false" aria-controls="day-menu"><b>…</b><svg class="i"><use href="#i-down"/></svg></button>
-  <div id="going" hidden>
-    <div id="bar" role="progressbar" aria-label="Making the video" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-    <span id="doing" class="num cut"></span><span id="doing-more" class="soft cut">You can go on working. Changes go into the next video.</span>
-  </div>
-  <p id="next" class="cut" role="status"></p>
-  <button id="video" class="menu" aria-expanded="false" aria-controls="video-menu"><span>Video</span><svg class="i"><use href="#i-down"/></svg></button>
-  <button id="run" class="pri">Update video</button>
-  <button id="stop" hidden>Stop</button>
+  <button id="to-days" class="flat"><svg class="i"><use href="#i-left"/></svg>Days</button>
+  <h1 id="title"></h1>
+  <span class="gap"></span>
   <button id="update" hidden></button>
-  <button id="help" aria-expanded="false" aria-controls="help-menu">Help</button>
-  <button id="gear" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
+  <button id="help" class="flat">Help and keys</button>
+  <button id="gear" class="flat">Settings</button>
 </header>
+<nav id="path" aria-label="From the recordings to the video"></nav>
+<div id="guide"><p id="say" role="status"></p><div id="then"></div><div id="made"></div></div>
+<div id="error" role="alert" hidden><span></span><button>Close</button></div>
 
 <main>
-  <section id="stage" aria-label="Picture">
-    <div id="tools">
-      <div id="steps" role="group" aria-label="Step shown"></div>
-      <button id="contrast" aria-pressed="false" title="Makes faint tiles and smudges obvious (C)">Local contrast</button>
-      <span class="gap"></span>
-      <div id="compare" class="seg" role="group" aria-label="Compare with the video">
-        <button data-v="before" title="As it is in the video (hold B)"><span class="long">In the video</span><span class="short">Video</span></button>
-        <button data-v="split" title="Both, with a line to drag">Split</button>
-        <button data-v="after" title="With the new settings">New</button>
-      </div>
-      <p id="crop-tip" class="soft cut">The frame shows what the exported video has. Drag it, or pinch to zoom.</p>
-      <span id="zoom-now" class="soft num"></span>
-      <div id="size" class="seg" role="group" aria-label="Size">
-        <button data-by="0.8" aria-label="Smaller" title="Smaller (−)"><svg class="i"><use href="#i-minus"/></svg></button>
-        <button data-v="0" title="The whole picture (Z)">Fit</button>
-        <button data-v="1" title="Every pixel, at the same place in all frames (Z, or double-click)">1:1</button>
-        <button data-by="1.25" aria-label="Larger" title="Larger (+)"><svg class="i"><use href="#i-plus"/></svg></button>
-      </div>
-    </div>
-    <div id="error" role="alert" hidden><span></span><button>Close</button></div>
-    <div id="viewer">
+  <section id="day" aria-label="The day">
+    <div id="stage">
       <canvas id="picture" role="img" aria-label="The frame"></canvas>
       <div id="split" hidden>
-        <i></i><span class="tag was">In the video</span><span class="tag is">New settings</span>
+        <i></i><span class="tag was">In the video</span><span class="tag is">New</span>
         <input type="range" min="2" max="98" value="50" aria-label="Where the two pictures meet">
       </div>
-      <div id="crop" tabindex="0" role="group" aria-label="The part of the picture that is exported. Arrows move it, plus and minus zoom." hidden>
+      <div id="crop" tabindex="0" role="group" aria-label="The part of the picture that is taken. Arrows move it, plus and minus zoom." hidden>
         <img id="mark" alt="" draggable="false" title="Drag to move the logo, pinch to change its size" hidden><i id="mark-size" title="Drag to change the size of the logo" hidden></i><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i>
       </div>
-      <p id="badge" role="status" hidden></p>
-      <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+      <div id="see"></div>
+      <div id="tools"></div>
+      <div id="wait" role="status" hidden></div>
     </div>
-    <div id="start">
-      <h1>Make a timelapse of a day</h1>
-      <p id="start-text"></p>
-      <div id="start-days"></div>
-      <button id="start-folder" hidden>Open a folder of stacks…</button>
-      <button id="start-settings" hidden>Open the settings</button>
-      <p id="start-help">New to SunLapse? <button class="link" data-page="walkthrough">Your first timelapse, step by step</button></p>
+    <aside id="panel" aria-label="What you can change here"></aside>
+    <div id="foot">
+      <div id="moves">
+        <button id="play" title="Play or stop (Space)" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M4.5 2.8v10.4L13 8z"/><path class="q" d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg></button>
+        <b id="clock" class="num"></b><span id="about-frame" class="soft cut"></span>
+        <button id="unselect" class="flat" hidden>Clear the selection</button>
+        <span class="gap"></span>
+        <button id="slow" class="flat" title="How fast it plays here. The video keeps its own speed"></button>
+        <button id="undo" class="flat" disabled>Undo</button>
+        <button id="problem" title="The next frame that was left out or looks worse (N)">Next problem</button>
+        <button id="leave" title="X">Leave out</button>
+      </div>
+      <canvas id="time" tabindex="0" role="slider" aria-label="The day" aria-valuemin="1"></canvas>
+      <div id="legend" class="soft"><span><i class="kept"></i>kept, higher is sharper</span><span><i class="check"></i>to check</span><span><i class="out"></i>left out</span><span class="gap"></span><span>Drag to look, Shift and drag to select</span></div>
     </div>
   </section>
-
-  <aside>
-    <div id="tabs" role="tablist">
-      <button role="tab" id="tab-frames" aria-controls="frames">Frames <span class="num" id="n-out"></span></button>
-      <button role="tab" id="tab-sharpening" aria-controls="adjust">Sharpening <span class="blue" id="note-sharpening"></span></button>
-      <button role="tab" id="tab-color" aria-controls="adjust">Color <span class="blue" id="note-color"></span></button>
-      <button role="tab" id="tab-export" aria-controls="adjust">Export</button>
-    </div>
-    <div id="frames" role="tabpanel" aria-labelledby="tab-frames">
-      <div id="list"></div>
-      <div id="size-line" class="soft"><p></p><button id="realign" hidden></button>
-        <div id="order" hidden><label title="Tells SunLapse what edge to look for, and what may change without being a fault">Pictures of <select id="order-of"></select></label><label>Sorted by <select id="order-by"></select></label><p id="order-note"></p>
-          <label id="order-time">Minutes between two pictures <input id="order-minutes" type="number" min="0.01" max="1440" step="any" placeholder="?"></label></div>
-        <label id="average" hidden title="Averaged pictures have less noise, so they can be sharpened more. What changes within these minutes gets softer">Average with neighbors <select><option value="0">not at all</option></select></label>
-        <div id="videos" hidden><p></p><label title="How many frames of each video are kept, the sharpest first, and whether the whole picture or many small patches are aligned">Stack again with <select></select></label><button title="Makes another day. This one stays as it is">Stack the videos</button></div>
-        <p id="field" hidden></p><button id="derotate" hidden></button>
-        <p id="colors" hidden></p><button id="join" hidden></button></div>
-    </div>
-    <div id="adjust" role="tabpanel">
-      <div id="best" role="group" aria-label="Sharp frames to adjust on"></div>
-      <div id="knobs"></div>
-      <div id="export-end" hidden></div>
-      <div id="revert-line"><button id="revert">Go back to the video’s settings</button></div>
-    </div>
-  </aside>
+  <section id="list" aria-label="Days"></section>
 </main>
+<div id="toast" role="status" hidden><span></span><button class="flat"></button></div>
 
-<footer>
-  <div id="transport">
-    <button id="play" title="Play or pause (Space)" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M4 2.5v11l9-5.5z"/><path class="q" d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg></button>
-    <div id="speeds" class="seg" role="group" aria-label="Frames per second"></div>
-    <span id="clock" class="num"></span>
-    <span id="say" class="cut"></span>
-    <button id="unselect" class="flat" hidden>Clear selection</button>
-    <div class="pair"><button id="prev" aria-label="Previous frame with a problem" title="Previous problem (Shift+N)"><svg class="i"><use href="#i-prev"/></svg></button><button id="problem" title="N">Next problem</button></div>
-    <button id="undo" disabled>Undo</button>
-    <button id="toss" title="X">Leave out</button>
-  </div>
-  <canvas id="time" tabindex="0" role="slider" aria-label="Frame" aria-valuemin="1"></canvas>
-  <div id="legend" class="soft">
-    <span><i class="kept"></i>kept, by sharpness</span><span><i class="check"></i>to check</span><span><i class="out"></i>left out</span><span><i class="best"></i>sharp, to adjust on</span><span id="legend-new"><i class="new"></i>has the new settings</span>
-    <span class="gap"></span><span>Drag to move, Shift+drag to select</span>  </div>
-</footer>
-
-<div id="day-menu" class="pop" hidden><h3>Days</h3><div id="days"></div><button class="row" id="open-folder"><span>Open a folder of stacks…</span></button><div id="disk"></div></div>
-<div id="video-menu" class="pop" hidden>
-  <p></p>
-  <button class="row" data-do="full"><span>Play</span><span class="soft num"></span></button>
-  <button class="row" data-do="show"></button>
-  <button class="row" data-do="export"><span>Export a copy, or its pictures…</span></button>
-</div>
-<div id="help-menu" class="pop" hidden>
-  <button class="row" id="show-around"><span>Show me around</span></button>
-  <button class="row" data-page="walkthrough"><span>Your first timelapse</span><svg class="i soft"><use href="#i-out"/></svg></button>
-  <button class="row" data-page="guide"><span>Guide</span><svg class="i soft"><use href="#i-out"/></svg></button>
-  <button class="row" id="open-about"><span>About SunLapse</span></button>
-  <h3>Keys</h3>
-  <dl>
-    <dt>Space</dt><dd>play or pause</dd>
-    <dt>← →</dt><dd>one frame; with Shift, select</dd>
-    <dt>X</dt><dd>leave out or take back</dd>
-    <dt>N</dt><dd>next problem; Shift+N the one before</dd>
-    <dt>S</dt><dd>next sharp frame to adjust on</dd>
-    <dt>1 2 3 4</dt><dd>which step is shown</dd>
-    <dt>+ −</dt><dd>zoom; or pinch, or the wheel with <span id="key-wheel"></span></dd>
-    <dt>Z</dt><dd>every pixel, and back; or double-click</dd>
-    <dt>B</dt><dd>hold to see what the video has</dd>
-    <dt>C</dt><dd>local contrast</dd>
-    <dt id="key-undo"></dt><dd>undo</dd>
-    <dt id="key-settings"></dt><dd>settings</dd>
-  </dl>
-</div>
-<div id="spot" hidden></div>
-<div id="tour" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-text" hidden>
-  <h2 id="tour-title"></h2><p id="tour-text"></p>
-  <div><span class="soft num"></span><button class="flat">Skip</button><button>Back</button><button class="pri">Next</button></div>
-</div>
+<dialog id="sheet" aria-labelledby="sheet-title"><h2 id="sheet-title"></h2><div id="sheet-body"></div><p id="sheet-error" class="coral" role="alert" hidden></p><div class="ends"></div></dialog>
+<dialog id="settings" aria-labelledby="set-title">
+  <h2 id="set-title">Settings</h2>
+  <div id="set-rows"></div>
+  <p id="set-error" class="coral" role="alert" hidden></p>
+  <div class="ends"><span id="set-file" class="soft cut"></span><button id="set-done" class="pri">Done</button></div>
+</dialog>
 <dialog id="about" aria-labelledby="about-title">
   <img src="icon.png" alt="" width="84" height="84">
-  <h1 id="about-title">SunLapse</h1>
+  <h2 id="about-title">SunLapse</h2>
   <p id="about-version" class="soft"></p>
   <p>From a day of solar stacks to a timelapse.</p>
   <div class="links"><button data-page="project">Project on GitHub</button><button data-page="issues">Report a problem</button><button data-page="sponsor"><span class="heart" aria-hidden="true">♥</span> Sponsor</button></div>
@@ -168,23 +86,26 @@
   <div class="links"><button id="about-update">Look for a new version</button><button id="about-close" class="pri">Close</button></div>
 </dialog>
 <dialog id="update-box" aria-labelledby="update-title">
-  <h1 id="update-title"></h1>
+  <h2 id="update-title"></h2>
   <p id="update-notes"></p>
   <p><button class="link" data-page="releases">Everything that is new</button></p>
   <p id="update-state" class="soft num" role="status"></p>
   <p id="update-error" class="coral" role="alert" hidden><span></span><button class="link" data-page="releases">Download it instead</button></p>
-  <div class="end"><button id="update-later">Later</button><button id="update-now" class="pri" autofocus></button></div>
+  <div class="ends"><button id="update-later">Later</button><button id="update-now" class="pri" autofocus></button></div>
 </dialog>
-<dialog id="settings" aria-labelledby="set-title">
-  <h1 id="set-title">Settings</h1>
-  <p id="set-text" class="soft"></p>
-  <div id="set-rows"></div>
-  <p id="set-error" class="coral" role="alert" hidden></p>
-  <div id="set-end"><span class="soft cut"></span><button class="pri">Done</button></div>
-</dialog>
-<script src="app.js"></script>
-<script src="export.js"></script>
+
+<script src="base.js"></script>
+<script src="picture.js"></script>
+<script src="frames.js"></script>
+<script src="adjust.js"></script>
+<script src="look.js"></script>
+<script src="stacks.js"></script>
+<script src="video.js"></script>
+<script src="path.js"></script>
+<script src="days.js"></script>
+<script src="settings.js"></script>
 <script src="help.js"></script>
 <script src="update.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,164 @@
+'use strict';
+// The path from the pictures to the video: its stations, the one button that starts the work, what will be made, a sentence that guides, and the work.
+const STATION = { stacks: 'Stacks', frames: 'Frames', look: 'Look', video: 'Video', done: 'Finished' };
+const STEP = { stack: 'Stack', align: 'Align', sharpen: 'Sharpen', color: 'Color', video: 'Video', more: '' };
+const stations = () => [...(s ? s.videos?.new : opening?.videos) ? ['stacks'] : [], 'frames', 'look', 'video', 'done'];
+/** A trial stack makes room for everything else; all other work has to come to its end first. */
+const isBusy = () => work.running && !(work.trying && work.doing);
+const runsHere = () => isBusy() && !work.trying && !work.export && !work.opening && s?.date === work.date;
+const stepOf = id => s.plan.steps.find(x => x.id === id) ?? {};
+const copiesAndFiles = (e = s.extras) => e.copies.length && e.files ? 'copies and files' : e.files ? 'files' : e.copies.length === 1 ? 'copy' : 'copies';
+
+/** What is decided but not in the video yet, by the station where that was. */
+function news() {
+  const n = {}; if (!s?.video) return n;
+  const x = s.extras, more = [x.copies.some(c => !c.current) && (x.copies.length === 1 ? 'a copy' : 'copies'), x.files && !x.files.current && 'files'];
+  if (stepOf('stack').todo && stepOf('stack').frames >= stepOf('stack').of) n.stacks = 'another way of stacking';
+  if (s.frames.some(f => f.in_video !== f.verdict.keep)) n.frames = 'other frames';
+  if (differs()) n.look = 'another look';
+  const v = [s.video.fps != null && Math.abs(s.video.fps - s.fps) > .001 && 'another speed', ...more].filter(Boolean); if (v.length) n.video = listed(v);
+  if (s.plan.todo && !Object.keys(n).length) n.frames = 'other settings for the frames';
+  return n;
+}
+
+// ---- the stations and the button --------------------------------------------------------------------------------------------------
+function says(id) {
+  const w = s.extras, copies = wants.copies.length;
+  switch (id) {
+    case 'stacks': return howName(s.videos.how);
+    case 'frames': return `${kept().length} of ${s.frames.length}`;
+    case 'look': return lookSays();
+    case 'video': return [lengthAt(s.fps), copies && count(copies, 'copy', 'copies'), wants.files && 'files'].filter(Boolean).join(' + ');
+    default: return runsHere() ? 'being made' : !s.video ? 'not yet' : s.plan.todo ? 'not updated' : 'up to date';
+  }
+}
+const leftNow = () => work.left ?? work.plan?.reduce((a, x) => a + x.seconds * (1 - x.part), 0) ?? null;
+function leftSays() { const t = leftNow(); return t == null ? `${Math.round((work.part ?? 0) * 100)} %` : t < 1.5 ? 'almost ready' : `${lasting(t)} left`; }
+/** The button: what it does now, and its second line. Nothing to do, no button. */
+function button() {
+  if (!s) return { id: 'wait', name: 'Make the video', off: true, sub: '…' };
+  if (isBusy() && !work.trying) {
+    const other = work.date !== s.date;
+    return { id: 'stop', name: stopping ? 'Stopping…' : 'Stop', off: stopping, title: other ? 'One at a time: this day’s video can be started when the other one is ready' : work.export ? 'Ends the saving' : 'What is finished is kept, and the next start goes on from there', sub: work.opening ? 'reading the pictures' : `${other ? `${called(work.date)}, ` : ''}${leftSays()}` };
+  }
+  const p = s.plan; if (!p.todo && !unsaved && !loose) return null;
+  const only = p.steps.every(x => x.todo === (x.id === 'more'));
+  return { id: 'run', name: !s.video ? 'Make the video' : only ? `Make the ${copiesAndFiles()}` : 'Update the video', off: isBusy() || !kept().length, title: isBusy() ? 'One moment: PixInsight colors one frame' : !kept().length ? 'All frames are left out' : `${CMD}+Return`, sub: about(p.seconds) };
+}
+function path() {
+  const nav = $('path'); nav.hidden = !s && !opening; if (nav.hidden) return;
+  const list = stations(), n = news(), b = button(), fin = tab === 'done' || !!s?.video;
+  fillIn(nav, JSON.stringify([list, tab, !!s, fin, Object.keys(n), b && [b.id, b.name, b.off, b.title]]), () => {
+    const one = id => el('button', { className: 'st', disabled: !s || id === 'done' && !fin, data: { id: 'st ' + id, station: id }, aria: tab === id ? { current: 'step' } : {}, onclick: () => station(id) }, el('b', { textContent: STATION[id] }), el('span'), n[id] && el('i', { className: 'new', title: 'Not in the video yet' }));
+    return [list.slice(0, -1).map((id, k) => [k > 0 && icon('right'), one(id)]), el('div', { className: 'tail' + (b ? '' : ' short') }, icon('right'),
+      b && [el('button', { className: 'go' + (b.id === 'stop' ? '' : ' pri'), disabled: b.off, title: b.title ?? '', data: { id: 'go' }, onclick: () => b.id === 'stop' ? halt() : run() }, el('b', { textContent: b.name }), el('span')), icon('right')], one('done'))];
+  });
+  for (const e of nav.querySelectorAll('.st')) { const t = s ? says(e.dataset.station) : '…', x = e.querySelector('span'); if (x.textContent !== t) { x.textContent = t; e.title = s ? t : ''; } }
+  const x = nav.querySelector('.go span'); if (x && x.textContent !== b.sub) x.textContent = b.sub;
+}
+/** Goes to another station. */
+const rolled = new Set();
+function station(id) {
+  if (!s || id === tab || !stations().includes(id) || id === 'done' && !s.video) return;
+  const was = tab; if (playing && (was === 'done' || id === 'done')) play(false);
+  tab = id; compare = 'new'; holding = false; shown = 'both'; from = null; toast(); built = ''; $('panel').scrollTop = 0;
+  if (id === 'video' && cutNow() == null) active = wants.copies.length ? 0 : wants.files ? 'files' : null;
+  if (id === 'done' && !s.frames[at].in_video) at = reel().find(i => i >= at) ?? reel()[0] ?? at;
+  refresh();
+  if (id === 'done') { if (!calm.matches) play(true); } else if (id === 'frames' && was === 'stacks' && !s.video && !rolled.has(s.date)) { rolled.add(s.date); at = kept()[0] ?? 0; roll = true; draft(); }
+}
+
+// ---- the sentence, and what will be made --------------------------------------------------------------------------------------------
+function sentence() {
+  if (!s) return opening ? ['SunLapse reads everything and makes a small draft. There is nothing to do yet.'] : [homeSays()];
+  const p = s.plan, night = s.videos?.new, w = word(), full = id => stepOf(id).todo && stepOf(id).frames >= stepOf(id).of, bad = those(rejected).length, copies = wants.copies.length;
+  if (work.running && work.opening && work.date === s.date) return ['The pictures are read again. Then the draft is made anew.'];
+  if (runsHere()) return [begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'Everything is being made now, without more questions. You can look at another day meanwhile.'];
+  if (work.running && work.export && work.exports !== 'still') return [`${work.exports === 'pictures' ? 'The files are' : 'The copy is'} being saved in ${nameOf(folderOf(work.export))}.`];
+  if (isFinding() && work.date === s.date) return [`SunLapse tries 12 ways of stacking on five of the videos, ${leftSays()}. You can go on meanwhile. Starting the video ends it.`];
+  if (s.video && p.todo) {
+    const n = Object.values(news()), z = s.size.aligned, size = z && (Math.abs(z.w - s.size.now.w) > 1 || Math.abs(z.h - s.size.now.h) > 1), some = stepOf('align').frames;
+    return [`Not in the video yet: ${listed(n)}. ` + (full('stack') ? 'With new stacks everything is made again.' : full('align') ? size ? 'The picture gets another size, so everything is made again.' : 'Everything is made again.' : full('sharpen') ? 'All but the alignment is made again.' : full('color') ? 'Only color and video are made again.'
+      : stepOf('align').todo || stepOf('sharpen').todo || stepOf('color').todo ? `Only ${some === 1 ? `this ${w}` : some ? `these ${some} ${w}s` : `some ${w}s`} and the video are made.` : stepOf('video').todo ? 'Only the video is made again.' : `Only the ${copiesAndFiles()} ${s.extras.copies.length + !!s.extras.files === 1 && !s.extras.files ? 'is' : 'are'} made. The video stays.`)];
+  }
+  if (tab === 'done') return ['Your video is ready. To change something, go to Frames, Look or Video. Nothing is made until you say so.'];
+  if (s.video) return [{ frames: 'Leave frames out or take them back. You see at once what that means for the video.', look: 'Change the look. The video keeps the old one until you update it.', video: 'Another speed, a copy, or files for other programs.', stacks: 'Other stacks make everything again.' }[tab]];
+  if (tab === 'stacks') return ['Compare the trial stacks. If you are not sure, keep what SunLapse suggests.', 'frames'];
+  if (tab === 'frames') return [`This is a ${night ? 'rough draft of the night' : 'small draft of your day'}. ${bad ? `${count(bad, `bad ${w}`)} ${bad === 1 ? 'is' : 'are'} already left out. If another one disturbs you, stop there and leave it out.` : `No ${w} was left out. If one disturbs you, stop there and leave it out.`}`, 'look'];
+  if (tab === 'look') return [`Choose how it should look, and check it on a sharp and on a poor frame. Play shows the whole ${night ? 'night' : 'day'} with it.`, 'video'];
+  const more = [copies && (copies === 1 ? 'the copy' : `the ${copies} copies`), wants.files && 'the files'].filter(Boolean);
+  return [more.length ? `${big(listed(more))} ${copies === 1 && !wants.files ? 'is' : 'are'} made in the same go. When you are ready, press “Make the video”.` : 'Do you need a copy for your phone, or files for other programs? If not, press “Make the video”.'];
+}
+function guide() {
+  const [t, next] = sentence(), quiet = mem.guide === false && !!s, p = s?.plan, mine = runsHere(), row = s && (mine || p.todo && !(isBusy() && !work.trying && work.date === s.date));
+  if ($('say').textContent !== t) $('say').textContent = t;
+  $('say').hidden = quiet; $('guide').hidden = quiet && !row;
+  fillIn($('then'), String(quiet || next), () => !quiet && next ? el('button', { className: 'next', data: { id: 'next' }, onclick: () => station(next) }, `Next: ${STATION[next]}`, icon('right')) : null);
+  const ids = row ? Object.keys(STEP).filter(id => p.steps.some(x => x.id === id) || mine && work.plan.some(x => x.id === id)) : [], of = id => mine ? work.plan.find(x => x.id === id) : p.steps.find(x => x.id === id && x.todo);
+  fillIn($('made'), JSON.stringify([ids.map(id => [id, !!of(id)]), mine, p?.first, row && copiesAndFiles()]), () => row && [el('span', { className: 'cap', textContent: mine ? 'Being made' : p.first ? 'Will be made' : 'Made again' }),
+    el('ul', { className: 'work' }, ids.map(id => el('li', { className: !of(id) ? '' : mine || p.first ? 'todo' : 'again', data: { step: id } }, el('b', { textContent: STEP[id] || big(copiesAndFiles()) }), el('span'), el('i'))))]);
+  for (const e of $('made').querySelectorAll('li')) {
+    const x = of(e.dataset.step), some = x && !mine && e.dataset.step !== 'more' && x.frames < stepOf(e.dataset.step).of, part = mine ? x?.part ?? 0 : 0, words = !x ? 'stays' : part >= 1 ? 'made' : part > 0 ? `${Math.round(part * 100)} %` : some ? count(x.frames, word()) : seconds(x.seconds);
+    if (e.children[1].textContent !== words) e.children[1].textContent = words;
+    e.style.setProperty('--p', part); e.classList.toggle('doing', part > 0 && part < 1); e.classList.toggle('done', part >= 1);
+  }
+}
+
+// ---- the work ---------------------------------------------------------------------------------------------------------------------
+let begun = null, stopping = false, timer = 0, startedAt = 0; // begun: which day, what was decided for it then, and where the user was
+/** All that the video depends on. */
+const decided = () => JSON.stringify([s.frames.map(f => +f.verdict.keep).join(''), saved.sharpening, saved.color, s.fps, wantsOf(s), s.videos?.how, s.field?.back, s.colors?.joined, s.average?.minutes, s.subject]);
+/** Begins something long, once what was changed is saved. */
+async function start(name, args) { if (playing) play(false); await flush(); await call(name, args); startedAt = performance.now(); stopping = false; await poll(); if (s) refresh(); }
+const run = attempt(async from => {
+  if (!s || isBusy()) return;
+  await flush(); if (!s.plan.todo && !from) return;
+  begun = { date: s.date, sign: decided(), tab }; toast(); await start('run', { date: s.date, from });
+});
+const halt = attempt(async () => {
+  if (!work.running || performance.now() - startedAt < 700) return; // a double click on the button that starts it
+  stopping = true; path(); await call('stop'); await poll();
+});
+/** Waits for the end of something short that was begun just now. */
+async function finished() { await poll(); while (work.running) await sleep(60); if (work.error) throw work.error; }
+
+async function poll() {
+  clearTimeout(timer);
+  let w; try { w = await call('work'); } catch (e) { return fail(e); }
+  const was = work, ended = w.runs !== was.runs && !w.running; work = w;
+  if (runsHere() && begun?.date !== w.date) begun = { date: w.date, sign: decided(), tab: null }; // it was begun before the window was loaded
+  if (ended) { stopping = false; await over(was.running ? was : w).catch(fail); }
+  moving();
+  if (work.running) { clearTimeout(timer); timer = setTimeout(poll, 250); }
+}
+/** Shows how far it is. */
+function moving() {
+  if (opening && !s) reading();
+  if (!s && !opening) homeMoves();
+  path(); guide(); if (!s) return;
+  if (!playing) { panel(); see(); tools(); }
+}
+/** Something came to its end: well, stopped, or with an error. */
+async function over(was) {
+  const w = work, here = s?.date === w.date, well = !w.error && !w.stopped;
+  if (w.error && !(w.exports === 'still' && w.export)) fail(w.error);
+  if (w.export) { if (w.exports !== 'still') { if (well) exported(); else if (w.stopped) toast('Stopped. Nothing was saved.'); } return; }
+  if (opening?.reads && w.opening) { const last = opening.back; opening = null; if (well || last) return open(well ? w.date : last); refresh(); return loadDays(); }
+  if (!here) {
+    if (!s) loadDays();
+    if (well && !w.trying && !w.opening) toast(`The video of ${called(w.date)} is ready`, ['Open', () => open(w.date)]);
+    begun = null; return;
+  }
+  turn++; if (!(was.trying && was.doing)) edition++;       // a trial stack changes nothing of what is shown now
+  await reload();
+  if (was.trying) {
+    if (was.doing === 'Trying settings' && s.videos?.best && well && !isHow(s.videos.best, s.videos.how)) { await chooseWay(s.videos.best); toast(`${howName(s.videos.best)} suits these videos best, so it is chosen now`, true); }
+    refresh(); return tryStack();
+  }
+  if (w.opening) { forget(); refresh(); return; }
+  if (w.stopped) toast('Stopped. What is finished is kept, and the next start goes on from there.');
+  else if (well) {
+    if (begun?.sign === decided() && begun.tab === tab && !unsaved && !isOpen()) station('done'); else toast('Your video is ready', ['Show', () => station('done')]);
+  }
+  begun = null; refresh();
+}
