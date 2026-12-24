@@ -36,7 +36,7 @@ Opening other programs and choosing files only work in the app: `cargo tauri dev
 
 The table in the [README](README.md#inside) has the crates. The [decisions](docs/adr/README.md) tell why it is built this way; add one when you decide something that the code alone does not explain.
 
-`stack-sharpen` and `tone-curves` do what parts of ImPPG and other programs do, and are MIT. Write them from published methods and by comparing results, never from ImPPG's source, which is GPL (ADR 0008). `cargo run --release -p sunlapse-develop --example compare` compares them with files that such programs made.
+`stack-sharpen`, `wavelet-layers`, `stack-denoise`, `color-align` and `tone-curves` do what parts of ImPPG and other programs do, and are MIT. Write them from published methods and by comparing results, never from ImPPG's source, which is GPL (ADR 0008). `cargo run --release -p sunlapse-develop --example compare` compares them with files that such programs made.
 
 `disc-roll` was made without a real recording from an alt-azimuth mount. This makes a day of artificial stacks, with the true angles in `truth.csv`:
 

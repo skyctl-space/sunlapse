@@ -64,6 +64,9 @@ SunLapse is in beta. It has been used on a Mac, with one telescope and one camer
 | [`limb-align`](crates/align) | Finds the edge of the Sun or the Moon, also in an eclipse, or the outline of a planet, and places it to a fraction of a pixel; no dependencies |
 | [`disc-roll`](crates/roll) | Measures how the solar disc turns in the picture over a day |
 | [`stack-sharpen`](crates/sharpen) | Lucy-Richardson deconvolution and unsharp masks |
+| [`wavelet-layers`](crates/wavelets) | Sharpens by the size of the details, with a noise limit for each size and no rings at the edge |
+| [`stack-denoise`](crates/denoise) | Takes noise out before the sharpening, with non-local means |
+| [`color-align`](crates/colors) | Lays red and blue on green, which the air has pulled apart, to a small fraction of a pixel |
 | [`tone-curves`](crates/tone) | Curves, histograms and local contrast |
 | [`sunlapse-develop`](crates/develop) | The adjustments: how they are saved, imported, and applied step by step |
 | [`sunlapse-stacks`](crates/stacks) | Grades the stacks and reads SkyCtl's notes about them; copied from SkyCtl and compared with it in a test |
@@ -73,7 +76,7 @@ SunLapse is in beta. It has been used on a Mac, with one telescope and one camer
 | [`sunlapse-review`](crates/review) | What the review window shows and does, and its interface |
 | [`sunlapse-app`](crates/app) | The window (Tauri) |
 
-`limb-align`, `disc-roll`, `stack-sharpen` and `tone-curves` depend on nothing else here and can be used in other programs.
+`limb-align`, `disc-roll`, `stack-sharpen`, `wavelet-layers`, `color-align` and `tone-curves` depend on nothing else here and can be used in other programs. `stack-denoise` needs only `wavelet-layers`.
 
 Why it works this way is written down in the [decisions](docs/adr/README.md). How to build, test and change it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -20,8 +20,8 @@ const BARS: usize = 158;
 /// How much wider the dark part is drawn when it is widened (see `curve`): curves for the Sun have most of their points there.
 const WIDE: f32 = 2.5;
 
-/// A frame's file as it was when it was read.
-type From = (PathBuf, Option<SystemTime>);
+/// A frame's file as it was when it was read, and by how much its colors were moved after that.
+type From = (PathBuf, Option<SystemTime>, fits::Apart);
 
 /// Pictures by their number, the latest last.
 #[derive(Default)]
@@ -53,12 +53,21 @@ fn input(s: &Session, f: &Frame) -> Result<(From, bool)> {
     let p = if stack { f.source.clone() } else { aligned };
     let time = p.metadata().and_then(|m| m.modified()).ok();
     ensure!(time.is_some(), "This frame cannot be shown with the new settings: its stack is not there ({}). Is its drive connected?", p.display());
-    Ok(((p, time), stack))
+    let apart = if stack { s.apart(f) } else { fits::Apart::default() };
+    Ok(((p, time, apart), stack))
 }
 
 fn pixels(s: &Session, f: &Frame, p: &Path, stack: bool) -> Result<(usize, usize, Vec<f32>)> {
     if stack {
-        return fits::read_prepared(p, &f.more, f.rotate, s.light.gain(&f.quality));
+        let (w, h, mut d) = fits::read_prepared(p, &f.more, f.rotate, s.light.gain(&f.quality))?;
+        // the alignment will do this, together with its own move
+        if d.len() == 3 * w * h {
+            d.chunks_exact_mut(w * h).zip(s.apart(f)).filter(|(_, by)| *by != (0.0, 0.0)).for_each(|(plane, (x, y))| {
+                let moved = color_align::moved(w, plane, x, y);
+                plane.copy_from_slice(&moved);
+            });
+        }
+        return Ok((w, h, d));
     }
     fits::read(p)
 }
@@ -68,7 +77,7 @@ pub fn sharpened(s: &Session, f: &Frame) -> Result<(usize, usize, Vec<f32>)> {
     if let Some(p) = s.find_made(Stage::Calibrate, &f.name, &s.wanted(Stage::Calibrate)) {
         return fits::read_sharpened(&p);
     }
-    let ((p, _), stack) = input(s, f)?;
+    let ((p, ..), stack) = input(s, f)?;
     let (w, h, d) = pixels(s, f, &p, stack)?;
     let at = if stack { s.round_in_stack(f) } else { s.round() };
     let d = s.sharpening()?.settings.apply_at(&d, w, h, at);

@@ -7,7 +7,7 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use sunlapse_develop::{Color, Kind, Mask, Outside, Process, Read, Sharpening, Tone};
+use sunlapse_develop::{Color, Kind, Layer, Mask, Outside, Process, Read, Sharpening, Tone, Wavelets};
 
 pub const FOLDER: &str = "looks";
 pub const KINDS: [Kind; 2] = [Kind::Sharpening, Kind::Color];
@@ -127,7 +127,25 @@ pub fn usual(s: &Session) -> (Sharpening, Color) {
     let (mut sharpening, color) = match s.subject {
         Subject::Sun if !s.colored => (Sharpening::default(), Color::default()),
         Subject::Sun | Subject::Moon => own(1.3, 1.2),
-        Subject::Planet => own(1.6, 1.5),
+        Subject::Planet => {
+            let (_, natural) = own(0.0, 0.0);
+            let color = Color { sky: s.prepared_sky().unwrap_or_default(), saturation: if s.colored { 1.7 } else { 1.0 }, ..natural };
+            // the wider a planet is in the picture, the wider are the details that the air has blurred
+            let r = s.frames.iter().find_map(|f| f.disc).map_or(0.0, |d| d.r);
+            let amounts: [f32; 6] = if r > 100.0 { [1.0, 1.6, 3.4, 3.0, 1.4, 1.0] } else { [1.3, 2.4, 2.4, 1.4, 1.0, 1.0] };
+            let layers = amounts.iter().enumerate().map(|(j, amount)| Layer { amount: *amount, noise: if j < 2 { 1.0 } else { 0.0 } }).collect();
+            let sharpening = Sharpening {
+                denoise: 1.5,
+                sigma: ((r / 35.0).clamp(1.3, 4.5) * 10.0).round() as f32 / 10.0,
+                iterations: 20,
+                prevent_ringing: false,
+                wavelets: Some(Wavelets { layers, keep_edge: true }),
+                masks: vec![],
+                tone: Tone::default(),
+                ..Sharpening::default()
+            };
+            (sharpening, color)
+        }
     };
     // what the longer exposures show would stay in the dark
     if s.is_hdr() {

@@ -1,0 +1,11 @@
+[package]
+name = "wavelet-layers"
+description = "Sharpens stacked pictures of planets, the Moon and the Sun by detail size: wavelet layers with a noise limit each, and no rings at the edge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = "1"

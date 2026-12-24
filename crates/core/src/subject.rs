@@ -87,6 +87,16 @@ pub fn sky(d: &[f32]) -> f32 {
     *v.select_nth_unstable_by(k, f32::total_cmp).1
 }
 
+/// What most of a picture has that shows a small planet: the middle of its darker half.
+pub fn usual_sky(d: &[f32]) -> f64 {
+    let mut v: Vec<f32> = d.iter().step_by(d.len() / 100_000 + 1).copied().filter(|v| v.is_finite()).collect();
+    if v.is_empty() {
+        return 0.0;
+    }
+    let k = v.len() / 4;
+    *v.select_nth_unstable_by(k, f32::total_cmp).1 as f64
+}
+
 /// How bright the lit part is in red, green and blue, for `light` that is the mean of the three planes in `d`.
 pub fn tint(d: &[f32], light: &[f32], top: f32) -> Option<[f64; 3]> {
     let n = light.len();
@@ -99,11 +109,39 @@ pub fn tint(d: &[f32], light: &[f32], top: f32) -> Option<[f64; 3]> {
     (d.len() == 3 * n && !lit.is_empty()).then(|| [of(0), of(1), of(2)]).filter(|t| t.iter().all(|v| *v > 0.0))
 }
 
+/// How much of the sunlight the planets send back in red, green and blue: their geometric albedos at 616, 530 and 460 nm, where color cameras
+/// see best. From table 7 of A. Mallama, B. Krobusek and H. Pavlov, "Comprehensive wide-band magnitudes and albedos for the planets", Icarus 282
+/// (2017); green and blue lie between two of its bands.
+const WORLDS: [(&[&str], [f64; 3]); 7] = [
+    (&["jupiter", "jup"], [0.575, 0.530, 0.482]),
+    (&["saturn", "saturne", "saturno", "sat"], [0.618, 0.482, 0.396]),
+    (&["mars", "marte"], [0.245, 0.154, 0.102]),
+    (&["venus"], [0.712, 0.682, 0.662]),
+    (&["mercury", "mercure", "mercurio", "merkur"], [0.169, 0.139, 0.120]),
+    (&["uranus", "urano"], [0.355, 0.507, 0.560]),
+    (&["neptune", "neptun", "neptuno"], [0.307, 0.466, 0.545]),
+];
+
+/// The color a planet has as a whole on a screen, if one of these texts names it; the first one counts most. The values of a stack are shown
+/// as they are, while a screen expects them raised to 1 / 2.2: without that, a color would look much stronger than it is.
+pub fn color_of(texts: &[String]) -> Option<[f64; 3]> {
+    let named = |t: &String| {
+        let words: Vec<String> = t.split(|c: char| !c.is_alphabetic()).map(str::to_lowercase).collect();
+        WORLDS.iter().find(|(names, _)| words.iter().any(|w| names.iter().any(|n| w == n || n.len() >= 6 && w.starts_with(n))))
+    };
+    texts.iter().find_map(named).map(|w| w.1.map(|v| v.powf(1.0 / 2.2)))
+}
+
 /// What the three colors have to be multiplied by. Color cameras see most in green, and stacking programs leave that as it is. The Sun and
-/// the Moon become grey; of a planet only the green is brought to the middle of the other two, or Mars would become grey too.
-pub fn balance(tint: [f64; 3], subject: Subject) -> [f64; 3] {
+/// the Moon become grey. A planet gets its `known` color; if it is not known which one it is, only the green is brought to the middle of the
+/// other two, or Mars would become grey.
+pub fn balance(tint: [f64; 3], subject: Subject, known: Option<[f64; 3]>) -> [f64; 3] {
     let [r, g, b] = tint;
-    let gains = if subject == Subject::Planet { [1.0, (r + b) / 2.0 / g, 1.0] } else { [1.0 / r, 1.0 / g, 1.0 / b] };
+    let gains = match (subject, known) {
+        (Subject::Planet, Some(k)) => [k[0] / r, k[1] / g, k[2] / b],
+        (Subject::Planet, None) => [1.0, (r + b) / 2.0 / g, 1.0],
+        _ => [1.0 / r, 1.0 / g, 1.0 / b],
+    };
     // the brightness stays
     let k = (r + g + b) / (gains[0] * r + gains[1] * g + gains[2] * b);
     gains.map(|v| (v * k * 1000.0).round() / 1000.0)
@@ -191,9 +229,14 @@ mod tests {
     fn a_green_cast_is_taken_away() {
         let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.002);
         let t = [0.5, 0.8, 0.4];
-        let even = balance(t, Subject::Moon);
+        let even = balance(t, Subject::Moon, None);
         assert!(close([0, 1, 2].map(|i| t[i] * even[i]), [1.7 / 3.0; 3]));
-        let p = balance(t, Subject::Planet);
+        // whatever the camera saw, Jupiter gets the color it has
+        let jupiter = color_of(&["2026-12-24".into(), "Jupiter-Christmas-transit".into(), "sat".into()]).unwrap();
+        let k = balance(t, Subject::Planet, Some(jupiter));
+        assert!((t[0] * k[0] / (t[1] * k[1]) - 1.038).abs() < 0.005 && (t[2] * k[2] / (t[1] * k[1]) - 0.958).abs() < 0.005, "{k:?}");
+        assert!(color_of(&["saturday".into(), "the Moon".into()]).is_none());
+        let p = balance(t, Subject::Planet, None);
         assert!((p[0] - p[2]).abs() < 1e-9 && (p[1] * 0.8 / (p[0] * 0.45) - 1.0).abs() < 0.005, "{p:?}");
         // half sky with an offset, half lit
         let d: Vec<f32> = t.iter().flat_map(|v| (0..200).map(move |i| 0.1 + if i < 100 { 0.0 } else { *v as f32 })).collect();

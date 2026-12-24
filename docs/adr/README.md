@@ -23,5 +23,6 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0017](0017-updates.md) | The app updates itself when it is told to | Accepted |
 | [0018](0018-any-folder-of-pictures.md) | Any folder of pictures can be a day | Accepted, revised by 0020 |
 | [0019](0019-pixinsight-for-those-who-have-it.md) | PixInsight can color the frames, for those who have it | Accepted |
-| [0020](0020-moon-planets-eclipses-and-color.md) | The Moon, planets, eclipses, and stacks in color | Accepted |
+| [0020](0020-moon-planets-eclipses-and-color.md) | The Moon, planets, eclipses, and stacks in color | Accepted, revised by 0022 |
 | [0021](0021-several-exposures-and-the-outside-of-the-disc.md) | Several exposures for one frame, and the outside of the disc | Accepted |
+| [0022](0022-sharper-planets.md) | Sharper planets: colors laid on each other, less noise, wavelets, and the color a planet has | Accepted |

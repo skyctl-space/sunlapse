@@ -127,7 +127,7 @@ function filed(i, which = mode()) {
   return key ? { show: view, key } : lost;
 }
 /** The picture with the settings in the panel, made for this frame alone. Its key is the whole question. */
-const live = (i, show = view) => ({ show: 'live', key: JSON.stringify({ date: s.date, frame: s.frames[i].name, show, sharpening: draft.sharpening, color: show === 'processed' ? draft.color : {}, ...(partly() && { shown }) }) });
+const live = (i, show = view) => ({ show: 'live', key: JSON.stringify({ date: s.date, joined: s.colors?.joined, frame: s.frames[i].name, show, sharpening: draft.sharpening, color: show === 'processed' ? draft.color : {}, ...(partly() && { shown }) }) });
 let shown = 'both';                                        // the disc or what is outside, alone, while one adjusts it
 const partly = () => shown !== 'both' && tab === 'sharpening' && s.subject === 'sun' && !!draft.sharpening?.outside;
 const broken = new Set();        // the ones that could not be made
@@ -302,6 +302,13 @@ const decide = attempt(async (frames, keep) => {
   if (list.length > 1) from = null;
   toast(text + (keep && smaller() ? `. The whole picture gets smaller, ${pixels(s.size.now)}` : ''));
   refresh();
+});
+const joinColors = attempt(async () => {
+  if (playing) play(false);
+  const on = !s.colors.joined, text = on ? 'Red and blue will be laid on green' : 'The colors will stay as recorded';
+  await change('colors', { on });
+  undo.push({ text, run: () => change('colors', { on: !on }) });
+  toast(text); refresh();
 });
 const derotate = attempt(async () => {
   if (playing) play(false);
@@ -553,6 +560,12 @@ function list() {
     $('field').textContent = `The camera’s view turned by ${s.field.turned}° over the day, as with an alt-azimuth mount. ${s.field.back ? 'Every frame is turned back.' : 'The frames stay as recorded.'}`;
     $('derotate').textContent = s.field.back ? 'Let it turn, as recorded' : 'Turn every frame back';
   }
+  const c = s.colors, far = c && Math.max(c.red, c.blue) >= .1;
+  $('colors').hidden = $('join').hidden = !far; $('join').disabled = work.running;
+  if (far) {
+    $('colors').textContent = `The air pulled the colors apart: red lies ${c.red.toFixed(1)} and blue ${c.blue.toFixed(1)} pixels beside green. ${c.joined ? 'They are laid on each other in every frame.' : 'They stay as recorded.'}`;
+    $('join').textContent = c.joined ? 'Leave them as recorded' : 'Lay them on each other';
+  }
   $('realign').hidden = s.next.field || gain < 1 || !z.aligned || work.running; $('realign').textContent = `Align again for ${gain} % more picture`;
   $('realign').title = 'Makes every frame again, ' + about(s.disk.again);
 }
@@ -721,11 +734,31 @@ function outsidePart(d) {
       knob('Detail', what, d => o(d)?.mask.amount, (d, v) => (o(d).mask.amount = v), { most: 100, tip: 'Unsharp mask: 1 does nothing, more sharpens, less blurs' }),
     ]));
 }
+const LAYERS = 6, waves = () => ({ layers: Array.from({ length: LAYERS }, (_, j) => ({ amount: [1, 2, 3, 2, 1, 1][j], noise: j < 2 ? 1 : 0 })), keep_edge: true });
+/** The details by size: a slider for how strong, and a number for the noise limit. */
+function waveletPart(d) {
+  const what = 'Wavelets', on = !!d.wavelets;
+  const layer = (_, j) => {
+    const size = 2 ** j, name = `${size} px`, row = knob(name, what, d => d.wavelets?.layers[j]?.amount, (d, v) => (d.wavelets.layers[j].amount = v), { max: 15, most: 100, step: .1, digits: 2, tip: `Details about ${size} ${size === 1 ? 'pixel' : 'pixels'} wide: 1 leaves them, more makes them stronger, 0 takes them out` });
+    const limit = knob('Noise limit ' + name, what, d => d.wavelets?.layers[j]?.noise, (d, v) => (d.wavelets.layers[j].noise = v), { max: 10, most: 20, step: .5, digits: 2 }).querySelector('input[type=number]');
+    limit.title = 'Holds back what is not larger than so many times the noise. 0 lets everything pass';
+    row.classList.add('wave'); row.append(limit);
+    return row;
+  };
+  return part('Wavelets', tick('Use them', what, d => !!d.wavelets, (d, on) => { if (on) d.wavelets = waves(); else delete d.wavelets; }, 'Makes details stronger or weaker by their size'),
+    ...(!on ? [el('p', { className: 'soft', textContent: 'Sharpen by the size of the details. Good for planets.' })] : [
+      el('div', { className: 'knob wave heads' }, el('span', { textContent: 'Detail size' }), el('span', { textContent: 'Strength' }), el('span', { textContent: 'Noise limit' })),
+      ...d.wavelets.layers.map(layer),
+      tick('Protect the edge', what, d => !!d.wavelets?.keep_edge, (d, v) => (d.wavelets.keep_edge = v), 'No dark ring around the disc, and no bright rim in it'),
+    ]));
+}
 const sharpeningParts = d => [
+  part('Noise', null, knob('Reduction', 'Noise', d => d.denoise ?? 0, (d, v) => { if (v > 0) d.denoise = v; else delete d.denoise; }, { max: 3, most: 5, step: .05, tip: 'Averages places that look the same, before anything is sharpened. 0 leaves the noise, 1 is usual' })),
   part('Deconvolution', null,
     knob('Sigma', 'Deconvolution', d => d.sigma, (d, v) => (d.sigma = v), { most: 20, tip: 'How wide the blur is that is taken out, in pixels' }),
     knob('Iterations', 'Deconvolution', d => d.iterations, (d, v) => (d.iterations = Math.round(v)), { max: 150, most: 500, step: 1, digits: 0, tip: 'How far it goes. 0 leaves it out' }),
     tick('Prevent ringing', 'Prevent ringing', d => d.prevent_ringing, (d, v) => (d.prevent_ringing = v), 'Avoids dark rims around parts that are fully white')),
+  waveletPart(d),
   part('Unsharp masks', plus('Add', 'add mask', () => { edit('a new mask', d => d.masks.push({ sigma: 1.3, amount: 1 })); look(); }),
     ...d.masks.map((m, i) => { const what = `Mask ${i + 1}`; return el('div', { className: 'sub' },
       el('div', { className: 'name' }, el('h3', { textContent: what }), tick('Other amount in the dark', what, d => !!d.masks[i]?.adaptive, (d, on) => { if (on) d.masks[i].adaptive = { dark: 1, threshold: .1, width: .05 }; else delete d.masks[i].adaptive; }), cross(`Remove mask ${i + 1}`, () => { edit(what + ' removed', d => d.masks.splice(i, 1)); look(); })),
@@ -734,7 +767,7 @@ const sharpeningParts = d => [
       ...(m.adaptive ? [knob('In the dark', what, d => d.masks[i]?.adaptive?.dark, (d, v) => (d.masks[i].adaptive.dark = v), { most: 100, tip: 'The amount for parts darker than the limit' }),
         knob('Limit', what, d => d.masks[i]?.adaptive?.threshold, (d, v) => (d.masks[i].adaptive.threshold = v), { max: 1, step: .005, digits: 3, tip: 'The brightness, 0 to 1, where one amount goes over into the other' }),
         knob('Transition', what, d => d.masks[i]?.adaptive?.width, (d, v) => (d.masks[i].adaptive.width = v), { max: .5, most: 1, step: .005, digits: 3, tip: 'How gradual that is' })] : [])); }),
-    !d.masks.length && el('p', { className: 'soft', textContent: 'None. The deconvolution is all that sharpens.' })),
+    !d.masks.length && el('p', { className: 'soft', textContent: d.wavelets ? 'None. The deconvolution and the wavelets sharpen.' : 'None. The deconvolution is all that sharpens.' })),
   part('Tone curve', plus('Reset', 'reset tone', () => { held.tone = null; edit('the tone curve', d => (d.tone = flat())); look(); }), ...curves('tone', 'Tone curve', d => d.tone, []),
     (s.hdr && s.subject !== 'sun' || d.dark > 0) && knob('Lift the dark', 'Tone curve', d => d.dark ?? 0, (d, v) => { if (v > 0) d.dark = v; else delete d.dark; }, { max: 1000, most: 100000, step: 1, digits: 0, tip: 'Before the curve: brings up what only the long exposures show. 0 leaves it dark' })),
   s.subject === 'sun' && outsidePart(d),
@@ -748,10 +781,11 @@ const TITLES = { all: 'The three colors alike', saturated: 'Saturation: how stro
 const colorParts = d => [painters(), ...(painter() ? [processPart()] : []), ...(painter() === 'alone' ? [] : ownColor(d))];
 const ownColor = d => [
   s.colored && part('White balance', el('div', { className: 'side' },
-      s.balance && plus('Auto', 'auto white balance', () => edit('the white balance', d => (d.balance = [...s.balance])), 'Takes out the green cast of the camera, measured in all frames'),
+      s.balance && plus('Auto', 'auto white balance', () => edit('the white balance', d => (d.balance = [...s.balance])), s.subject === 'planet' ? 'Gives the planet its real color, if its name is in the names of the files or folders. Otherwise it takes out the green cast of the camera' : 'Takes out the green cast of the camera, measured in all frames'),
       plus('As recorded', 'no white balance', () => edit('the white balance', d => (d.balance = [1, 1, 1])))),
     ...['Red', 'Green', 'Blue'].map((c, i) => knob(c, 'White balance', d => d.balance?.[i] ?? 1, (d, v) => (d.balance = Object.assign([...(d.balance ?? [1, 1, 1])], { [i]: v })), { min: .3, max: 2.5, least: .05, most: 20, tip: `What the ${c.toLowerCase()} of every frame is multiplied by` })),
-    knob('Saturation', 'White balance', d => d.saturation ?? 1, (d, v) => (d.saturation = v), { max: 3, most: 5, tip: '1 keeps the colors as strong as they are, 0 makes the picture gray' })),
+    knob('Saturation', 'White balance', d => d.saturation ?? 1, (d, v) => (d.saturation = v), { max: 3, most: 5, tip: '1 keeps the colors as strong as they are, 0 makes the picture gray' }),
+    (s.sky || d.sky) && tick('Black sky', 'White balance', d => !!d.sky, (d, on) => { if (on) d.sky = [...s.sky]; else delete d.sky; }, 'Takes the light of the sky off, as it is in red, green and blue')),
   part('Color curves', el('select', { aria: { label: 'Start from a color' }, data: { id: 'tint' }, onchange: e => { const [red, green, blue] = TINTS[e.target.value](); edit('the color curves', d => Object.assign(d, { all: flat(), red, green, blue })); look(); } },
       el('option', { textContent: 'Start from…', value: '', selected: true, disabled: true }), ...Object.keys(TINTS).map(t => el('option', { textContent: t, value: t }))),
     el('div', { className: 'curvetabs' }, el('div', { className: 'seg', role: 'group', aria: { label: 'Curve' } }, ...Object.entries(CHANNELS).map(([c, t]) => el('button', { className: c, textContent: t, title: TITLES[c] ?? '', aria: { pressed: c === channel }, data: { id: 'channel ' + c }, onclick: () => { channel = c; look(); } }))),
@@ -835,7 +869,7 @@ function look() {
   $('export-end').hidden = true; $('revert-line').hidden = !(s.next.sharpening || s.next.color) || n.sharpening.video == null || n.color.video == null;
   all('#best button').forEach(b => b.setAttribute('aria-current', +b.dataset.frame === at));
   // the panel is built again only when its parts are others; a value moves in the slider that is there
-  const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, !!d.outside, shown, d.dark > 0, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString(), painter(), draft.color.pixinsight, s.pixinsight].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
+  const sign = JSON.stringify([s.date, tab, n[tab], s.video?.at, channel, s.tune_on, d.masks?.map(m => !!m.adaptive), !!d.normalize, !!d.outside, d.wavelets?.layers.length, shown, d.dark > 0, d.contrast?.length, (d.tone || d[channel]).gamma != null, new Date().toDateString(), painter(), draft.color.pixinsight, s.pixinsight].map((x, i) => i === 2 ? { ...x, settings: 0, of_video: 0 } : x));
   if (sign !== looked && !pressed) {
     looked = sign; syncs = []; editor = null;
     refill($('best'), el('span', { className: 'soft', textContent: 'Sharp frames' }), ...s.tune_on.map(i => el('button', { className: 'num', textContent: time(s.frames[i].clock), title: 'Shows this frame, one of the sharpest of the day (S)', data: { id: 'best' + i, frame: i }, aria: { current: i === at }, onclick: () => go(i) })));
@@ -1083,7 +1117,7 @@ all('#size button').forEach(b => (b.onclick = () => b.dataset.by ? closer(+b.dat
 $('play').onclick = () => play(!playing);
 $('toss').onclick = toss; $('undo').onclick = $('toast').lastElementChild.onclick = back;
 $('unselect').onclick = () => { from = null; refresh(); };
-$('run').onclick = () => run(s.date); $('derotate').onclick = derotate; $('realign').onclick = () => run(s.date, 'align');
+$('run').onclick = () => run(s.date); $('derotate').onclick = derotate; $('join').onclick = joinColors; $('realign').onclick = () => run(s.date, 'align');
 $('stop').onclick = attempt(async () => { stopping = true; head(); await call('stop'); });
 $('revert').onclick = () => newLook('use', { sharpening: s.looks.sharpening.video, color: s.looks.color.video }, 'the settings of the video');
 $('error').lastElementChild.onclick = () => ($('error').hidden = true);

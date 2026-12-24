@@ -17,7 +17,7 @@ use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
 use sunlapse_core::session::{self, Frame, InVideo, Session, Stage, TRIES};
 use sunlapse_core::{fits, folder, scan, space};
-use sunlapse_develop::Kind;
+use sunlapse_develop::{Color, Kind};
 
 /// How often a long stage writes down which frames are finished, for the case that the program ends without a word.
 const SAVE_EVERY: Duration = Duration::from_secs(10);
@@ -176,8 +176,7 @@ impl Pipeline<'_> {
             std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir() && *p != s.dir).collect();
         days.retain(|p| Session::exists(p));
         days.sort_by_key(|p| (p.join(session::FILE).metadata().and_then(|m| m.modified()).ok(), p.clone()));
-        let days: Vec<Session> =
-            days.iter().rev().filter_map(|d| Session::load(d).ok()).filter(|d| (d.subject, d.colored) == (s.subject, s.colored)).collect();
+        let days: Vec<Session> = days.iter().rev().filter_map(|d| Session::load(d).ok()).filter(|d| d.is_like(s)).collect();
         let (sharpening, color) = looks::usual(s);
         for k in looks::KINDS {
             let taken = days.iter().filter_map(|d| d.look_file(k)).any(|(f, icon)| s.load_look(&f, icon).is_ok_and(|l| l.0 == k));
@@ -186,6 +185,13 @@ impl Pipeline<'_> {
                     Kind::Sharpening => Settings::Sharpening(sharpening.clone()),
                     Kind::Color => Settings::Color(color.clone()),
                 })?;
+            }
+        }
+        // the sky is another one every night
+        if let Some(sky) = s.prepared_sky() {
+            let own = s.color()?.settings;
+            if own.sky != [0.0; 3] && own.sky != sky {
+                s.adjust(&Settings::Color(Color { sky, ..own }))?;
             }
         }
         // the day they are from may have had one exposure only
@@ -344,7 +350,10 @@ impl Pipeline<'_> {
                 t.size.h,
                 s.subject.called()
             );
-            frames.par_iter().zip(&centres).try_for_each(|((_, f), c)| one(f, &|from, to| fits::write_turned(from, to, (c.x, c.y), f.roll, &t)))?;
+            frames
+                .par_iter()
+                .zip(&centres)
+                .try_for_each(|((_, f), c)| one(f, &|from, to| fits::write_turned(from, to, (c.x, c.y), f.roll, &t, s.apart(f))))?;
             self.note(format!("the field turned by {:.1} degrees, which is taken back; picture {} x {}", scan::span(&s.frames), t.size.w, t.size.h));
             return Ok(t.size);
         }
@@ -357,7 +366,10 @@ impl Pipeline<'_> {
             "the frames share only {w} x {h} pixels; discard the ones where {} was elsewhere (sunlapse status)",
             s.subject.called()
         );
-        frames.par_iter().zip(&moves).try_for_each(|((_, f), m)| one(f, &|from, to| fits::write_window(from, to, left - m.0, top - m.1, w, h)))?;
+        frames
+            .par_iter()
+            .zip(&moves)
+            .try_for_each(|((_, f), m)| one(f, &|from, to| fits::write_window(from, to, (left - m.0, top - m.1), (w, h), s.apart(f))))?;
         self.note(format!("picture after alignment: {w} x {h}"));
         Ok(Size { w: w as u32, h: h as u32 })
     }
@@ -499,6 +511,7 @@ mod tests {
             segment: 0,
             rotate: false,
             roll: 0.0,
+            apart: None,
             verdict: Verdict::keep(),
         };
         let scan = Scan { frames: (0..40).map(frame).collect(), ..Scan::default() };

@@ -1,0 +1,12 @@
+[package]
+name = "stack-denoise"
+description = "Takes noise out of stacked pictures of planets, the Moon and the Sun before they are sharpened, and leaves their edges and details"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = "1"
+wavelet-layers.workspace = true

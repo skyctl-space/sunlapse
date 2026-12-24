@@ -1,6 +1,6 @@
 //! One picture to try adjustments on. What an adjustment does not change is not calculated again, so that a curve follows the hand.
 
-use crate::{Color, Contrast, Levels, Mask, Outside, Round, Sharpening, Shown, Tone};
+use crate::{Color, Contrast, Levels, Mask, Outside, Round, Sharpening, Shown, Tone, Wavelets};
 use tone_curves::histogram;
 
 /// Fine enough to show the darkest hundredth of the brightness on its own.
@@ -34,7 +34,11 @@ pub struct Bench {
     light: Vec<f32>,
     /// Where the Sun's disc is, when that is known.
     disc: Option<Round>,
+    /// The input without its noise, and the brightness of that; empty when the noise stays.
+    calm: Step<f32>,
+    calm_light: Vec<f32>,
     deconvolved: Step<(Option<Levels>, f32, u32, bool)>,
+    layered: Step<Option<Wavelets>>,
     masked: Step<(Vec<Mask>, f32)>,
     /// What is outside the disc, before its brightness is changed.
     outside: Step<(f32, u32, Mask)>,
@@ -55,8 +59,20 @@ impl Bench {
     /// Rows from the top, values 0 to 1, in one plane or in three.
     pub fn new(w: usize, h: usize, input: Vec<f32>) -> Bench {
         let light = crate::grey(&input, w * h);
-        let (deconvolved, masked, outside, toned, local) = (Step::new(), Step::new(), Step::new(), Step::new(), Step::new());
-        Bench { w, input, light, disc: None, deconvolved, masked, outside, toned, local }
+        Bench {
+            w,
+            input,
+            light,
+            disc: None,
+            calm: Step::new(),
+            calm_light: vec![],
+            deconvolved: Step::new(),
+            layered: Step::new(),
+            masked: Step::new(),
+            outside: Step::new(),
+            toned: Step::new(),
+            local: Step::new(),
+        }
     }
 
     /// With the Sun's disc at this place.
@@ -64,12 +80,22 @@ impl Bench {
         Bench { disc, ..self }
     }
 
+    /// What everything after the noise reduction starts from, and its brightness.
+    fn start(&self) -> (&[f32], &[f32]) {
+        if self.calm.d.is_empty() {
+            (&self.input, &self.light)
+        } else {
+            (&self.calm.d, &self.calm_light)
+        }
+    }
+
     /// The sharpened picture, before its color is changed.
     pub fn sharpened(&mut self, s: &Sharpening) -> Shot {
         self.sharpen(s);
+        let (input, light) = self.start();
         Shot {
             w: self.w,
-            rgb: Color::natural().color(&self.input, &self.light, &self.toned.d),
+            rgb: Color::natural().color(input, light, &self.toned.d),
             before_tone: histogram(&self.masked.d, BINS),
             before_color: vec![],
         }
@@ -78,9 +104,10 @@ impl Bench {
     pub fn shot(&mut self, s: &Sharpening, c: &Color) -> Shot {
         let (w, new) = (self.w, self.sharpen(s));
         self.local.update(c.contrast.clone(), new, || c.local(&self.toned.d, w));
+        let (input, light) = self.start();
         Shot {
             w,
-            rgb: c.color(&self.input, &self.light, &self.local.d),
+            rgb: c.color(input, light, &self.local.d),
             before_tone: histogram(&self.masked.d, BINS),
             before_color: histogram(&self.local.d, BINS),
         }
@@ -94,12 +121,24 @@ impl Bench {
     }
 
     fn sharpen(&mut self, s: &Sharpening) -> bool {
-        let (w, input) = (self.w, &self.light);
-        let new = self.deconvolved.update((s.normalize, s.sigma, s.iterations, s.prevent_ringing), false, || s.deconvolve(input, w));
-        let new = self.masked.update((s.masks.clone(), s.dark), new, || s.mask(&self.deconvolved.d, input, w));
+        let w = self.w;
+        let mut light = None;
+        let new = self.calm.update(s.denoise, false, || {
+            let (d, l) = s.calm(&self.input, &self.light, w).unwrap_or_default();
+            light = Some(l);
+            d
+        });
+        if let Some(l) = light {
+            self.calm_light = l;
+        }
+        let input = if self.calm.d.is_empty() { &self.light } else { &self.calm_light };
+        let calmed = new;
+        let new = self.deconvolved.update((s.normalize, s.sigma, s.iterations, s.prevent_ringing), new, || s.deconvolve(input, w));
+        let new = self.layered.update(s.wavelets.clone(), new, || s.layered(&self.deconvolved.d, w));
+        let new = self.masked.update((s.masks.clone(), s.dark), new, || s.mask(&self.layered.d, input, w));
         let outside = s.outside.zip(self.disc);
         if let Some((o, _)) = outside {
-            self.outside.update((o.sigma, o.iterations, o.mask), false, || o.sharpen(input, w));
+            self.outside.update((o.sigma, o.iterations, o.mask), calmed, || o.sharpen(input, w));
         }
         let new = self.toned.update((s.tone.clone(), s.outside), new, || {
             let mut d = self.masked.d.clone();
@@ -120,7 +159,7 @@ impl Bench {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Joined, Sharpening};
+    use crate::{Joined, Layer, Sharpening};
 
     #[test]
     fn a_change_gives_the_same_picture_as_starting_over() {
@@ -134,7 +173,7 @@ mod tests {
         let mut b = Bench::new(60, 50, input.clone()).with_disc(at);
         let (mut s, mut c) = (Sharpening::default(), Color::default());
         let mut last = vec![];
-        for n in 0..10 {
+        for n in 0..14 {
             match n {
                 1 => c.red = Tone::through(&[(0.0, 0.2), (1.0, 1.0)], Joined::Straight),
                 2 => s.tone.points[2].1 = 0.3,
@@ -145,6 +184,10 @@ mod tests {
                 7 => s.outside.as_mut().unwrap().light = 1.0,
                 8 => s.outside.as_mut().unwrap().sigma = 0.8,
                 9 => s.dark = 3.0,
+                10 => s.wavelets = Some(Wavelets { layers: vec![Layer { amount: 2.0, noise: 0.5 }; 3], keep_edge: true }),
+                11 => s.wavelets.as_mut().unwrap().layers[1].amount = 4.0,
+                12 => s.denoise = 1.0,
+                13 => s.denoise = 0.0,
                 _ => {}
             }
             let shot = b.shot(&s, &c);

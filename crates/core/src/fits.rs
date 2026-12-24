@@ -14,6 +14,9 @@ pub fn rotate180(pixels: &mut [f32], n: usize) {
     pixels.chunks_mut(n.max(1)).for_each(<[f32]>::reverse);
 }
 
+/// How far red, green and blue lie beside where they belong, to the right and down. A grey picture is only the first.
+pub type Apart = [(f64, f64); 3];
+
 struct Parsed<'a> {
     cards: Vec<&'a [u8]>,
     w: usize,
@@ -25,9 +28,10 @@ struct Parsed<'a> {
 }
 
 impl Parsed<'_> {
-    /// The same done to every plane.
-    fn each(&self, f: impl Fn(&[f32]) -> Vec<f32>) -> Vec<f32> {
-        self.pixels.chunks_exact(self.w * self.h).flat_map(f).collect()
+    /// The same done to every plane. `f` also gets how far the plane is moved, in the order of the file's rows.
+    fn each(&self, apart: Apart, f: impl Fn(&[f32], (f64, f64)) -> Vec<f32>) -> Vec<f32> {
+        let up = if self.bottom_up { -1.0 } else { 1.0 };
+        self.pixels.chunks_exact(self.w * self.h).zip(apart).flat_map(|(d, (x, y))| f(d, (x, up * y))).collect()
     }
 }
 
@@ -182,30 +186,39 @@ pub fn write_prepared_with(source: &Path, more: &[Exposure], target: &Path, rota
     write(target, &cards, w, h, &pixels, &history)
 }
 
-/// Copies the part of a picture whose upper left corner (seen the right way up) is at (x, y), resampled for the fractions.
-pub fn write_window(source: &Path, target: &Path, x: f64, y: f64, ow: usize, oh: usize) -> Result<()> {
+/// What the header tells about colors that were moved.
+fn told(mut history: Vec<String>, [red, _, blue]: Apart) -> Vec<String> {
+    if (red, blue) != Default::default() {
+        history.push(format!("red moved by {:.2} {:.2}, blue by {:.2} {:.2}", -red.0, -red.1, -blue.0, -blue.1));
+    }
+    history
+}
+
+/// Copies the part of a picture whose upper left corner (seen the right way up) is at (x, y), resampled for the fractions, and with the colors
+/// laid on each other.
+pub fn write_window(source: &Path, target: &Path, (x, y): (f64, f64), (ow, oh): (usize, usize), apart: Apart) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
     let p = parse(&bytes).with_context(|| source.display().to_string())?;
     let top = if p.bottom_up { p.h as f64 - oh as f64 - y } else { y };
-    let out = p.each(|d| limb_align::window(p.w, p.h, d, x, top, ow, oh));
-    write(target, &p.cards, ow, oh, &out, &[format!("aligned on the limb, moved by {:.2} {:.2}", -x, -y)])
+    let out = p.each(apart, |d, by| limb_align::window(p.w, p.h, d, x + by.0, top + by.1, ow, oh));
+    write(target, &p.cards, ow, oh, &out, &told(vec![format!("aligned on the limb, moved by {:.2} {:.2}", -x, -y)], apart))
 }
 
 /// Copies a picture turned back by `angle` degrees around the disc's middle, seen from the top.
-pub fn write_turned(source: &Path, target: &Path, middle: (f64, f64), angle: f64, t: &crate::crop::Turned) -> Result<()> {
+pub fn write_turned(source: &Path, target: &Path, middle: (f64, f64), angle: f64, t: &crate::crop::Turned, apart: Apart) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
     let p = parse(&bytes).with_context(|| source.display().to_string())?;
     let (ow, oh) = (t.size.w as usize, t.size.h as usize);
     // with the bottom row first everything is seen in a mirror, also the way it turns
     let (y, a, top) = if p.bottom_up { (p.h as f64 - 1.0 - middle.1, -angle, 1.0 - t.corner.1 - oh as f64) } else { (middle.1, angle, t.corner.1) };
-    let out = p.each(|d| {
-        let mut out = limb_align::turned(p.w, p.h, d, (middle.0, y), a, (t.corner.0, top), (ow, oh));
+    let out = p.each(apart, |d, by| {
+        let mut out = limb_align::turned(p.w, p.h, d, (middle.0 + by.0, y + by.1), a, (t.corner.0, top), (ow, oh));
         if let Some(r) = t.round {
             even_sky(&mut out, ow, (t.corner.0, top), r);
         }
         out
     });
-    write(target, &p.cards, ow, oh, &out, &[format!("aligned on the limb and turned by {:.3} degrees", -angle)])
+    write(target, &p.cards, ow, oh, &out, &told(vec![format!("aligned on the limb and turned by {:.3} degrees", -angle)], apart))
 }
 
 /// Beyond the radius there are corners that not every frame has. They get the brightness that the sky has there, without a visible edge.
@@ -322,7 +335,7 @@ mod tests {
         let d = tmp("win");
         let (src, one, two) = (sample(&d), d.join("1.fits"), d.join("2.fits"));
         write_prepared(&src, &one, false, 0.0005).unwrap();
-        write_window(&one, &two, 1.0, 0.0, 2, 2).unwrap();
+        write_window(&one, &two, (1.0, 0.0), (2, 2), Default::default()).unwrap();
         let (_, _, a) = sunlapse_stacks::fits::read(&one).unwrap();
         let (w, h, b) = sunlapse_stacks::fits::read(&two).unwrap();
         assert_eq!((w, h), (2, 2));
@@ -396,7 +409,7 @@ mod tests {
                 std::fs::write(&source, b).unwrap();
             }
             write_prepared(&source, &one, true, 1.0).unwrap();
-            write_window(&one, &two, 10.0, 5.0, 70, 60).unwrap();
+            write_window(&one, &two, (10.0, 5.0), (70, 60), Default::default()).unwrap();
             write_sharpened(&two, &three, |v, w, h, _| {
                 assert_eq!((v.len(), w, h), (3 * 70 * 60, 70, 60));
                 v.to_vec()
@@ -420,6 +433,34 @@ mod tests {
         std::fs::write(&p, vec![b'x'; 4000]).unwrap();
         assert!(write_prepared(&p, &d.join("y.fits"), false, 1.0).is_err());
         assert!(!d.join("y.fits").exists());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_colors_come_to_lie_on_each_other() {
+        let d = tmp("apart");
+        let (w, h) = (90, 80);
+        let spot = |x: f64, y: f64| -> Vec<f32> {
+            (0..w * h).map(|i| (0.1 + 0.7 * (-(((i % w) as f64 - x).powi(2) + ((i / w) as f64 - y).powi(2)) / 90.0).exp()) as f32).collect()
+        };
+        // seen from the top: red is to the right and further down, blue to the left and higher
+        let apart = [(1.3, 0.8), (0.0, 0.0), (-2.4, -1.5)];
+        let seen: Vec<f32> =
+            (apart.iter().zip([1.0, 0.8, 0.5])).flat_map(|((x, y), k)| spot(44.0 + x, 38.0 + y).into_iter().map(move |v| v * k)).collect();
+        for order in ["TOP-DOWN", "BOTTOM-UP"] {
+            let (one, two) = (d.join("1.fits"), d.join("2.fits"));
+            let own =
+                ["SIMPLE  =                    T", "BITPIX  =", "NAXIS   =", "NAXIS1  =", "NAXIS2  =", &format!("ROWORDER= '{order}'")].map(card);
+            let in_file = if order == "TOP-DOWN" { seen.clone() } else { upside_down(&seen, w, h) };
+            write(&one, &own.iter().map(Vec::as_slice).collect::<Vec<_>>(), w, h, &in_file, &[]).unwrap();
+            write_window(&one, &two, (10.0, 6.0), (70, 64), apart).unwrap();
+            let (w2, h2, o) = read(&two).unwrap();
+            assert_eq!((w2, h2, o.len()), (70, 64, 3 * 70 * 64));
+            let n = w2 * h2;
+            let middle = 32 * w2 + 34;
+            assert!((0..n).all(|i| (o[i] * 0.8 - o[n + i]).abs() < 0.004 && (o[2 * n + i] * 1.6 - o[n + i]).abs() < 0.004), "{order}");
+            assert!((o[middle] - 0.8).abs() < 0.004, "{order} {}", o[middle]);
+        }
         std::fs::remove_dir_all(d).unwrap();
     }
 }

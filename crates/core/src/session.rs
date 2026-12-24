@@ -85,6 +85,9 @@ pub struct Frame {
     /// By how many degrees the field has turned since the first frame, clockwise as it is seen, besides `rotate`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub roll: f64,
+    /// How far red and blue lie beside green in the stack, to the right and down, in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<[(f64, f64); 2]>,
     pub verdict: Verdict,
 }
 
@@ -213,6 +216,9 @@ pub struct Session {
     pub colored: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub balance: Option<[f64; 3]>,
+    /// The sky around a planet, in the values of the stacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<[f64; 3]>,
     pub done: Vec<Done>,
     #[serde(default)]
     pub in_video: Option<InVideo>,
@@ -284,6 +290,7 @@ impl Session {
             subject: scan.subject,
             colored: scan.colored,
             balance: scan.balance,
+            sky: scan.sky,
             done: vec![],
             in_video: None,
             aligned: None,
@@ -357,7 +364,7 @@ impl Session {
         self.cuts = scan.cuts;
         self.skipped = scan.skipped;
         self.pictures = scan.pictures;
-        (self.subject, self.colored, self.balance) = (scan.subject, scan.colored, scan.balance);
+        (self.subject, self.colored, self.balance, self.sky) = (scan.subject, scan.colored, scan.balance, scan.sky);
         let even = self.light.even;
         self.light = Light { even, ..Light::of(&self.frames, self.subject) };
     }
@@ -505,6 +512,9 @@ impl Session {
                     if stage == Stage::Align && self.turns() {
                         parts.push(format!("turned {:.3}", f.roll).into_bytes());
                     }
+                    if stage == Stage::Align && f.apart.is_some() && self.rules.join_colors {
+                        parts.push(format!("colors {:.3?}", self.apart(f)).into_bytes());
+                    }
                 }
             }
             Stage::Calibrate | Stage::Finish => return self.wanted(stage),
@@ -651,6 +661,33 @@ impl Session {
         crate::scan::points([(0, f)].into_iter()).first().map(|p| Round { x: p.x, y: p.y, r })
     }
 
+    /// By how much red, green and blue of a frame's prepared picture are moved onto each other, to the right and down.
+    pub fn apart(&self, f: &Frame) -> [(f64, f64); 3] {
+        let k = if f.rotate { -1.0 } else { 1.0 };
+        let [red, blue] = f.apart.filter(|_| self.rules.join_colors).unwrap_or_default().map(|(x, y)| (k * x, k * y));
+        [red, (0.0, 0.0), blue]
+    }
+
+    /// Whether what suits the pictures of this day also suits those of `other`: they show the same, and a planet about as large.
+    pub fn is_like(&self, other: &Session) -> bool {
+        let size = |s: &Session| median(s.kept().filter_map(|f| f.disc).map(|d| d.r).collect());
+        let (a, b) = (size(self), size(other));
+        (self.subject, self.colored) == (other.subject, other.colored) && (self.subject != Subject::Planet || a.max(b) <= 1.5 * a.min(b))
+    }
+
+    /// How bright the sky around a planet is in the prepared pictures, in red, green and blue.
+    pub fn prepared_sky(&self) -> Option<[f32; 3]> {
+        let gain = median(self.kept().map(|f| self.light.gain(&f.quality)).collect());
+        self.sky.map(|s| s.map(|v| ((v * gain).clamp(0.0, 0.5) * 1e4).round() as f32 / 1e4))
+    }
+
+    /// How far red and blue lie beside green in the middle of all kept frames, in pixels; `None` when that was not measured.
+    pub fn colors_apart(&self) -> Option<[f64; 2]> {
+        let of = |c: usize| -> Vec<f64> { self.kept().filter_map(|f| f.apart).map(|a| a[c].0.hypot(a[c].1)).collect() };
+        let all = [of(0), of(1)];
+        (!all[0].is_empty()).then(|| all.map(median))
+    }
+
     /// Whether the alignment also turns the pictures back.
     pub fn turns(&self) -> bool {
         crate::scan::turns(&self.frames, self.rules.derotate)
@@ -774,6 +811,7 @@ mod tests {
             segment: 0,
             rotate: false,
             roll: 0.0,
+            apart: None,
             verdict: Verdict::keep(),
         }
     }

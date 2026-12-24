@@ -94,14 +94,19 @@ What the pictures show is guessed from the names of the folder and the files, su
 | the Moon | the bright part of its edge | A frame is only compared with the ones around it. So clouds are left out, but not a lunar eclipse, and the shadow stays as dark as it was |
 | a planet | its outline, with rings or a phase | The whole planet has to be in every picture, at least 15 pixels wide |
 
-A new day starts with the settings of the last one of the same kind, or else with mild sharpening and the color as it was recorded.
+A new day of the Sun or the Moon starts with the settings of the last one of the same kind, or else with mild sharpening. So does a planet, if the one before was about as large in the picture. Otherwise a planet starts with settings made for its size:
+
+- **The colors are laid on each other.** The air makes a small spectrum of a low planet, with a red rim on one side and a blue one on the other. Red and blue are moved onto green in every frame. The *Frames* tab says by how much, with a button to leave them as recorded; on the command line it is `--join-colors false`.
+- **The planet gets the color it has,** if its name is in the folder, the file names or the header, such as `Jupiter` or `Sat`. The white balance is then worked out from its published color.
+- **It is sharpened more than the Sun.** The tools are the same, but the blur of a planet is often several pixels wide, so the settings of a solar day do little. Noise is taken out first, then deconvolution, then wavelets.
+
 
 - **Planets turn quickly.** Each stack has to be short enough not to blur by itself: SunLapse does not take the rotation out.
 - **Exposures:** keep one exposure for as long as you can. In a lunar eclipse a longer one is needed in the shadow; the video then jumps in brightness there.
 
 On the command line it is `sunlapse run --folder FOLDER --subject moon` (or `sun`, or `planet`).
 
-> This was tried on real stacks of Saturn. The Moon and eclipses were only tried on drawn pictures. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
+> This was tried on real stacks of Saturn and Jupiter. Mars and Venus have a bright, hard edge that shows rings sooner: start with less deconvolution there. The Moon and eclipses were only tried on drawn pictures. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
 
 ### Several exposures
 
@@ -194,8 +199,10 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 
 | | |
 |---|---|
-| Deconvolution | takes out blur. *Sigma* is its width in pixels, *Iterations* how far it goes. *Prevent ringing* avoids dark rims where the picture is fully white |
+| Noise | *Reduction* averages places that look the same, before anything is sharpened. 1 to 2 is usual; more takes fine detail along. On the Sun, 1 takes the grain out and leaves the fibrils |
+| Deconvolution | takes out blur. *Sigma* is its width in pixels, *Iterations* how far it goes. If it seems to do nothing, the blur is wider than *Sigma*. Fine lines beside dark and bright bands mean too many iterations. *Prevent ringing* avoids dark rims where the picture is fully white |
 | Unsharp masks | bring out details of the size *Sigma*. An *Amount* of 1 does nothing. *Other amount in the dark* is for prominences and the sky: below the *Limit* the other amount is used, and *Transition* is how gradual that is |
+| Wavelets | make details stronger or weaker by their size, from 1 pixel to 32. A *Strength* of 1 does nothing. The *Noise limit* holds back what is as faint as the noise, best only in the two smallest sizes. On the Sun the unsharp masks do nearly the same: use one or the other. *Protect the edge* avoids a dark ring around the disc and a bright rim in it |
 | Tone curve | what brightness becomes which. If it falls on the right, the disc is shown inverted |
 | Brightness before sharpening | gives the darkest and the brightest pixel of every frame the same values. Usually not needed, because the frames have an even brightness already |
 
@@ -213,7 +220,8 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 
 | | |
 |---|---|
-| White balance | only for stacks in color: what red, green and blue are multiplied by. *Auto* takes out the green cast of the camera, measured in all frames; it is on for a new day. *As recorded* leaves the color alone |
+| White balance | only for stacks in color: what red, green and blue are multiplied by. *Auto* gives a planet its published color, if its name is known, and otherwise takes out the green cast of the camera. Both are measured in all frames, and it is on for a new day. *As recorded* leaves the color alone |
+| Black sky | only for stacks in color: takes off the light of the sky, which is not the same in red, green and blue |
 | Saturation | only for stacks in color: 1 keeps the colors as strong as they are, 0 makes the picture gray |
 | Color curves | one for each of red, green and blue, and one for all three after them. *Sat* is the saturation curve: how strong a color becomes for how strong it is. *Start from…* has a few colors to begin with |
 | Local contrast | brings out faint structure of the size *Radius*. *Amount* is how much of it is mixed in; a lower *Limit* keeps noise down |
@@ -250,7 +258,7 @@ Drag a point, or click on a free place to add one. A double click or Delete remo
 
 *In the video*, *Split* with a line to drag, and *New* compare the frame with the video's. Hold B to see the video's for a moment.
 
-The settings of each video are kept with a number; click on it to use them again. *Go back to the video's settings* undoes all that is new. A new day starts with the settings of the day you worked on last.
+The settings of each video are kept with a number; click on it to use them again. *Go back to the video's settings* undoes all that is new. A new day starts with the settings of the last day [of the same kind](#the-moon-planets-and-eclipses).
 
 ### Bringing settings along
 

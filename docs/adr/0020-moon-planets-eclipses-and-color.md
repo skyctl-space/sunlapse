@@ -1,6 +1,6 @@
 # 20. The Moon, planets, eclipses, and stacks in color
 
-- Status: Accepted
+- Status: Accepted, revised by [0022](0022-sharper-planets.md)
 - Date: 2026-12-23
 - Revises: [0018](0018-any-folder-of-pictures.md), which refused color
 
@@ -50,7 +50,7 @@ A timelapse of Jupiter or of an eclipse takes the same steps as one of the Sun: 
 ## What it does not do
 
 - **Derotation of planets.** Each stack has to be short enough by itself.
-- **Aligning the colors with each other,** against the spectrum that the air makes of a low planet.
+- **Aligning the colors with each other,** against the spectrum that the air makes of a low planet. Done since, in ADR 0022.
 - **The field of an alt-azimuth mount** is only turned back for the Sun.
 - **Totality.** A corona without the Sun's edge cannot be aligned, and one exposure cannot show it. The same holds for the Moon in full shadow next to its bright part. Several exposures for one frame are now possible (ADR 0021).
 - **The Moon's size** is taken as the same all night. It changes by about 1 % from rising to its highest point.

@@ -115,6 +115,7 @@ aside{display:flex;flex-direction:column;min-width:0;min-height:0;background:var
 .cross{width:26px;padding:0;display:grid;place-items:center}.cross .i{width:10px;height:10px}
 .knob{display:grid;grid-template-columns:78px minmax(0,1fr) 62px;gap:10px;align-items:center;height:28px}
 .knob>span{color:var(--soft)}
+.wave{grid-template-columns:44px minmax(0,1fr) 58px 50px;gap:8px}.wave.heads{height:22px;grid-template-columns:auto minmax(0,1fr) auto;font-size:12px}.wave.heads span:nth-child(2){text-align:right;padding-right:18px}
 .tick{display:flex;align-items:center;gap:7px;min-height:26px;color:#cfcfcf}
 .name .tick{color:var(--soft);font-size:12px}
 input[type=checkbox]{appearance:none;-webkit-appearance:none;width:15px;height:15px;margin:0;border:1px solid #6a6a6a;border-radius:4px;background:#242424;flex:none;display:grid;place-items:center}

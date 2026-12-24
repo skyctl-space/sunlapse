@@ -4,6 +4,7 @@
 use rayon::prelude::*;
 use std::path::PathBuf;
 use sunlapse_core::scan::{self, Rules, Scan};
+use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::subject::Subject;
 
 const N: usize = 60;
@@ -146,7 +147,7 @@ fn an_eclipse_of_the_moon() {
 #[test]
 fn jupiter_in_color_with_a_flip() {
     let at = |n: usize| (120.0 + wander(n).0, 100.0 + wander(n).1);
-    let light = |n: usize, x: f64, y: f64| {
+    let one = |n: usize, x: f64, y: f64| {
         let d = (x / 45.0).hypot(y / 42.0);
         let belts = 1.0 - 0.3 * (-((y + 11.0) / 4.0).powi(2)).exp() - 0.2 * (-((y - 9.0) / 5.0).powi(2)).exp();
         // the red spot goes over the disc in an hour, faster than the real one
@@ -154,6 +155,8 @@ fn jupiter_in_color_with_a_flip() {
         let v = soft(d * 43.5, 43.5) * (1.0 - 0.5 * d.min(1.0).powi(2)) * belts * if n == 35 { 0.4 } else { 1.0 };
         [v * 0.7, v * (0.95 - 0.3 * spot), v * (0.6 - 0.3 * spot)]
     };
+    // and the air pulls red and blue away from green, always the same way on the planet
+    let light = |n: usize, x: f64, y: f64| [one(n, x - 1.0, y - 0.6)[0], one(n, x, y)[1], one(n, x + 1.2, y + 0.8)[2]];
     let d = Day::new("jupiter", (240, 200), 3, &at, &|n| n >= 30, &light);
     let s = d.scan();
     assert_eq!((s.subject, s.colored), (Subject::Planet, true));
@@ -162,5 +165,17 @@ fn jupiter_in_color_with_a_flip() {
     assert!(s.frames.iter().enumerate().all(|(n, f)| f.rotate == (n >= 30)), "{:?}", s.cuts);
     assert!(d.off(&s, at) < 0.3, "{}", d.off(&s, at));
     let b = s.balance.unwrap();
-    assert!((b[0] - b[2]).abs() < 1e-6 && (b[1] / b[0] - 0.7).abs() < 0.03, "{b:?}");
+    assert!((0.7 * b[0] / (0.95 * b[1]) - 1.038).abs() < 0.03 && (0.6 * b[2] / (0.95 * b[1]) - 0.958).abs() < 0.03, "{b:?}");
+    let mut day = Session::new(&d.dir, "2026-01-02", &d.dir, &d.dir, Rules::default(), s);
+    for f in day.kept() {
+        let [red, green, blue] = day.apart(f);
+        // the red spot is on the one color and not on the other, which pulls a little
+        let near = |a: (f64, f64), x: f64, y: f64| (a.0 - x).hypot(a.1 - y) < 0.25;
+        assert!(near(red, 1.0, 0.6) && green == (0.0, 0.0) && near(blue, -1.2, -0.8), "{}: {red:?} {blue:?}", f.name);
+    }
+    let [red, blue] = day.colors_apart().unwrap();
+    assert!((red - 1.17).abs() < 0.15 && (blue - 1.44).abs() < 0.15, "{red} {blue}");
+    let joined = day.wanted(Stage::Align);
+    day.rules.join_colors = false;
+    assert!(day.kept().all(|f| day.apart(f) == [(0.0, 0.0); 3]) && day.wanted(Stage::Align) != joined);
 }

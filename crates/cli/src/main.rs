@@ -147,6 +147,9 @@ enum Command {
         /// Turn the pictures of an alt-azimuth mount back: when the field was seen to turn, always, or never
         #[arg(long)]
         derotate: Option<DerotateArg>,
+        /// Whether red and blue are laid on green, which the air pulls apart (default: true)
+        #[arg(long)]
+        join_colors: Option<bool>,
         /// Do this stage and the later ones again, even if nothing changed
         #[arg(long)]
         from: Option<StageArg>,
@@ -353,7 +356,7 @@ fn real_main() -> Result<()> {
     let events = |e: Event| printer.event(e);
     let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
-        Command::Run { day, folder, sort, minutes, subject, source, target, orient, rotate_after, derotate, from, fps } => {
+        Command::Run { day, folder, sort, minutes, subject, source, target, orient, rotate_after, derotate, join_colors, from, fps } => {
             let folder = folder.map(|f| absolute(&f)).transpose()?;
             let (date, dir) = match &folder {
                 Some(f) => {
@@ -398,6 +401,9 @@ fn real_main() -> Result<()> {
                     DerotateArg::On => Derotate::On,
                     DerotateArg::Off => Derotate::Off,
                 };
+            }
+            if let Some(j) = join_colors {
+                s.rules.join_colors = j;
             }
             if let Some(f) = fps {
                 s.video.fps = f;

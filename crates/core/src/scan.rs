@@ -56,6 +56,8 @@ pub struct Rules {
     /// Turn every frame from this local time (HHMMSS) on, instead of looking for the flip.
     pub rotate_after: Option<String>,
     pub derotate: Derotate,
+    /// Lay red and blue on green, which the air pulls apart (ADR 0022).
+    pub join_colors: bool,
     /// Grades that are discarded; the others are only marked.
     pub discard: Vec<String>,
     /// The most frames dropped for the crop (a fraction of all), and the least area a dropped group has to gain.
@@ -79,6 +81,7 @@ impl Default for Rules {
             orient: Orient::Before,
             rotate_after: None,
             derotate: Derotate::Auto,
+            join_colors: true,
             discard: ["dark", "dim", "patchy"].map(String::from).to_vec(),
             crop_budget: 0.01,
             crop_min_gain: 0.05,
@@ -217,6 +220,8 @@ struct Read {
     colored: bool,
     /// Its brightness in red, green and blue.
     tint: Option<[f64; 3]>,
+    /// The sky in the three colors.
+    dark: Option<[f64; 3]>,
     /// The edge of a planet.
     outline: Option<Outline>,
     /// To see which way up a planet or a whole Moon is.
@@ -363,6 +368,9 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
     // the brightest color must not be cut off
     let bright = |d: &[f32]| d.iter().copied().filter(|v| v.is_finite()).fold(0.0f32, f32::max);
     let mut top = bright(&all);
+    let apart =
+        color_align::against_green(w, h, &all).filter(|a| a.iter().any(Option::is_some)).map(|a| a.map(|s| s.map_or((0.0, 0.0), |s| (s.x, s.y))));
+    let dark = colored.then(|| [0, 1, 2].map(|c| subject::usual_sky(&all[c * w * h..][..w * h])));
     let (data, over, tint) = if colored {
         let light = picture::grey(w * h, all.clone());
         let most = bright(&light);
@@ -450,6 +458,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
             segment: 0,
             rotate: false,
             roll: 0.0,
+            apart,
             verdict: Verdict::keep(),
             name,
             more,
@@ -465,6 +474,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
         small,
         colored,
         tint,
+        dark,
         outline,
         halves,
         rim: sun_rim,
@@ -499,6 +509,8 @@ pub struct Scan {
     pub colored: bool,
     /// What red, green and blue have to be multiplied by for a natural color (see `subject::balance`).
     pub balance: Option<[f64; 3]>,
+    /// How bright the sky around a planet is in red, green and blue, in the values of the stacks.
+    pub sky: Option<[f64; 3]>,
     /// The Moon was before the Sun.
     pub eclipse: bool,
 }
@@ -612,24 +624,41 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
         field_rotation(&mut reads);
     }
     let colored = reads.iter().filter(|r| r.colored).count() * 2 > reads.len();
-    let balance = natural_color(&reads, subject).filter(|_| colored);
+    let known = files.first().filter(|_| subject == Subject::Planet).and_then(|f| subject::color_of(&names_of(source, dir, f)));
+    let balance = natural_color(&reads, subject, known).filter(|_| colored);
+    let sky = middle_of(reads.iter().filter(|r| r.frame.verdict.keep).filter_map(|r| r.dark)).filter(|_| colored && subject == Subject::Planet);
     let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
     drop_bumps(&mut frames, rules);
-    Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, eclipse })
+    Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, eclipse })
 }
 
 /// From the brightest frames: an eclipsed Moon is red by itself.
-fn natural_color(reads: &[Read], subject: Subject) -> Option<[f64; 3]> {
+fn natural_color(reads: &[Read], subject: Subject, known: Option<[f64; 3]>) -> Option<[f64; 3]> {
     let kept: Vec<&Read> = reads.iter().filter(|r| r.frame.verdict.keep && r.tint.is_some()).collect();
     let sum = |r: &Read| r.tint.map_or(0.0, |t| t.iter().sum::<f64>());
     let most = kept.iter().map(|r| sum(r)).fold(0.0, f64::max);
-    let bright: Vec<[f64; 3]> = kept.iter().filter(|r| sum(r) > 0.6 * most).filter_map(|r| r.tint).collect();
-    let middle = |c: usize| {
-        let mut v: Vec<f64> = bright.iter().map(|t| t[c]).collect();
-        v.sort_by(f64::total_cmp);
-        v.get(v.len() / 2).copied()
-    };
-    Some(subject::balance([middle(0)?, middle(1)?, middle(2)?], subject))
+    let bright = middle_of(kept.iter().filter(|r| sum(r) > 0.6 * most).filter_map(|r| r.tint))?;
+    Some(subject::balance(bright, subject, known))
+}
+
+/// The median of each of three values.
+fn middle_of(all: impl Iterator<Item = [f64; 3]>) -> Option<[f64; 3]> {
+    let all: Vec<[f64; 3]> = all.collect();
+    (!all.is_empty()).then(|| {
+        [0, 1, 2].map(|c| {
+            let mut v: Vec<f64> = all.iter().map(|t| t[c]).collect();
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        })
+    })
+}
+
+/// Where the name of what was recorded can be: the picture's header, its folder, the one around that, and the file.
+fn names_of(source: &Path, dir: &Path, first: &Path) -> Vec<String> {
+    let name = |p: Option<&Path>| p.and_then(Path::file_name).unwrap_or_default().to_string_lossy().to_string();
+    let cards = picture::cards(first);
+    let card = |k: &str| cards.iter().find(|c| c.0 == k).map(|c| c.1.clone()).unwrap_or_default();
+    vec![card("OBJECT"), name(Some(dir)), name(Some(source)), name(dir.parent()), name(Some(first)), card("ORIGFILE")]
 }
 
 /// Whether the Moon covers a part of the Sun's edge in some frames one after the other. A cloud also hides it, but its shade is not as dark.

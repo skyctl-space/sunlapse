@@ -49,7 +49,7 @@ fn a_turning_field_is_found_and_taken_back() {
     let t = sunlapse_core::crop::turned(s.frames[0].size, 200.0, &all);
     let made = [0, N - 1].map(|i| {
         let (f, to) = (&s.frames[i], root.join(format!("{i}.fits")));
-        fits::write_turned(&f.source, &to, (points[i].x, points[i].y), f.roll, &t).unwrap();
+        fits::write_turned(&f.source, &to, (points[i].x, points[i].y), f.roll, &t, Default::default()).unwrap();
         let (w, h, d) = sunlapse_stacks::fits::read(&to).unwrap();
         assert_eq!((w as u32, h as u32), (t.size.w, t.size.h));
         assert_eq!(w, h, "a disc turned this far leaves a square");

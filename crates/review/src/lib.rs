@@ -189,6 +189,15 @@ impl Review {
                     Ok(())
                 })
             }
+            // whether red and blue are laid on green
+            "colors" => {
+                let on = a["on"].as_bool().context("on or off?")?;
+                self.change(date()?, |s| {
+                    ensure!(s.colors_apart().is_some(), "how far the colors are apart was not measured on this day");
+                    s.rules.join_colors = on;
+                    Ok(())
+                })
+            }
             // a file the user has chosen
             "look" => {
                 let (file, icon) = (PathBuf::from(a["file"].as_str().context("which file?")?), a["icon"].as_str().map(String::from));
@@ -630,12 +639,13 @@ impl Review {
         Ok(json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).filter_map(|c| first_after(s, &c.after)).collect::<Vec<_>>(),
-            "skipped": s.skipped, "subject": s.subject, "colored": s.colored, "balance": s.balance, "hdr": s.is_hdr(),
+            "skipped": s.skipped, "subject": s.subject, "colored": s.colored, "balance": s.balance, "sky": s.prepared_sky(), "hdr": s.is_hdr(),
             "pictures": s.pictures.as_ref().map(|p| json!({
                 "folder": s.stacks, "by": p.by, "can": p.can, "chosen": s.rules.sort, "minutes": s.rules.minutes, "numbered": s.is_numbered(), "whole": scan::is_whole(&s.frames),
             })),
             "size": { "now": now, "aligned": then, "stack": s.frames.first().map(|f| f.size) }, "realign_gain": s.realign_gain(),
             "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns() },
+            "colors": s.colors_apart().map(|a| json!({ "red": a[0], "blue": a[1], "joined": s.rules.join_colors })),
             "sharpest": s.by_sharpness(), "tune_on": s.to_tune_on(),
             "keys": {
                 "new": { "calibrated": s.wanted(Stage::Calibrate), "processed": s.wanted(Stage::Finish) },
@@ -648,7 +658,7 @@ impl Review {
                 "stale": s.first_stale().map(|t| t.to_string()),
                 "sharpening": made.is_some() && differs(Kind::Sharpening, Stage::Calibrate, &video.calibrate),
                 "color": made.is_some() && differs(Kind::Color, Stage::Finish, &video.finish),
-                "field": s.done(Stage::Align).is_some() && scan::span(&s.frames) > 0.0 && !s.is_current_for(Stage::Align),
+                "field": s.done(Stage::Align).is_some() && (scan::span(&s.frames) > 0.0 || s.colors_apart().is_some()) && !s.is_current_for(Stage::Align),
                 "left_out": video.frames.iter().filter(|f| !kept.contains(f)).count(),
                 "taken_back": if made.is_some() { kept.iter().filter(|f| !video.frames.contains(**f)).count() } else { 0 },
                 "seconds": plan.iter().map(|p| p.seconds).sum::<f64>(),
@@ -831,6 +841,7 @@ mod tests {
             segment: 0,
             rotate: false,
             roll: 0.0,
+            apart: None,
             verdict: if i == 1 { Verdict::auto("dark: level 10 %".into()) } else { Verdict::keep() },
         };
         let scan = Scan { frames: (0..4).map(frame).collect(), ..Scan::default() };

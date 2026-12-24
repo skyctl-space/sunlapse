@@ -125,15 +125,52 @@ impl Mask {
     }
 }
 
+/// The details by size, each with a strength of its own (ADR 0022).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Wavelets {
+    /// From details 1 pixel wide on, each twice as wide as the one before.
+    pub layers: Vec<Layer>,
+    /// No dark ring around a disc and no bright rim in it.
+    pub keep_edge: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Layer {
+    /// 1 does nothing, more sharpens, less blurs.
+    pub amount: f32,
+    /// What is not larger than so many times the noise is held back; 0 for none.
+    pub noise: f32,
+}
+
+impl Wavelets {
+    fn apply(&self, d: &[f32], w: usize) -> Vec<f32> {
+        let layers: Vec<_> = self.layers.iter().map(|l| wavelet_layers::Layer { amount: l.amount, noise: l.noise }).collect();
+        wavelet_layers::sharpen(d, w, &layers, self.keep_edge)
+    }
+
+    fn check(&self) -> Result<()> {
+        ensure!(self.layers.len() <= wavelet_layers::MOST, "more than {} wavelet layers", wavelet_layers::MOST);
+        ensure!(self.layers.iter().all(|l| (0.0..=100.0).contains(&l.amount)), "the amount of a wavelet layer is not between 0 and 100");
+        ensure!(self.layers.iter().all(|l| (0.0..=20.0).contains(&l.noise)), "the noise limit of a wavelet layer is not between 0 and 20");
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sharpening {
+    /// How much noise is taken out before everything else: 0 none, 1 is usual.
+    #[serde(skip_serializing_if = "is_none")]
+    pub denoise: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub normalize: Option<Levels>,
     /// Of the deconvolution.
     pub sigma: f32,
     pub iterations: u32,
     pub prevent_ringing: bool,
+    /// After the deconvolution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wavelets: Option<Wavelets>,
     pub masks: Vec<Mask>,
     /// How much more the dark parts are lightened than the bright ones, before the curve; 0 leaves them. For what several exposures show.
     #[serde(skip_serializing_if = "is_none")]
@@ -149,10 +186,12 @@ impl Default for Sharpening {
     fn default() -> Sharpening {
         let tone = [(0.0, 0.0), (0.015, 0.14), (0.04, 0.54), (0.12, 0.82), (0.3, 0.82), (0.69, 0.39), (1.0, 0.11)];
         Sharpening {
+            denoise: 0.0,
             normalize: None,
             sigma: 1.7,
             iterations: 40,
             prevent_ringing: true,
+            wavelets: None,
             masks: vec![Mask { sigma: 1.3, amount: 1.3, adaptive: None }],
             dark: 0.0,
             tone: Tone::through(&tone, Joined::Smooth),
@@ -172,6 +211,9 @@ pub struct Contrast {
 #[serde(default)]
 pub struct Color {
     pub contrast: Vec<Contrast>,
+    /// How bright the sky is in red, green and blue: that is taken off before the white balance, so that it is black. Grey pictures have none.
+    #[serde(skip_serializing_if = "is_black")]
+    pub sky: [f32; 3],
     /// The white balance: what red, green and blue of the pictures are multiplied by. Grey pictures have none.
     #[serde(skip_serializing_if = "is_even")]
     pub balance: [f32; 3],
@@ -195,6 +237,10 @@ fn is_one(v: &f32) -> bool {
 
 fn is_none(v: &f32) -> bool {
     *v == 0.0
+}
+
+fn is_black(v: &[f32; 3]) -> bool {
+    *v == [0.0; 3]
 }
 
 fn is_even(v: &[f32; 3]) -> bool {
@@ -234,6 +280,7 @@ impl Default for Color {
         let curve = |p: &[(f32, f32)]| Tone::through(p, Joined::Akima);
         Color {
             contrast: vec![Contrast { radius: 40.0, limit: 1.5, amount: 0.2 }, Contrast { radius: 75.0, limit: 1.5, amount: 0.2 }],
+            sky: [0.0; 3],
             balance: [1.0; 3],
             saturation: 1.0,
             all: Tone::default(),
@@ -269,6 +316,8 @@ const MOST: usize = 12;
 impl Sharpening {
     /// Refuses what would take for ever or make no picture.
     pub fn check(&self) -> Result<()> {
+        ensure!((0.0..=5.0).contains(&self.denoise), "the noise reduction is not between 0 and 5");
+        self.wavelets.as_ref().map_or(Ok(()), Wavelets::check)?;
         ensure!((0.0..=20.0).contains(&self.sigma), "the sigma of the deconvolution is not between 0 and 20");
         ensure!(self.iterations <= 500, "more than 500 iterations");
         ensure!(self.masks.len() <= MOST, "more than {MOST} unsharp masks");
@@ -311,7 +360,16 @@ impl Sharpening {
         serde_json::to_string_pretty(&Saved::Sharpening(self.clone())).unwrap_or_default() + "\n"
     }
 
-    /// Everything before the unsharp masks.
+    /// The picture and its brightness without noise, for everything that follows; `None` when that is not wanted.
+    fn calm(&self, d: &[f32], light: &[f32], w: usize) -> Option<(Vec<f32>, Vec<f32>)> {
+        (self.denoise > 0.0).then(|| {
+            let d = stack_denoise::denoise(d, light, w, self.denoise);
+            let light = grey(&d, light.len());
+            (d, light)
+        })
+    }
+
+    /// Everything before the wavelets and the unsharp masks.
     pub fn deconvolve(&self, d: &[f32], w: usize) -> Vec<f32> {
         let s = Deconvolution { sigma: self.sigma, iterations: self.iterations, prevent_ringing: self.prevent_ringing };
         stack_sharpen::deconvolve(&self.input(d), w, &s)
@@ -328,7 +386,12 @@ impl Sharpening {
         }
     }
 
-    /// The unsharp masks on what `deconvolve` made of `d`.
+    /// The wavelet layers on what `deconvolve` made.
+    fn layered(&self, deconvolved: &[f32], w: usize) -> Vec<f32> {
+        self.wavelets.as_ref().map_or_else(|| deconvolved.to_vec(), |l| l.apply(deconvolved, w))
+    }
+
+    /// The unsharp masks on what was made of `d` before.
     pub fn mask(&self, deconvolved: &[f32], d: &[f32], w: usize) -> Vec<f32> {
         let mut o = deconvolved.to_vec();
         let masks: Vec<UnsharpMask> = self.masks.iter().map(Mask::mask).collect();
@@ -348,12 +411,19 @@ impl Sharpening {
     /// The same when it is known where the Sun's disc is: then what is outside gets its own adjustments, if there are any.
     pub fn apply_at(&self, d: &[f32], w: usize, h: usize, disc: Option<Round>) -> Vec<f32> {
         let light = grey(d, w * h);
-        let mut o = self.mask(&self.deconvolve(&light, w), &light, w);
+        if let Some((d, light)) = self.calm(d, &light, w) {
+            return self.apply_to(&d, &light, w, disc);
+        }
+        self.apply_to(d, &light, w, disc)
+    }
+
+    fn apply_to(&self, d: &[f32], light: &[f32], w: usize, disc: Option<Round>) -> Vec<f32> {
+        let mut o = self.mask(&self.layered(&self.deconvolve(light, w), w), light, w);
         tone_curves::apply(&mut o, &self.tone.curve());
         if let Some((s, at)) = self.outside.as_ref().zip(disc) {
-            s.place(&mut o, &s.sharpen(&light, w), w, at);
+            s.place(&mut o, &s.sharpen(light, w), w, at);
         }
-        relit(d, &light, o)
+        relit(d, light, o)
     }
 }
 
@@ -384,6 +454,7 @@ impl Color {
         let same = Tone::default;
         Color {
             contrast: vec![],
+            sky: [0.0; 3],
             balance: [1.0; 3],
             saturation: 1.0,
             all: same(),
@@ -397,6 +468,7 @@ impl Color {
 
     pub fn check(&self) -> Result<()> {
         ensure!(self.balance.iter().all(|v| (0.05..=20.0).contains(v)), "the white balance is not between 0.05 and 20");
+        ensure!(self.sky.iter().all(|v| (0.0..=0.9).contains(v)), "the brightness of the sky is not between 0 and 0.9");
         ensure!((0.0..=5.0).contains(&self.saturation), "the saturation is not between 0 and 5");
         ensure!(self.contrast.len() <= MOST, "more than {MOST} local contrasts");
         for c in &self.contrast {
@@ -485,11 +557,11 @@ impl Color {
         o
     }
 
-    /// The white balance, and then how far the three planes are from their brightness.
+    /// The sky, the white balance, and then how far the three planes are from their brightness.
     fn tinted(&self, mut d: Vec<f32>) -> Vec<f32> {
         let n = d.len() / 3;
-        if !is_even(&self.balance) {
-            d.par_iter_mut().enumerate().for_each(|(i, v)| *v *= self.balance[i / n]);
+        if !is_even(&self.balance) || !is_black(&self.sky) {
+            d.par_iter_mut().enumerate().for_each(|(i, v)| *v = (*v - self.sky[i / n]).max(0.0) * self.balance[i / n]);
         }
         if self.saturation != 1.0 {
             let light = grey(&d, n);
@@ -545,7 +617,11 @@ mod tests {
         let mut s = Sharpening { normalize: Some(Levels { min: 0.0, max: 1.2 }), ..Sharpening::default() };
         s.masks.push(Mask { sigma: 0.8, amount: 2.0, adaptive: Some(Adaptive { dark: 0.5, threshold: 0.1, width: 0.05 }) });
         s.tone.gamma = Some(2.2);
+        s.denoise = 0.8;
+        s.wavelets = Some(Wavelets { layers: vec![Layer { amount: 2.0, noise: 1.0 }; 6], keep_edge: true });
         assert_eq!(Sharpening::parse(&s.to_text()).unwrap().settings, s);
+        // files from before there were these stay as they are
+        assert!(!Sharpening::default().to_text().contains("wavelets") && !Sharpening::default().to_text().contains("denoise"));
         let c = Color::default();
         assert_eq!(Color::parse(&c.to_text(), None).unwrap().settings, c);
         assert_eq!(Color::parse(&c.to_text().replace("color", "colour"), None).unwrap().settings, c);
@@ -573,12 +649,14 @@ mod tests {
         let strong = Color { saturated: Tone::through(&[(0.0, 0.0), (0.5, 1.0), (1.0, 1.0)], Joined::Straight), ..natural.clone() }.apply(&o, w, h);
         let sat = |p: &[u8]| 1.0 - *p.iter().min().unwrap() as f32 / *p.iter().max().unwrap() as f32;
         assert!(strong.chunks(3).zip(rgb.chunks(3)).all(|(a, b)| a[0] == b[0] && (sat(a) - 2.0 * sat(b)).abs() < 0.03));
+        let black = Color { sky: [0.1, 0.0, 0.05], ..natural.clone() }.apply(&o, w, h);
+        assert!((0..3 * w * h).all(|i| (rgb[i] as f32 - [25.5, 0.0, 12.75][i % 3] - black[i] as f32).abs() < 1.5));
         let none = Color { saturation: 0.0, ..natural.clone() }.apply(&o, w, h);
         assert!(none.chunks(3).all(|p| p[0] == p[1] && p[1] == p[2]));
         let deep = natural.for_pixinsight(&o, w, h, false);
         assert!(deep.iter().zip(&rgb).all(|(a, b)| (*a as f32 / 257.0 - *b as f32).abs() < 1.0));
         assert_eq!(deep, natural.for_pixinsight(&o, w, h, true));
-        assert!(!natural.to_text().contains("saturation") && !natural.to_text().contains("balance"));
+        assert!(!natural.to_text().contains("saturation") && !natural.to_text().contains("balance") && !natural.to_text().contains("sky"));
     }
 
     #[test]
@@ -586,6 +664,9 @@ mod tests {
         for change in [
             |s: &mut Sharpening| s.sigma = f32::NAN,
             |s: &mut Sharpening| s.iterations = 100_000,
+            |s: &mut Sharpening| s.denoise = 50.0,
+            |s: &mut Sharpening| s.wavelets = Some(Wavelets { layers: vec![Layer { amount: -1.0, noise: 0.0 }], keep_edge: true }),
+            |s: &mut Sharpening| s.wavelets = Some(Wavelets { layers: vec![Layer { amount: 1.0, noise: 0.0 }; 9], keep_edge: true }),
             |s: &mut Sharpening| s.masks[0].sigma = -1.0,
             |s: &mut Sharpening| s.tone.points.clear(),
             |s: &mut Sharpening| s.tone.points[0].1 = 1.5,
