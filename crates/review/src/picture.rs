@@ -130,7 +130,10 @@ impl Picture<'_> {
             (p, good)
         };
         let lost = || match self.show {
-            Show::Stack => format!("the stack is not there: is its drive connected? ({})", f.source.display()),
+            Show::Stack => format!(
+                "the stack is not there: is its drive connected? If the stacks are in another folder now, add it in the settings. ({})",
+                f.source.display()
+            ),
             _ => format!("{} has no such picture", f.clock),
         };
         match (self.size, &from) {

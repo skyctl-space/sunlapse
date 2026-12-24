@@ -6,7 +6,9 @@ Everything in detail. To install it, see [Installing SunLapse](install.md); to g
 
 The gear at the top right (Cmd + , or Ctrl + ,) has the folders: what was found by itself, and *Choose…* for anything else.
 
-**Which drive the stacks come from:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If a day is on two of them, the one with more stacks of that day is taken. A folder that you choose is the only one used.
+**Which drive the stacks come from:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If a day is on two of them, the one with more stacks of that day is taken. A folder that you choose is used instead of the drives.
+
+**Days that you copied somewhere else,** to free the recorder's drive: *Add a folder…* takes a copy of SkyCtl's data folder, with its `stacks` in it. Its days are in the list with the others. A day that you made before, and whose stacks are not where they were, finds them there by itself. Nothing is made again for that.
 
 The settings are kept in `~/.config/sunlapse/config.toml` (Windows: `%APPDATA%\sunlapse\config.toml`), or in the file named by the variable `SUNLAPSE_CONFIG`. The command line reads the same file. A few settings are only there:
 
@@ -14,6 +16,7 @@ The settings are kept in `~/.config/sunlapse/config.toml` (Windows: `%APPDATA%\s
 sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in here; the only one that is required
 
 # source = "/Volumes/ASTRODRIVE/skyctl"       # SkyCtl's data
+# archives = ["/Volumes/My Drive/Astro/skyctl"]  # copies of it, looked at too
 # ffmpeg = "/path/to/ffmpeg"
 # pixinsight = "/path/to/PixInsight.app"      # only if it is not where it is usually installed
 # allow_internal_disk = true
@@ -26,7 +29,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 # fps = 30.0
 ```
 
-**New versions:** SunLapse asks GitHub when it starts, and once a day. If there is one, a button *Get …* appears at the top. Nothing is loaded or installed before you press it and say so. You can switch this off, and look yourself in *Help*, *About SunLapse*.
+**New versions:** SunLapse asks GitHub when it starts, and once a day. If there is one, a button *Get …* appears at the top. Nothing is loaded or installed before you press it and say so. You can switch this off, and look yourself in *Help*, *About SunLapse*. *Also test versions* offers what comes next, earlier and less tried; it is off unless you switch it on.
 
 ## A day
 

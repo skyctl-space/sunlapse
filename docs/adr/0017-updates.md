@@ -17,6 +17,8 @@ Whoever has SunLapse learns of a new version only by looking at GitHub, and has 
 
 **On a Mac, SunLapse does not work from its disk image** (added on 2026-12-23). Somebody opened it there and used it, and then no update could be installed, because nothing can be written on a disk image. macOS has no way to make people drag an application first. So when its disk is read-only, SunLapse shows only a small window, which offers to copy it to Applications and open it there. The mark of a download is taken off the copy, as the Finder does when one drags it; otherwise macOS would run the copy from a hidden, read-only place too.
 
+**Test versions are for those who want them** (added on 2026-12-23). A release goes through three steps: a draft, which only the makers see; a pre-release, which is offered to those who switched on *Also test versions*; and a normal release, for all. The step is changed on GitHub, and the files stay the same. With the switch on, the app reads the list of releases from GitHub and takes the highest number that has a `latest.json`. The signature is checked as always. The switch is off at first. Drafts cannot be offered to anybody: GitHub shows them only to people who may write to the repository.
+
 ## Alternatives considered
 
 - **Installing without asking:** it would close the window in the middle of an evening's work.

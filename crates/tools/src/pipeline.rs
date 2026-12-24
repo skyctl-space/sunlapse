@@ -93,7 +93,7 @@ impl Pipeline<'_> {
     pub fn open(&self, date: &str, dir: &Path, source: Option<&Path>, target: Option<&str>) -> Result<Session> {
         space::check_target(dir, self.config.allow_internal_disk)?;
         if Session::exists(dir) {
-            let mut s = Session::load(dir)?;
+            let mut s = self.config.session(dir)?;
             // the drive with the stacks may be away: everything after the first stage works without it
             if s.has_new_stacks() {
                 self.note("there are new stacks since the last run");

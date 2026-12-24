@@ -5,7 +5,7 @@ const DAY = 24 * 3600e3;
 /** Looks for a new version. By itself it says nothing when that fails, for instance without a network. */
 async function lookForUpdate(asked) {
   if (updating) return;
-  try { newer = await shell('look_for_update'); keep('looked', Date.now()); } catch (e) { if (asked) throw e; return; }
+  try { newer = await shell('look_for_update', { tests: !!mem.tests }); keep('looked', Date.now()); } catch (e) { if (asked) throw e; return; }
   $('update').hidden = !newer; if (newer) $('update').textContent = `Get ${newer.name}`;
 }
 /** Once a day, also when the window stays open. */

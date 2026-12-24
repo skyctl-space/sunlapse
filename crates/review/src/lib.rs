@@ -316,7 +316,7 @@ impl Review {
             .iter()
             .map(|s| {
                 let days = config::days_of(s);
-                json!({ "path": s, "there": s.join("stacks").is_dir(), "days": days.len(), "last": days.iter().map(|d| &d.0).max() })
+                json!({ "path": s, "there": s.join("stacks").is_dir(), "added": c.archives.contains(s) && c.source.as_ref() != Some(s), "days": days.len(), "last": days.iter().map(|d| &d.0).max() })
             })
             .collect();
         let sessions = match &c.sessions {
@@ -328,7 +328,7 @@ impl Review {
         let (ffmpeg, pixinsight) = (c.ffmpeg_program(), c.pixinsight_program());
         json!({
             "file": self.file, "ready": sessions == "ok" && ffmpeg.is_some(),
-            "stacks": { "chosen": c.source, "found": stacks },
+            "stacks": { "chosen": c.source, "found": stacks, "archives": c.archives },
             "sessions": { "path": c.sessions, "state": sessions, "free": c.sessions.as_ref().and_then(|p| config::free(p)) },
             "pixinsight": { "chosen": c.pixinsight, "path": pixinsight, "state": if pixinsight.is_some() { "ok" } else { "missing" } },
             "ffmpeg": { "chosen": c.ffmpeg, "path": ffmpeg, "state": if ffmpeg.is_some() { "ok" } else { "missing" }, "own": ffmpeg.is_some() && ffmpeg == Config::own_ffmpeg() },
@@ -342,6 +342,18 @@ impl Review {
         let new = match (key, value) {
             ("source" | "ffmpeg" | "pixinsight", Value::Null) => None,
             ("allow_internal_disk", Value::Bool(b)) => Some((*b).into()),
+            // adds a data folder, or takes one out that is there
+            ("archives", Value::String(p)) if Path::new(p).is_absolute() => {
+                let mut all = self.config().archives;
+                if let Some(i) = all.iter().position(|a| a == Path::new(p)) {
+                    all.remove(i);
+                } else {
+                    let p = Config::data_folder(Path::new(p))?;
+                    ensure!(!self.config().sources().contains(&p), "{} is looked at already", p.display());
+                    all.push(p);
+                }
+                (!all.is_empty()).then(|| config::list(&all))
+            }
             (_, Value::String(p)) if Path::new(p).is_absolute() => {
                 let p = Path::new(p);
                 match key {
@@ -479,7 +491,7 @@ impl Review {
     fn session(&self, date: &str) -> Result<Arc<Session>> {
         let dir = self.dir(date)?;
         space::check_mounted(&dir)?;
-        let s = Arc::new(Session::load(&dir)?);
+        let s = Arc::new(self.config().session(&dir)?);
         *lock(&self.open) = Some(s.clone());
         Ok(s)
     }
@@ -850,7 +862,17 @@ mod tests {
         std::fs::create_dir_all(root.join("drive/skyctl/stacks/2026-12-22/Sun")).unwrap();
         std::fs::write(root.join("drive/skyctl/stacks/2026-12-22/Sun/stack_burst_1_b1.fits"), "").unwrap();
         let v = set("source", json!(root.join("drive"))).unwrap();
-        assert_eq!(v["stacks"]["found"], json!([{ "path": root.join("drive").join("skyctl"), "there": true, "days": 1, "last": "2026-12-22" }]));
+        assert_eq!(
+            v["stacks"]["found"],
+            json!([{ "path": root.join("drive").join("skyctl"), "there": true, "added": false, "days": 1, "last": "2026-12-22" }])
+        );
+        let more = root.join("copy/stacks/2026-12-20/Sun");
+        std::fs::create_dir_all(&more).unwrap();
+        std::fs::write(more.join("stack_burst_1_b1.fits"), "").unwrap();
+        let v = set("archives", json!(root.join("copy"))).unwrap();
+        assert_eq!((v["stacks"]["found"][1]["added"].clone(), v["stacks"]["found"][1]["last"].clone()), (json!(true), json!("2026-12-20")));
+        assert!(set("archives", json!(root.join("drive"))).is_err(), "it is looked at already");
+        assert_eq!(set("archives", json!(root.join("copy"))).unwrap()["stacks"]["archives"], json!([]));
         std::fs::write(root.join("own-ffmpeg"), "").unwrap();
         assert_eq!(set("ffmpeg", json!(root.join("own-ffmpeg"))).unwrap()["ffmpeg"]["path"], json!(root.join("own-ffmpeg")));
         for (key, value) in [

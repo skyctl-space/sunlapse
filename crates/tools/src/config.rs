@@ -15,6 +15,9 @@ use sunlapse_core::space;
 pub struct Config {
     /// SkyCtl's data folder (the one with `stacks/`). Without it, the connected drives are searched.
     pub source: Option<PathBuf>,
+    /// More data folders, for instance with days that were copied from the recorder's drive.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub archives: Vec<PathBuf>,
     /// Where the sessions go, one folder per day (YYMMDD).
     pub sessions: Option<PathBuf>,
     pub allow_internal_disk: bool,
@@ -46,6 +49,11 @@ mod usual {
 mod usual {
     pub const FFMPEG: &[&str] = &[];
     pub const PIXINSIGHT: &[&str] = &["/opt/PixInsight/bin/PixInsight"];
+}
+
+/// Folders, as the settings file has them.
+pub fn list(folders: &[PathBuf]) -> toml_edit::Value {
+    folders.iter().map(|p| p.to_string_lossy().to_string()).collect::<toml_edit::Array>().into()
 }
 
 impl Config {
@@ -90,15 +98,18 @@ impl Config {
         Ok(new)
     }
 
-    /// The data folders to look for stacks in: the one of the settings, or those of the connected drives.
+    /// The data folders to look for stacks in: the one of the settings, or those of the connected drives; and then the archives.
     pub fn sources(&self) -> Vec<PathBuf> {
-        match &self.source {
+        let mut all: Vec<PathBuf> = match &self.source {
             Some(s) => vec![s.clone()],
             None => {
                 let all = space::drives().into_iter().flat_map(|d| DATA.map(|n| d.join(n)));
                 all.filter(|s| s.join("stacks").is_dir()).collect()
             }
-        }
+        };
+        let more: Vec<PathBuf> = self.archives.iter().filter(|a| !all.contains(a)).cloned().collect();
+        all.extend(more);
+        all
     }
 
     /// The data folder that a chosen folder stands for: itself, the one it is the `stacks` folder of, or the one on that drive.
@@ -112,7 +123,7 @@ impl Config {
 
     /// The recorder's data folder for a day: the one of the settings, or the one on the connected drives with the most stacks of it.
     pub fn source_for(&self, date: &str) -> Result<PathBuf> {
-        if let Some(s) = &self.source {
+        if let Some(s) = self.source.as_ref().filter(|s| self.archives.is_empty() || days_of(s).iter().any(|d| d.0 == date)) {
             space::check_mounted(s)?;
             return Ok(s.clone());
         }
@@ -150,6 +161,16 @@ impl Config {
     pub fn own_ffmpeg() -> Option<PathBuf> {
         let beside = std::env::current_exe().ok()?.with_file_name(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX));
         beside.is_file().then_some(beside)
+    }
+
+    /// Opens a day's session. When its stacks are not where they were, but in another data folder that is known, it goes on with those.
+    pub fn session(&self, dir: &Path) -> Result<Session> {
+        let mut s = Session::load(dir)?;
+        if s.pictures.is_none() && s.follow(&self.sources()) {
+            let to = [s.source.clone()];
+            s = Session::update(dir, |s| Ok(s.follow(&to)))?.0;
+        }
+        Ok(s)
     }
 
     /// The folder of a day's session. `date` is a day, or the name of one that comes from a folder of pictures.
@@ -257,6 +278,22 @@ mod tests {
         assert!(c.sessions.is_none() && text.contains("ffmpeg = \"/y\"") && text.contains("fps = 30.0"), "{text}");
         std::fs::write(&f, "sesions = \"/x\"\n").unwrap();
         assert!(Config::change(&f, "ffmpeg", None).is_err(), "a file with a mistake is not written over");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn an_archive_is_looked_at_besides_the_chosen_folder() {
+        let d = folder("archive");
+        for (name, day) in [("drive", "2026-12-24"), ("copy", "2026-12-22")] {
+            let t = d.join(name).join("stacks").join(day).join("Sun");
+            std::fs::create_dir_all(&t).unwrap();
+            std::fs::write(t.join("stack_burst_100000_Sun_b1.fits"), "").unwrap();
+        }
+        let f = d.join("config.toml");
+        Config::change(&f, "source", Some(d.join("drive").to_string_lossy().to_string().into())).unwrap();
+        let c = Config::change(&f, "archives", Some(list(&[d.join("copy")]))).unwrap();
+        assert_eq!(c.recorded_days(), [("2026-12-22".to_string(), 1), ("2026-12-24".to_string(), 1)]);
+        assert_eq!((c.source_for("2026-12-24").unwrap(), c.source_for("2026-12-22").unwrap()), (d.join("drive"), d.join("copy")));
         std::fs::remove_dir_all(d).unwrap();
     }
 

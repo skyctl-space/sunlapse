@@ -373,6 +373,30 @@ impl Session {
         files.len() + left_out.len() > self.frames.len() + self.skipped.len()
     }
 
+    /// Follows the stacks to another data folder, when the drive they were on has them no more: the same folders and names under one of
+    /// `sources`. Nothing has to be made again for that. Only when every stack that is missing is there.
+    pub fn follow(&mut self, sources: &[PathBuf]) -> bool {
+        let gone = |p: &Path| !p.is_file();
+        // one look is enough for the usual case; a drive that is only away is no reason, but then its stacks do for now
+        if self.pictures.is_some() || self.stacks.is_dir() && self.frames.first().is_none_or(|f| !gone(&f.source)) {
+            return false;
+        }
+        for new in sources.iter().filter(|n| **n != self.source) {
+            let moved = |p: &Path| p.strip_prefix(&self.source).ok().map(|r| new.join(r));
+            let Some(stacks) = moved(&self.stacks).filter(|s| s.is_dir()) else { continue };
+            let place = |p: &Path| if gone(p) { moved(p).filter(|n| !gone(n)) } else { Some(p.to_path_buf()) };
+            let one = |f: &Frame| Some((place(&f.source)?, f.more.iter().map(|e| place(&e.source)).collect::<Option<Vec<_>>>()?));
+            let Some(all) = self.frames.iter().map(one).collect::<Option<Vec<_>>>() else { continue };
+            for (f, (source, more)) in self.frames.iter_mut().zip(all) {
+                f.source = source;
+                f.more.iter_mut().zip(more).for_each(|(e, p)| e.source = p);
+            }
+            (self.source, self.stacks) = (new.clone(), stacks);
+            return true;
+        }
+        false
+    }
+
     pub fn path(&self, stage: Stage, frame: &str) -> PathBuf {
         self.dir.join(stage.folder().unwrap_or("")).join(stage.file(frame))
     }
@@ -477,7 +501,7 @@ impl Session {
                 }
                 for f in self.frames.iter().filter(|f| frames.contains(&f.name)) {
                     parts.push(format!("{} {} {:.6e}", f.name, f.rotate, self.light.gain(&f.quality)).into_bytes());
-                    parts.extend(f.more.iter().map(|e| format!("with {} {:?}", e.source.display(), e.times).into_bytes()));
+                    parts.extend(f.more.iter().map(|e| format!("with {:?} {:?}", e.source.file_name(), e.times).into_bytes()));
                     if stage == Stage::Align && self.turns() {
                         parts.push(format!("turned {:.3}", f.roll).into_bytes());
                     }
@@ -850,6 +874,37 @@ mod tests {
         s.looks.sharpening = Some("a.xml".into());
         assert_eq!(s.first_stale(), None);
         assert_eq!(s.lacking(Stage::Calibrate).len(), 2);
+        std::fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn a_session_follows_its_stacks_to_another_folder() {
+        let mut s = session("follow");
+        let (old, copy, part) = (s.dir.join("old"), s.dir.join("copy"), s.dir.join("part"));
+        (s.source, s.stacks) = (old.clone(), old.join("stacks/day/Sun"));
+        for (i, f) in s.frames.iter_mut().enumerate() {
+            f.source = old.join(format!("stacks/day/Sun/{i}.fits"));
+            f.more = vec![Exposure { source: old.join(format!("stacks/day/Sun/long/{i}.fits")), times: Some(8.0) }];
+        }
+        built(&mut s);
+        for d in [&copy, &part] {
+            std::fs::create_dir_all(d.join("stacks/day/Sun/long")).unwrap();
+            for i in 0..s.frames.len() {
+                std::fs::write(d.join(format!("stacks/day/Sun/{i}.fits")), "").unwrap();
+                std::fs::write(d.join(format!("stacks/day/Sun/long/{i}.fits")), "").unwrap();
+            }
+        }
+        std::fs::remove_file(part.join("stacks/day/Sun/long/2.fits")).unwrap();
+        assert!(!s.follow(&[old.clone(), part.clone()]), "a copy that lacks a stack is not taken");
+        assert_eq!(s.source, old);
+        assert!(s.follow(&[old, part, copy.clone()]));
+        assert_eq!((&s.source, &s.stacks), (&copy, &copy.join("stacks/day/Sun")));
+        assert_eq!(
+            (&s.frames[1].source, &s.frames[1].more[0].source),
+            (&copy.join("stacks/day/Sun/1.fits"), &copy.join("stacks/day/Sun/long/1.fits"))
+        );
+        assert_eq!(s.first_stale(), None, "nothing is made again");
+        assert!(!s.follow(&[s.dir.join("none")]), "the stacks are there");
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 

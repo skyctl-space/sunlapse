@@ -936,14 +936,15 @@ function settingRows() {
   const row = (good, title, use, lines, ...buttons) => el('div', { className: 'set' }, icon(good ? 'check' : 'old', good ? 'soft' : 'amber'),
     el('div', {}, el('h2', {}, title, el('span', { className: 'soft', textContent: use })), ...lines), el('div', { className: 'do' }, ...buttons.filter(Boolean)));
   const say = (text, color = 'soft') => el('p', { className: color, textContent: text });
-  const there = stacks.found.filter(f => f.there);
+  const there = stacks.found.filter(f => f.there), out = p => el('button', { className: 'link', textContent: 'Remove', aria: { label: `Do not look in ${p}` }, data: { id: 'out ' + p }, onclick: () => put('archives', p) });
   const program = (key, v, name, title, use, bad) => row(v.state === 'ok', title, use, [v.path && path(v.path), ...bad], ask(key, 'program', `Choose ${name}`), v.chosen && clear(key, 'Find it again'), v.state !== 'ok' && help());
   refill($('set-rows'),
-    row(there.length || !stacks.chosen, 'Stacks', ', recorded by SkyCtl', [...there.map(f => path(f.path, f.days ? `${count(f.days, 'day')}, the last ${day(f.last)}` : 'no solar days')),
+    row(there.length || !stacks.chosen, 'Stacks', ', recorded by SkyCtl', [...there.map(f => el('div', { className: 'found' }, path(f.path, f.days ? `${count(f.days, 'day')}, the last ${day(f.last)}` : 'no days'), f.added && out(f.path))),
+      ...stacks.found.filter(f => f.added && !f.there).map(f => el('div', { className: 'found' }, path(f.path, 'not there now'), out(f.path))),
       stacks.chosen ? !there.length && say(`${stacks.chosen} is not there now. Connect its drive, or choose another folder.`, 'amber')
         : there.length ? say('Every connected drive with a folder “skyctl” or “rustflare” is looked at. A day on two of them is taken from the one with more stacks.')
           : say('No connected drive has them. Connect the one SkyCtl records on, or choose the folder with “stacks” in it. Stacks of other programs need no setting: open their folder from the list of days.')].filter(Boolean),
-      ask('source', 'folder', 'Choose SkyCtl’s data folder'), stacks.chosen && clear('source', 'Look at all drives')),
+      ask('source', 'folder', 'Choose SkyCtl’s data folder'), el('button', { textContent: 'Add a folder…', title: 'For days that you copied from SkyCtl’s drive to another place. Days that you made from them find their stacks there', data: { id: 'add' }, onclick: async () => { const p = await pickPath('folder', 'Add a copy of SkyCtl’s data folder'); if (p) await put('archives', p); } }), stacks.chosen && clear('source', 'Look at all drives')),
     row(sessions.state === 'ok', 'Videos and working files', '', [sessions.path && path(sessions.path, sessions.free != null ? `${size(sessions.free)} free` : ''),
       { ok: say('One folder for each day. A day of 400 stacks takes about 10 GB, most of which can be freed afterwards.'), unset: say('Choose a folder. A day of 400 stacks takes about 10 GB, so an external drive is best.', 'amber'),
         offline: say('Its drive is not connected.', 'amber'), internal: say('This is on the computer’s own disk, which a few days would fill (10 GB each). Choose an external drive, or allow it.', 'amber') }[sessions.state]].filter(Boolean),
@@ -959,8 +960,9 @@ function settingRows() {
   $('set-end').firstElementChild.textContent = `Kept in ${set.file}`; $('set-end').firstElementChild.title = set.file;
 }
 function updates() {
-  const box = el('input', { type: 'checkbox', checked: mem.updates !== false, data: { id: 'set updates' }, onchange: () => { keep('updates', box.checked ? null : false); if (box.checked) itself(); else $('update').hidden = true; } });
-  return el('label', { className: 'tick' }, box, 'Look for new versions');
+  const tests = el('input', { type: 'checkbox', checked: !!mem.tests, disabled: mem.updates === false, data: { id: 'set tests' }, onchange: () => { keep('tests', tests.checked || null); lookForUpdate(); } });
+  const box = el('input', { type: 'checkbox', checked: mem.updates !== false, data: { id: 'set updates' }, onchange: () => { keep('updates', box.checked ? null : false); tests.disabled = !box.checked; if (box.checked) itself(); else $('update').hidden = true; } });
+  return el('div', { className: 'ticks' }, el('label', { className: 'tick' }, box, 'Look for new versions'), el('label', { className: 'tick', title: 'They have what comes next, earlier and less tried' }, tests, 'Also test versions'));
 }
 const settings = attempt(async () => {
   if ($('settings').open) return;

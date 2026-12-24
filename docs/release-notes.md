@@ -1,13 +1,13 @@
-**You choose how fast an exported video plays.** The *Export* tab has a *Speed*, from 1 to 60 frames of the day per second, and tells how long the copy will be.
+**Prominences get their own sharpening and brightness.** Switch on *Outside the disc* in *Sharpening*, and what you change there leaves the disc as it is. It works for every day of the Sun.
 
-- **Play shows it.** While *Export* is open, the day plays as fast as the copy will. The buttons 3, 6, 12 and 24 change it there too; in the other tabs they only change how fast you look through the day.
-- **Nothing is made again.** The copy comes from the video you have, so a slow one and a fast one take seconds.
-- **Slow copies play everywhere.** Below 24 frames per second each frame is shown more than once in the file, because some players and web sites refuse slower videos.
-- On the command line it is `sunlapse export DAY --fps 12`.
+- **See them apart.** *Show* has only the disc, or only what is outside, on the screen while you adjust. The video always has both.
+- **Several exposures become one picture.** Record the Sun in SkyCtl with *+ Prominence*, or the Moon with *HDR lanes*, and SunLapse puts the exposures of each round together. [How to record them](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#several-exposures). This is new and was tried on few real recordings, so tell us how yours come out.
+- **Close-ups of the Moon.** The edge of the Moon is found also when only a part of it is in the picture.
+- **Days that you copied to another drive.** *Settings*, *Add a folder…* takes a copy of SkyCtl's data, and the days you made before find their stacks there.
+- **From the disk image to Applications.** Opened from its disk image on a Mac, SunLapse offers to copy itself to Applications. From the disk image it could not be updated.
+- **Test versions, if you want them.** *Settings*, *Also test versions* offers the next versions earlier. It is off unless you switch it on.
 
-**If you have an earlier beta,** press *Get 1.0 beta 4* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are.
-
-Coming from beta 2? Planets, the Moon, eclipses, stacks in color, and coloring with PixInsight are [new since beta 3](https://github.com/skyctl-space/sunlapse/releases/tag/v1.0.0-beta.3).
+**If you have an earlier beta,** press *Get 1.0 beta 5* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
 
 | Your computer | File |
 |---|---|

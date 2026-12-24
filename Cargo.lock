@@ -732,7 +732,7 @@ dependencies = [
 
 [[package]]
 name = "disc-roll"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "rayon",
 ]
@@ -1987,7 +1987,7 @@ dependencies = [
 
 [[package]]
 name = "limb-align"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 
 [[package]]
 name = "link-section"
@@ -3461,7 +3461,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stack-sharpen"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "rayon",
 ]
@@ -3516,7 +3516,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sunlapse"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3528,9 +3528,11 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-app"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "libc",
+ "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
@@ -3545,7 +3547,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-core"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3566,7 +3568,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-develop"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "jpeg-decoder",
@@ -3581,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-review"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3597,7 +3599,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-stacks"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -3606,7 +3608,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-tools"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "fs4",
@@ -4363,7 +4365,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tone-curves"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "rayon",
 ]
