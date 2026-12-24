@@ -226,10 +226,7 @@ function oneFrame() {
   if (playing) play(false);
   const i = at, f = s.frames[i], how = { ...FRESH_FILES, ...mem.one, part: null }, c = el('canvas'), name = el('b'), size = text('', 'soft'), kept = syncs, mine = [];
   const file = () => `SunLapse ${s.date} ${f.clock.length === 6 ? f.clock : `No. ${f.clock}`} ${how.stage}.${isTiff(how) ? 'tif' : 'fits'}`;
-  const draw = latest(async () => {
-    const show = { aligned: 'aligned', sharpened: 'calibrated', finished: 'processed' }[how.stage], v = await call('live', { date: s.date, frame: f.name, show, sharpening: look.sharpening, color: look.color, small: true }), r = await fetch(address(i, 'live', v.id));
-    if (!r.ok) return; const b = await createImageBitmap(await r.blob()); c.width = b.width; c.height = b.height; c.getContext('2d').drawImage(b, 0, 0);
-  });
+  const draw = latest(async () => { const b = await tried(i, { aligned: 'aligned', sharpened: 'calibrated', finished: 'processed' }[how.stage], look); c.width = b.width; c.height = b.height; c.getContext('2d').drawImage(b, 0, 0); });
   const update = () => { name.textContent = file(); size.textContent = `${pixels(oneSize(how))}, about ${bytes(oneBytes(how))}.${s.video ? '' : ' No video is needed for this.'}`; mine.forEach(x => x()); draw(); };
   syncs = mine; const rows = kindRows(() => how, x => { x(how); keep('one', { stage: how.stage, tiff: how.tiff }); update(); }, 'one'); syncs = kept;
   const wait = isBusy() ? 'Wait until the present work is done' : '';

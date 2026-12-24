@@ -34,6 +34,8 @@ function needed() {
   return m === 'old' ? [askFor(film), now] : m === 'split' ? [now, askFor(film)] : [now];
 }
 const present = () => s && saved ? sets.get(askFor(saved)) : null;
+/** Whether the draft has read this frame, so that a small picture of it can be made with any adjustments. */
+const isRead = i => { const d = present(); return !!d && (d.ready.has(i) || !d.reading); };
 /** Has them made, one after the other, and looks how far they are. */
 function draft(wait = 0) { clearTimeout(drafter); drafter = setTimeout(draftStep, wait); }
 async function draftStep() {

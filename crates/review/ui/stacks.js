@@ -45,10 +45,7 @@ async function paintWays() {
     if (!has) { c.getContext('2d').clearRect(0, 0, c.width, c.height); continue; }
     if (trials.has(key)) { const b = trials.get(key); if (b) closeUp(c, b); continue; }
     trials.set(key, null); drop(trials, 24);
-    try {
-      const v = await call('live', { date: s.date, frame: f.name, show: 'processed', sharpening: look.sharpening, color: look.color, ...(!f.given && { how }) }), r = await fetch(address(i, 'live', v.id));
-      if (!r.ok) throw 0; const b = await createImageBitmap(await r.blob()); trials.set(key, b); if (at === i && c.isConnected) closeUp(c, b);
-    } catch { trials.set(key, false); }
+    try { const b = await tried(i, 'processed', look, f.given ? null : how); trials.set(key, b); if (at === i && c.isConnected) closeUp(c, b); } catch { trials.set(key, false); }
   }
 }
 PANELS.stacks = {

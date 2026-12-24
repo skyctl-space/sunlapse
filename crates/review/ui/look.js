@@ -11,16 +11,17 @@ const loadLooks = latest(async () => {
   const list = await call('starts', { date }); if (s?.date !== date) return;
   tiles = sign; looks = plain(list); pictureOfLook.clear(); built = ''; if (tab === 'look') panel();
   for (const l of looks) {
-    for (let k = 0; k < 60 && s?.date === date; k++) {     // the draft of this frame may have to be read first
-      try {
-        const v = await call('live', { date, frame: s.frames[frame].name, show: 'processed', sharpening: l.sharpening, color: l.color, small: true });
-        const r = await fetch(address(frame, 'live', v.id)); if (!r.ok) throw 0;
-        pictureOfLook.set(l.id, await createImageBitmap(await r.blob())); break;
-      } catch { await sleep(300); }
-    }
-    if (s?.date !== date || tiles !== sign) return; paintTiles();
+    while (s?.date === date && !isRead(frame)) await sleep(150);
+    if (s?.date !== date) return;
+    const b = await tried(frame, 'processed', l).catch(() => null); if (s?.date !== date) return;
+    if (b) pictureOfLook.set(l.id, b); paintTiles();
   }
 });
+/** A small picture of a frame with these adjustments. */
+async function tried(i, show, l, how) {
+  const v = await call('live', { date: s.date, frame: s.frames[i].name, show, sharpening: l.sharpening, color: l.color, ...(how ? { how } : isRead(i) && { small: true }) }), r = await fetch(address(i, 'live', v.id));
+  if (!r.ok) throw await r.text(); return createImageBitmap(await r.blob());
+}
 /** Draws the picture into a tile as large as it goes, the top of a disc rather than its middle. */
 function cover(c, b, low = .3) {
   const r = devicePixelRatio, w = c.width = Math.round(c.clientWidth * r), h = c.height = Math.round(c.clientHeight * r); if (!w || !b?.width) return;
