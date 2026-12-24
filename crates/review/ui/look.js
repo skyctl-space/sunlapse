@@ -27,10 +27,20 @@ function cover(c, b, low = .3) {
   const r = devicePixelRatio, w = c.width = Math.round(c.clientWidth * r), h = c.height = Math.round(c.clientHeight * r); if (!w || !b?.width) return;
   const k = Math.max(w / b.width, h / b.height), W = b.width * k, H = b.height * k; c.getContext('2d').drawImage(b, (w - W) / 2, (h - H) * low, W, H);
 }
-/** The middle of a picture of a planet, which is small in it. */
+/** Where a planet is in its picture, which is mostly sky: left, top, width and height in pixels of it. */
+const bodies = new WeakMap();
+function bodyIn(b) {
+  if (!bodies.has(b)) {
+    const w = 96, h = Math.max(1, Math.round(w * b.height / b.width)), c = el('canvas', { width: w, height: h }), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, light = Array.from({ length: w * h }, (_, i) => Math.max(d[4 * i], d[4 * i + 1], d[4 * i + 2])), top = Math.max(...light), at = light.flatMap((v, i) => v > .3 * top ? [i] : []), xs = at.map(i => i % w), ys = at.map(i => Math.floor(i / w));
+    const [x, y] = [Math.min(...xs), Math.min(...ys)], k = b.width / w; bodies.set(b, [x * k, y * k, (Math.max(...xs) + 1 - x) * k, (Math.max(...ys) + 1 - y) * k]);
+  }
+  return bodies.get(b);
+}
+/** Draws a planet into a tile as large as it goes. */
 function closeUp(c, b) {
   const r = devicePixelRatio, w = c.width = Math.round(c.clientWidth * r), h = c.height = Math.round(c.clientHeight * r); if (!w || !b?.width) return;
-  const k = Math.min(w / b.width, h / b.height) * 1.7, W = b.width * k, H = b.height * k; c.getContext('2d').drawImage(b, (w - W) / 2, (h - H) / 2, W, H);
+  const [x, y, bw, bh] = bodyIn(b), k = Math.min(.86 * w / bw, .86 * h / bh, 3 * r); c.getContext('2d').drawImage(b, w / 2 - (x + bw / 2) * k, h / 2 - (y + bh / 2) * k, b.width * k, b.height * k);
 }
 function paintTiles() { for (const c of all('canvas[data-look]')) { const b = pictureOfLook.get(c.dataset.look); if (b) (s.subject === 'planet' ? closeUp : cover)(c, b); } }
 

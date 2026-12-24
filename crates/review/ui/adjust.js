@@ -41,7 +41,7 @@ const save = attempt(() => (saving = saving.catch(() => {}).then(async () => {
   if (same(old, now)) return refresh();
   // what is changed while this is on its way counts from here
   try { await change('adjust', now); } catch (e) { look = exact(saved); refresh(); throw e; }
-  undo.push({ text: what, run: () => change('adjust', old) }); refresh();
+  did(what, () => change('adjust', old)); refresh();
 })));
 const flush = async () => { await save(); await saveCopies(); };
 /** Takes another look as a whole. */
@@ -50,7 +50,7 @@ const newLook = attempt(async (name, args, what) => {
   await flush();
   const old = lookArgs(saved); await change(name, args);
   if (same(old, lookArgs(saved))) return refresh();
-  undo.push({ text: what, run: () => change('adjust', old) });
+  did(what, () => change('adjust', old));
   if (showing !== 'processed') showing = 'processed';
   compare = 'new'; from = null; refresh();
 });
@@ -273,7 +273,7 @@ const chooseIcons = attempt(async () => {
   if (playing) play(false);
   await flush(); const old = lookArgs(saved), alone = painter() !== 'after';
   await change('process', { file, alone }); wish = ''; howTo = null; showing = 'processed'; compare = 'new';
-  undo.push({ text: 'the process icon', run: () => change('adjust', old) }); refresh();
+  did('the process icon', () => change('adjust', old)); refresh();
 });
 const tryOne = attempt(async () => { showing = 'processed'; compare = 'new'; await start('try', { date: s.date, frame: s.frames[at].name }); });
 const openThere = attempt(async () => { await flush(); await shell('open_in_pixinsight', { date: s.date, frame: s.frames[at].name, alone: painter() !== 'after' }); });

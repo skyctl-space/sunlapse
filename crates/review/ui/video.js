@@ -23,7 +23,7 @@ const saveCopies = attempt(() => (wanting = wanting.catch(() => {}).then(async (
   clearTimeout(copier); if (!s || !loose) return;
   const old = wantsOf(s), now = copyOf(wants), what = wantWords; loose = false; if (same(old, now)) return;
   try { await change('extras', now); } catch (e) { wants = wantsOf(s); active = null; refresh(); throw e; }
-  undo.push({ text: what, run: async () => { active = null; await change('extras', old); } });
+  did(what, async () => { active = null; await change('extras', old); });
   if (now.copies.length) keep('copies', now.copies); const m = now.copies.find(c => c.mark)?.mark; if (m) keep('mark', m);
   refresh();
 })));
@@ -37,7 +37,7 @@ let pace = null;                                           // the speed from bef
 const setPace = v => { pace ??= s.fps; s.fps = v; sync(); path(); clearTimeout(setPace.timer); setPace.timer = setTimeout(savePace, 500); };
 const savePace = attempt(async () => {
   const old = pace, fps = s?.fps; pace = null; if (old == null || old === fps) return;
-  await change('speed', { fps }); undo.push({ text: 'the speed', run: () => change('speed', { fps: old }) }); refresh();
+  await change('speed', { fps }); did('the speed', () => change('speed', { fps: old })); refresh();
 });
 
 // ---- the frame on the picture ------------------------------------------------------------------------------------------------------

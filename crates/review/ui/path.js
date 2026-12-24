@@ -36,7 +36,7 @@ function says(id) {
   }
 }
 const leftNow = () => work.left ?? work.plan?.reduce((a, x) => a + x.seconds * (1 - x.part), 0) ?? null;
-function leftSays() { const t = leftNow(); return t == null ? `${Math.round((work.part ?? 0) * 100)} %` : t < 1.5 ? 'almost ready' : `${lasting(t)} left`; }
+function leftSays() { const t = leftNow(), part = work.part ?? 0; return t == null || t < 1.5 && part < .5 ? `${Math.round(part * 100)} %` : t < 1.5 ? 'almost ready' : `${lasting(t)} left`; }
 /** The button: what it does now, and its second line. Nothing to do, no button. */
 function button() {
   if (!s) return { id: 'wait', name: 'Make the video', off: true, sub: '…' };
@@ -67,8 +67,11 @@ function station(id) {
   tab = id; compare = 'new'; holding = false; shown = 'both'; from = null; toast(); built = ''; $('panel').scrollTop = 0;
   if (id === 'video' && cutNow() == null) active = wants.copies.length ? 0 : wants.files ? 'files' : null;
   if (['look', 'video', 'done'].includes(id) && !reel().includes(at)) at = reel().find(i => i > at) ?? reel().at(-1) ?? at; // not one that is left out
+  const first = id === 'frames' && was === 'stacks' && !s.video && !rolled.has(s.date); // the draft of a night is seen here for the first time
+  if (first) { rolled.add(s.date); at = kept()[0] ?? 0; }
   refresh();
-  if (id === 'done') { if (!calm.matches) play(true); } else if (id === 'frames' && was === 'stacks' && !s.video && !rolled.has(s.date)) { rolled.add(s.date); at = kept()[0] ?? 0; roll = true; draft(); }
+  if (calm.matches) return;
+  if (id === 'done' || first && present()?.ready.size) play(true); else if (first) { roll = true; draft(); }
 }
 
 // ---- the sentence, and what will be made --------------------------------------------------------------------------------------------
