@@ -2,11 +2,11 @@
 // The single settings of a look, how a change is shown at once and saved a moment later, and the color made by PixInsight.
 
 // ---- changing the look -------------------------------------------------------------------------------------------------------------
-let saver = 0, words = '', saving = Promise.resolve(), dialing = false;
+let saver = 0, words = '', saving = Promise.resolve(), dialing = false, dialer = null;
 const MIDDLE = { detail: 0, grain: 0, bright: 0, prom: 0, sat: 100 };
 /** The adjustments of a day: with the look they began with and its sliders, if they did. */
-const lookOf = v => plain({ sharpening: v.looks.sharpening.settings, color: v.looks.color.settings, start: v.start && { id: v.start.id, base: v.start.base, dials: v.start.dials } });
-const lookArgs = l => plain({ sharpening: l.sharpening, color: l.color, ...(l.start && { start: l.start }) });
+const lookOf = v => exact({ sharpening: v.looks.sharpening.settings, color: v.looks.color.settings, start: v.start && { id: v.start.id, base: v.start.base, dials: v.start.dials } });
+const lookArgs = l => exact({ sharpening: l.sharpening, color: l.color, ...(l.start && { start: l.start }) });
 /** What a control changes: one half of the look, the copy that is open, or the files. */
 let target = 'sharpening';
 const within = (t, make) => { const was = target; target = t; try { return make(); } finally { target = was; } };
@@ -25,23 +25,22 @@ function touched(what) {
 }
 /** Moves one of the five sliders. What they make of the look it began with is worked out by the Rust side. */
 function dial(id, v, what) {
-  look.start ??= { id: 'own', base: plain({ sharpening: look.sharpening, color: look.color }), dials: { ...MIDDLE } };
+  look.start ??= { id: 'own', base: exact({ sharpening: look.sharpening, color: look.color }), dials: { ...MIDDLE } };
   look.start.dials = { ...look.start.dials, [id]: v }; dialing = true; touched(what);
 }
-async function dialed() {
-  while (dialing && look.start) {
-    dialing = false; const from = look.start;
-    try { const r = await call('dial', { date: s.date, base: from.base, dials: from.dials }); if (look.start === from) Object.assign(look, plain({ sharpening: r.sharpening, color: r.color })); } catch (e) { dialing = true; throw e; }
-  }
-}
+/** Asks for it, one question at a time. A slider that goes on moving needs another one. */
+const dialed = () => dialer ??= (async () => {
+  const from = look.start; dialing = false; if (!from) return;
+  try { const r = await call('dial', { date: s.date, base: from.base, dials: from.dials }); if (look.start === from) Object.assign(look, exact({ sharpening: r.sharpening, color: r.color })); } catch (e) { dialing = true; throw e; }
+})().finally(() => (dialer = null));
 function later() { clearTimeout(saver); if (!pressed && unsaved) saver = setTimeout(save, 400); }
 const save = attempt(() => (saving = saving.catch(() => {}).then(async () => {
   clearTimeout(saver); if (!s || !unsaved) return;
-  await dialed();
+  while (dialing || dialer) await dialed();
   const old = lookArgs(saved), now = lookArgs(look), what = words; unsaved = false;
   if (same(old, now)) return refresh();
   // what is changed while this is on its way counts from here
-  try { await change('adjust', now); } catch (e) { look = plain(saved); refresh(); throw e; }
+  try { await change('adjust', now); } catch (e) { look = exact(saved); refresh(); throw e; }
   undo.push({ text: what, run: () => change('adjust', old) }); refresh();
 })));
 const flush = async () => { await save(); await saveCopies(); };
@@ -131,7 +130,7 @@ function curves(name, what, get, others) {
     while (dots.childElementCount < show.length) dots.append(svg('circle', { r: 5, tabindex: 0, role: 'slider', 'aria-valuemin': 0, 'aria-valuemax': 1 }));
     show.forEach((i, k) => {
       const c = dots.children[k]; c.setAttribute('cx', X(p[i][0])); c.setAttribute('cy', Y(p[i][1])); c.classList.toggle('held', i === held[name]);
-      c.dataset.point = i; c.dataset.id = `${what} point ${i}`; c.setAttribute('aria-label', `Point ${k + 1} of ${show.length}`); c.setAttribute('aria-valuenow', p[i][1]); c.setAttribute('aria-valuetext', `in ${p[i][0]}, out ${p[i][1]}`);
+      c.dataset.point = i; c.dataset.id = `${what} point ${i}`; c.setAttribute('aria-label', `Point ${k + 1} of ${show.length}`); c.setAttribute('aria-valuenow', digits(p[i][1], 3)); c.setAttribute('aria-valuetext', `in ${digits(p[i][0], 3)}, out ${digits(p[i][1], 3)}`);
     });
     const now = held[name] == null ? null : p[held[name]];
     for (const [b, k] of [[inBox, 0], [outBox, 1]]) { b.disabled = !now; if (document.activeElement !== b || !now) b.value = now ? digits(now[k], 4) : ''; }
@@ -264,7 +263,7 @@ let wish = '', howTo = null;                               // what was chosen be
 const painter = () => { const p = look.color.pixinsight; return p ? p.alone ? 'alone' : 'after' : wish; };
 function paintWith(w) {
   const p = look.color.pixinsight, last = p || mem.process?.date === s.date && mem.process.process;
-  if (p) keep('process', { date: s.date, process: plain(p) }); // to come back to it
+  if (p) keep('process', { date: s.date, process: exact(p) }); // to come back to it
   wish = last ? '' : w; showing = 'processed';
   if (last && (p || w)) edit('color', w ? 'coloring with PixInsight' : 'coloring without PixInsight', d => { if (w) d.pixinsight = { ...last, alone: w === 'alone' }; else delete d.pixinsight; });
   refresh();

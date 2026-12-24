@@ -56,7 +56,7 @@ function toast(t, more) {
 function nextOf(l, back) { if (l.length) go(back ? l.filter(i => i < at).at(-1) ?? l.at(-1) : l.find(i => i > at) ?? l[0]); }
 
 // ---- below the picture ---------------------------------------------------------------------------------------------------------
-const RATES = [[1, 'Full speed'], [.5, 'Half speed'], [.25, 'Quarter speed']];
+const RATES = [[1, 'Full speed'], [.5, 'Half speed'], [.25, 'Quarter speed'], [.125, 'Very slow']];
 function foot() {
   const f = s.frames[at], sel = selected(), n = sel.length, w = word(), done = tab === 'done', l = $('leave');
   $('clock').textContent = time(f.clock);
@@ -154,7 +154,7 @@ function thumbs(id, frames, some = 12) {
 }
 
 PANELS.frames = {
-  sign: () => [s.frames.map(f => +f.verdict.keep + +f.verdict.by_user * 2).join(''), s.size, s.realign_gain, s.field, s.colors, s.average, s.subject, s.pictures, s.skipped.length, s.videos && [s.videos.count, s.videos.how, s.videos.new], s.next.field, isBusy(), isShut('all frames')],
+  sign: () => [s.frames.map(f => +f.verdict.keep + +f.verdict.by_user * 2).join(''), s.size, s.realign_gain, s.field, s.colors, s.average, s.subject, s.pictures, s.skipped.length, s.videos && [s.videos.count, s.videos.how, s.videos.new], s.next.field, isBusy(), isShut('all frames'), !s.video && freeable()],
   make() {
     const n = kept().length, out = those(rejected), mine = those(f => !f.verdict.keep && f.verdict.by_user), check = those(isMarked), w = word();
     const split = (l, name) => { const g = new Map(); for (const i of l) { const k = name(s.frames[i]); g.set(k, [...(g.get(k) ?? []), i]); } return [...g]; };
@@ -202,10 +202,11 @@ function frameSettings() {
     !p && el('div', { id: 'order-of', tabIndex: -1 }, text('SkyCtl tells what the pictures show and in which order they were made.', 'soft')),
     p?.numbered && text(`The pictures do not tell their times, so they are numbered.${wide && !p.minutes ? ' With a mount that stays level, tell how many minutes are between two of them: then the turning of the Sun can be taken back.' : ''}`, 'soft'),
     p?.numbered && wide && el('label', { className: 'row' }, el('span', { textContent: 'Minutes between two' }), el('input', { id: 'order-minutes', type: 'number', min: .01, max: 1440, step: 'any', placeholder: '?', value: p.minutes ?? '', disabled: busy, data: { id: 'order-minutes' }, onchange: reorder, onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } })),
-    m && [chosen(pick('average', 'Average with', minutes.map(n => [n, n ? `neighbors up to ${count(n, 'minute')} away` : 'nothing']), String(m.minutes), e => setAverage(+e.target.value)), String(m.minutes)), text('Averaged pictures have less noise, so they can be sharpened more. What changes within these minutes gets softer.', 'soft')],
+    m && [chosen(pick('average', 'Average with neighbors', minutes.map(n => [n, n ? `up to ${count(n, 'minute')} away` : 'no']), String(m.minutes), e => setAverage(+e.target.value)), String(m.minutes)), text('Averaged pictures have less noise, so they can be sharpened more. What changes within these minutes gets softer.', 'soft')],
     (s.field.turned >= 1 || s.field.back) && [text(`The camera’s view turned by ${s.field.turned}° over the day, as with a mount that stays level. ${s.field.back ? 'Every frame is turned back.' : 'The frames stay as recorded.'}`), el('button', { textContent: s.field.back ? 'Let it turn, as recorded' : 'Turn every frame back', disabled: busy, data: { id: 'derotate' }, onclick: () => derotate() })],
     far && [text(`The air pulled the colors apart: red lies ${c.red.toFixed(1)} and blue ${c.blue.toFixed(1)} pixels beside green. ${c.joined ? 'They are laid on each other in every frame.' : 'They stay as recorded.'}`), el('button', { textContent: c.joined ? 'Leave them as recorded' : 'Lay them on each other', disabled: busy, data: { id: 'join' }, onclick: () => joinColors() })],
     !s.next.field && gain >= 1 && s.size.aligned && [text(`With the frames that are left out now, the picture could be ${gain} % larger.`), el('button', { textContent: `Align again for ${gain} % more picture`, title: `Makes every frame again, ${about(s.disk.again)}`, disabled: busy, data: { id: 'realign' }, onclick: () => run('align') })],
     v && !v.new && restacking(v, busy),
+    !s.video && freeable() > 1e6 && [text(`What was made of this day so far takes ${bytes(freeable())} on the disk.`), el('button', { textContent: `Free ${bytes(freeable())}…`, disabled: busy, data: { id: 'free' }, onclick: freeSpace })],
     s.skipped.length > 0 && el('div', { className: 'unused' }, el('h3', { textContent: `Files not used, ${s.skipped.length}` }), s.skipped.slice(0, 200).map(([name, reason]) => el('p', { title: `${name}: ${reason}` }, el('span', { className: 'cut', textContent: name }), el('span', { className: 'soft', textContent: reason }))))];
 }

@@ -174,10 +174,10 @@ function enlarge(l, wait) {
 /** While an adjustment moves: a small picture with what the panel has now, some 30 times a second. */
 const nudge = latest(async () => {
   if (!s || !unsaved || playing) return;
-  await dialed();
+  if (dialing || dialer) await dialed();
   if (!s || !unsaved) return;
-  const i = at, make = more => ({ i, main: live(i, look, false, more), old: null }), l = rejected(s.frames[i]) ? layer(i, false) : make();
-  try { await load(l); if (s && i === at && !playing) put(l); } catch { const m = make({ small: false }); await load(m); if (s && i === at && !playing) put(m); }
+  const i = at, make = small => ({ i, main: live(i, look, false, { small }), old: null }), l = rejected(s.frames[i]) ? layer(i, false) : make(read.has(i));
+  try { await load(l); if (s && i === at && !playing) put(l); } catch { const m = make(false); await load(m); if (s && i === at && !playing) put(m); }
   if (s && unsaved && !playing && i === at && !pressed) enlarge(layer(at, true), 220); // not while the slider is held: it would only wait for this
 });
 /** Another day, or its pictures were made again. */

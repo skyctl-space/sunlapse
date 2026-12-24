@@ -6,8 +6,8 @@
 function take(v) {
   const here = s?.date === v.date ? s.frames[at]?.name : null, other = here && v.frames[at]?.name !== here ? v.frames.findIndex(f => f.name === here) : -1;
   if (other >= 0) { at = other; from = null; }             // in another order, it is still the same frame
-  s = v; saved = lookOf(v); if (!unsaved) look = plain(saved); if (!loose) wants = wantsOf(v);
-  film = plain({ sharpening: v.looks.sharpening.of_video ?? v.looks.sharpening.settings, color: v.looks.color.of_video ?? v.looks.color.settings });
+  s = v; saved = lookOf(v); if (!unsaved) look = exact(saved); if (!loose) wants = wantsOf(v);
+  film = exact({ sharpening: v.looks.sharpening.of_video ?? v.looks.sharpening.settings, color: v.looks.color.of_video ?? v.looks.color.settings });
   also = new Map(Object.entries(v.also).map(([k, l]) => [k, new Set(l)])); broken.clear();
   const last = s.frames.length - 1; at = Math.min(at, last); if (from !== null) from = Math.min(from, last);
   const h = s.frames.map(f => f.sharp).sort((a, b) => a - b); top95 = h[Math.floor(h.length * .95)] || 1;
@@ -32,7 +32,7 @@ function refresh() {
 $('to-days').onclick = toDays; $('error').lastElementChild.onclick = () => ($('error').hidden = true);
 $('play').onclick = () => s && play(!playing); $('undo').onclick = back; $('leave').onclick = leave; $('problem').onclick = e => nextOf(problems(), e.shiftKey); $('leave').title = 'X';
 $('unselect').onclick = () => { from = null; refresh(); };
-$('slow').onclick = () => { rate = RATES[(RATES.findIndex(r => r[0] === rate) + 1) % RATES.length][0]; foot(); };
+$('slow').onclick = () => { rate = RATES[(RATES.findIndex(r => r[0] === rate) + 1) % RATES.length][0]; keep('rate', rate); foot(); };
 // a click leaves the keys with the window: Space plays, it does not press the last button again. The same for boxes and menus
 let mouse = false; addEventListener('pointerdown', () => (mouse = true), true); addEventListener('keydown', () => (mouse = false), true);
 addEventListener('click', e => { const b = e.target.closest?.('button'); if (e.detail && b && document.activeElement === b) b.blur(); });
@@ -70,7 +70,8 @@ new ResizeObserver(() => { if (!s) return; paint(); timeline(); if (tab === 'loo
 /** The day of the last time as it was left, unless its video is finished and a new day waits; otherwise the list. */
 async function begin() {
   try {
-    mem = await call('remember'); await loadDays(); await poll();
+    mem = await call('remember'); if (RATES.some(r => r[0] === mem.rate)) rate = mem.rate;
+    await loadDays(); await poll();
     const d = days?.find(d => d.date === mem.day && d.session);
     if (d && !(d.state === 'done' && days.some(d => d.state === 'new'))) return await open(d.date, true);
   } catch (e) { fail(e); }

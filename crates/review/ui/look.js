@@ -9,7 +9,7 @@ const loadLooks = latest(async () => {
   const date = s?.date, typical = samples().find(x => x[0] === 'Typical')?.[1] ?? kept()[0]; if (!date || typical == null) return;
   const sign = JSON.stringify([date, s.frames[typical].name, s.pixinsight, saved.color.pixinsight, s.subject]); if (sign === tiles) return;
   const list = await call('starts', { date }); if (s?.date !== date) return;
-  tiles = sign; looks = plain(list); pictureOfLook.clear(); built = ''; if (tab === 'look') panel();
+  tiles = sign; looks = exact(list); pictureOfLook.clear(); built = ''; if (tab === 'look') panel();
   let frame = -1;                                          // while the draft is still reading, one near to it
   while (frame < 0) { if (s?.date !== date) return; frame = read.has(typical) ? typical : nearest(present(), typical); if (frame < 0) await sleep(100); }
   for (const l of looks) {
@@ -42,7 +42,7 @@ const takeLook = attempt(async l => {
   await flush(); const base = { sharpening: l.sharpening, color: l.color }, start = { id: l.id, base, dials: { ...MIDDLE } }, old = lookArgs(saved);
   if (l.id === saved.start?.id && isMiddle(saved.start.dials)) return;
   wish = ''; showing = 'processed'; compare = 'new';
-  Object.assign(look, plain({ ...base, start })); unsaved = true; words = `the look “${l.name}”`; sync(); nudge(); // at once, then saved
+  Object.assign(look, exact({ ...base, start })); unsaved = true; words = `the look “${l.name}”`; sync(); nudge(); // at once, then saved
   await save(); if (same(old, lookArgs(saved))) refresh();
 });
 const backToStart = () => { look.start.dials = { ...MIDDLE }; dialing = true; touched('the sliders'); };

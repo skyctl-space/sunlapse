@@ -101,8 +101,9 @@ function refill(box, ...kids) {
 function fillIn(box, sign, make) { if (box.dataset.sign === sign) return; box.dataset.sign = sign; refill(box, make()); }
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-/** A copy with the numbers as they were typed: the Rust side has 32 bits for them, which makes 1.7 a 1.7000000476837158. */
-const plain = x => JSON.parse(JSON.stringify(x ?? null), (_, v) => typeof v === 'number' ? +v.toPrecision(7) : v);
+const copyOf = x => JSON.parse(JSON.stringify(x ?? null));
+/** A copy of adjustments with the numbers as the Rust side has them, in 32 bits (1.7 is 1.7000000476837158 there), so that both can be compared. */
+const exact = x => JSON.parse(JSON.stringify(x ?? null), (_, v) => typeof v === 'number' ? Math.fround(v) : v);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Runs one at a time, and of those that come meanwhile only the last. */
 function latest(f) { let on = false, next = null; return async (...a) => { next = a; if (on) return; on = true; while (next) { const n = next; next = null; try { await f(...n); } catch { /* the next one tells */ } } on = false; }; }

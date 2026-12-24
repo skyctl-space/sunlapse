@@ -7,7 +7,7 @@ const STEPS = [['aligned', 'Aligned', 'The light as it was recorded, linear, on 
 
 // ---- what is wanted ----------------------------------------------------------------------------------------------------------------
 let active = null, loose = false, copier = 0, wantWords = '', wanting = Promise.resolve(); // the copy that is open: its number, or "files"
-const wantsOf = v => plain({ copies: v.extras.copies.map(c => c.how), files: v.extras.files?.how ?? null });
+const wantsOf = v => copyOf({ copies: v.extras.copies.map(c => c.how), files: v.extras.files?.how ?? null });
 const copyNow = () => typeof active === 'number' ? wants.copies[active] ?? null : null;
 /** What the frame on the picture belongs to: a copy, or a part for the files. */
 const cutNow = () => copyNow() ?? (active === 'files' ? wants.files?.part ?? null : null);
@@ -21,7 +21,7 @@ const editCut = f => wanted(active === 'files' ? 'the files' : 'the copy', () =>
 function laterCopies() { clearTimeout(copier); if (!pressed && loose) copier = setTimeout(saveCopies, 400); }
 const saveCopies = attempt(() => (wanting = wanting.catch(() => {}).then(async () => {
   clearTimeout(copier); if (!s || !loose) return;
-  const old = wantsOf(s), now = plain(wants), what = wantWords; loose = false; if (same(old, now)) return;
+  const old = wantsOf(s), now = copyOf(wants), what = wantWords; loose = false; if (same(old, now)) return;
   try { await change('extras', now); } catch (e) { wants = wantsOf(s); active = null; refresh(); throw e; }
   undo.push({ text: what, run: async () => { active = null; await change('extras', old); } });
   if (now.copies.length) keep('copies', now.copies); const m = now.copies.find(c => c.mark)?.mark; if (m) keep('mark', m);
@@ -120,12 +120,12 @@ crop.onkeydown = e => {
 const lengthNow = () => lengthOf(kept().length / s.fps);
 const chooseMark = attempt(async () => {
   const file = tauri ? await shell('choose_logo') : prompt('Logo (PNG, JPEG or WebP)'); if (!file) return;
-  editCopy(o => { o.mark = { size: .15, margin: .02, x: 1, y: 1, opacity: 1, ...mem.mark, ...o.mark, file }; }); keep('mark', plain(marked())); panel();
+  editCopy(o => { o.mark = { size: .15, margin: .02, x: 1, y: 1, opacity: 1, ...mem.mark, ...o.mark, file }; }); keep('mark', copyOf(marked())); panel();
 });
 /** A logo on this copy, or on the finished files: nine places, or any other. */
 function markRows() {
   const t = target, m = state(t)?.mark, last = mem.mark?.file, box = el('input', { type: 'checkbox', checked: !!m, data: { id: 'logo' } });
-  box.onchange = () => { if (!box.checked) { keep('mark', plain(marked())); editCopy(o => { o.mark = null; }); } else if (last) editCopy(o => { o.mark = { ...mem.mark }; }); else { box.checked = false; return chooseMark(); } panel(); };
+  box.onchange = () => { if (!box.checked) { keep('mark', copyOf(marked())); editCopy(o => { o.mark = null; }); } else if (last) editCopy(o => { o.mark = { ...mem.mark }; }); else { box.checked = false; return chooseMark(); } panel(); };
   const first = el('label', { className: 'tick' }, box, el('span', { textContent: 'My logo on it' }), el('span', { className: 'gap' }), m && el('span', { className: 'soft cut', textContent: nameOf(m.file), title: m.file }), m && flat('Change…', 'logo choose', e => { e.preventDefault(); chooseMark(); }));
   if (!m) return [first];
   const spots = el('div', { className: 'spots', role: 'group', aria: { label: 'Where the logo goes' } }, ['top', 'middle', 'bottom'].flatMap((a, y) => ['left', 'middle', 'right'].map((b, x) => {
@@ -156,7 +156,7 @@ function copyRows(c) {
     el('div', { className: 'wh' }, box('width', 'Width in pixels'), '×', box('height', 'Height in pixels'), el('span', { className: 'soft', textContent: 'pixels' }), el('span', { className: 'gap' }), el('button', { textContent: 'Turn', title: 'Upright instead of wide, or back', data: { id: 'copy turn' }, onclick: () => { editCopy(o => { [o.width, o.height] = [o.height, o.width]; }); cropTo(cutNow().zoom); panel(); } })),
     el('label', { className: 'tick' }, own, el('span', { textContent: 'Another speed than the video' })), c.fps != null && [knob('Frames/s', 'Speed of the copy', o => o.fps, (o, v) => { o.fps = v; }, { min: 1, max: 60, step: 1, digits: 0 })],
     markRows(),
-    el('div', { className: 'backs' }, flat('One more in this size', 'copy more', () => addCopy({ ...plain(copyNow()), x: .5, y: .5 })), flat('Save this copy somewhere else…', 'copy export', () => exportCopy(active), { disabled: !s.video || isBusy(), title: s.video ? 'Makes it now, from the finished video' : 'Make the video first: the copy is made from it' }))];
+    el('div', { className: 'backs' }, flat('One more in this size', 'copy more', () => addCopy({ ...copyOf(copyNow()), x: .5, y: .5 })), flat('Save this copy somewhere else…', 'copy export', () => exportCopy(active), { disabled: !s.video || isBusy(), title: s.video ? 'Makes it now, from the finished video' : 'Make the video first: the copy is made from it' }))];
 }
 const FRESH_FILES = { stage: 'sharpened', tiff: false, part: null, mark: null };
 /** The size of a picture that is written, and how much room it takes. */
@@ -193,7 +193,7 @@ PANELS.video = {
     return [el('div', { className: 'h' }, el('h2', { textContent: 'Video' }), len),
       text(`The full video is always made: ${pixels({ w: filmSize()[0], h: filmSize()[1] })}, every frame, nothing cut.`),
       el('label', { className: 'slide pace' }, el('span', { textContent: 'Speed' }), range, out),
-      group('Make copies, too', !w.copies.length && last.length > 0 && flat(`As last time: ${listed(last.map(c => lower(sizeName(c) ?? sized(c.width, c.height))))}`, 'copies last', () => { wanted('the copies', x => { x.copies = last.map(c => ({ ...PLAIN, ...plain(c), x: .5, y: .5 })); active = 0; }); panel(); refresh(); }),
+      group('Make copies, too', !w.copies.length && last.length > 0 && flat(`As last time: ${listed(last.map(c => lower(sizeName(c) ?? sized(c.width, c.height))))}`, 'copies last', () => { wanted('the copies', x => { x.copies = last.map(c => ({ ...PLAIN, ...copyOf(c), x: .5, y: .5 })); active = 0; }); panel(); refresh(); }),
         presets, w.copies.map((c, i) => !used.has(i) && row(sizeName(c) ? `${sizeName(c)}, one more` : 'Own size', c.width, c.height, i)), flat('Another size…', 'copy own', () => addCopy({ width: 1600, height: 1200, ...PLAIN }))),
       group('For PixInsight and other programs', el('div', { className: 'copy' + (active === 'files' && w.files ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' },
         el('input', { type: 'checkbox', checked: !!w.files, data: { id: 'files' }, onchange: e => { const on = e.target.checked; wanted('the files', x => { x.files = on ? { ...FRESH_FILES } : null; active = on ? 'files' : x.copies.length ? 0 : null; }); panel(); refresh(); } }),
@@ -205,12 +205,12 @@ PANELS.video = {
 // ---- somewhere else ----------------------------------------------------------------------------------------------------------------
 const folderOf = to => to.replace(/[\\/][^\\/]*$/, '');
 const exportCopy = attempt(async i => {
-  await flush(); const how = plain(wants.copies[i]), to = tauri ? await shell('choose_export', { date: s.date, width: how.width, height: how.height, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || '');
+  await flush(); const how = copyOf(wants.copies[i]), to = tauri ? await shell('choose_export', { date: s.date, width: how.width, height: how.height, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || '');
   if (!to) return;
   keep('folder', folderOf(to)); await start('export', { date: s.date, how, to });
 });
 const exportFiles = attempt(async () => {
-  await flush(); const how = plain(wants.files), to = tauri ? await shell('choose_pictures', { date: s.date, how, still: null, folder: mem.folder ?? null }) : prompt('Make the folder with the pictures in', mem.folder || '');
+  await flush(); const how = copyOf(wants.files), to = tauri ? await shell('choose_pictures', { date: s.date, how, still: null, folder: mem.folder ?? null }) : prompt('Make the folder with the pictures in', mem.folder || '');
   if (!to) return;
   keep('folder', to); await start('pictures', { date: s.date, how, to, still: null, replace: !!tauri }); // the system asked already whether what is there may be replaced
 });
@@ -230,10 +230,10 @@ function oneFrame() {
   const update = () => { name.textContent = file(); size.textContent = `${pixels(oneSize(how))}, about ${bytes(oneBytes(how))}.${s.video ? '' : ' No video is needed for this.'}`; mine.forEach(x => x()); draw(); };
   syncs = mine; const rows = kindRows(() => how, x => { x(how); keep('one', { stage: how.stage, tiff: how.tiff }); update(); }, 'one'); syncs = kept;
   const wait = isBusy() ? 'Wait until the present work is done' : '';
-  const make = async (name, args) => { size.textContent = 'One moment…'; try { await call(name, { date: s.date, how: plain(how), ...args }); await finished(); } catch (e) { update(); throw e; } };
+  const make = async (name, args) => { size.textContent = 'One moment…'; try { await call(name, { date: s.date, how: copyOf(how), ...args }); await finished(); } catch (e) { update(); throw e; } };
   const open = async () => { await flush(); await make('still', { frame: f.name }); await shell('exported_in_pixinsight'); };
   const save = async () => {
-    await flush(); const to = tauri ? await shell('choose_pictures', { date: s.date, how: plain(how), still: f.name, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || ''); if (!to) return true;
+    await flush(); const to = tauri ? await shell('choose_pictures', { date: s.date, how: copyOf(how), still: f.name, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || ''); if (!to) return true;
     keep('folder', folderOf(to)); await make('pictures', { to, still: f.name, replace: !!tauri }); exported(); return true;
   };
   sheet('This frame alone', [el('div', { className: 'one' }, c, el('div', {}, name, size, rows))], [['Cancel', null], ['Save as a file…', save, { disabled: !!wait, title: wait, className: s.pixinsight ? '' : 'pri' }], s.pixinsight && ['Open in PixInsight', open, { className: 'pri', disabled: !!wait, title: wait }]].filter(Boolean), 'wide');
@@ -262,6 +262,6 @@ const freeable = () => s.disk.stages.filter(d => d.stage !== 'finish').reduce((a
 function freeSpace() {
   const free = freeable(), rest = s.disk.stages.reduce((a, d) => a + d.bytes, 0) - free + s.disk.videos;
   if (isBusy()) return sheet('Not now', [text('What is being made needs these files.')]);
-  sheet(`Free ${bytes(free)}?`, [text(`This day uses ${bytes(free + rest)}. The videos and the finished pictures are ${bytes(rest)} of it, and they stay.`), text(`The rest are working files. SunLapse makes them again from your pictures when you change something, which takes ${about(s.disk.again)}. The space is free once the ${BIN} is emptied.`)],
+  sheet(`Free ${bytes(free)}?`, [rest > 1e6 && text(`This day uses ${bytes(free + rest)}. The ${s.video ? 'videos and the ' : ''}finished pictures are ${bytes(rest)} of it, and they stay.`), text(`${rest > 1e6 ? 'The rest' : 'These'} are working files. SunLapse makes them again from your pictures when you change something, which takes ${about(s.disk.again)}. The space is free once the ${BIN} is emptied.`)],
     [['Keep them', null], [`Move ${bytes(free)} to the ${BIN}`, async () => { await change('drop', { stages: ['blink', 'align', 'calibrate'] }); edition++; refresh(); toast(`${bytes(free)} moved to the ${BIN}`); }, { className: 'pri' }]]);
 }
