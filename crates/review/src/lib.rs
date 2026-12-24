@@ -860,8 +860,9 @@ impl Review {
         if let Some(m) = videos::made(&s.stacks).filter(|m| m.rough_first) {
             for (f, v) in s.frames.iter().zip(view["frames"].as_array_mut().into_iter().flatten()) {
                 v["rough"] = json!(m.lacks(&f.name));
+                v["given"] = json!(m.given.contains(&f.name));
             }
-            let more = json!({ "new": true, "rough": videos::to_stack(s).0.len(), "best": videos::best(&m.scores), "trials": m.trials, "seconds_each": m.seconds_each(), "given": m.given });
+            let more = json!({ "new": true, "rough": videos::to_stack(s).0.len(), "best": videos::best(&m.scores), "trials": m.trials, "seconds_each": m.seconds_each(), "scores": (!m.scores.is_empty()).then_some(&m.scores) });
             view["videos"].as_object_mut().into_iter().for_each(|v| v.extend(more.as_object().cloned().unwrap_or_default()));
         }
         Ok(view)
