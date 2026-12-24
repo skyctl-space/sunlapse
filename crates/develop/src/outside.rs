@@ -58,11 +58,19 @@ pub struct Outside {
     pub light: f32,
     /// How much more the faintest parts are lightened than the bright ones; 0 is the same for all.
     pub faint: f32,
+    /// How much of all this is seen, 0 to 1; the rest is the picture as the disc has it. The slider for prominences begins at 0 with it.
+    #[serde(skip_serializing_if = "is_whole")]
+    pub share: f32,
+}
+
+// days from before it was there keep what was written for them
+fn is_whole(share: &f32) -> bool {
+    *share == 1.0
 }
 
 impl Default for Outside {
     fn default() -> Outside {
-        Outside { sigma: 1.5, iterations: 20, mask: Mask { sigma: 2.0, amount: 1.6, adaptive: None }, glow: 1.0, light: 7.0, faint: 20.0 }
+        Outside { sigma: 1.5, iterations: 20, mask: Mask { sigma: 2.0, amount: 1.6, adaptive: None }, glow: 1.0, light: 7.0, faint: 20.0, share: 1.0 }
     }
 }
 
@@ -84,6 +92,7 @@ impl Outside {
         as_usual.check()?;
         ensure!((0.0..=1.0).contains(&self.glow), "the glow that is taken off is not between 0 and 1");
         ensure!((0.1..=1000.0).contains(&self.light), "the brightness outside the disc is not between 0.1 and 1000");
+        ensure!((0.0..=1.0).contains(&self.share), "the share of what is outside the disc is not between 0 and 1");
         ensure!((0.0..=1000.0).contains(&self.faint), "the lightening of the faint parts is not between 0 and 1000");
         Ok(())
     }
@@ -114,7 +123,8 @@ impl Outside {
             let off = (glow[k] * (1.0 - t) + glow[k + 1] * t) * self.glow * (1.0 - STAYS as f32 * (1.0 - smooth((far - 2.0) / 22.0)));
             // the edge as the disc has it fades out, and what is outside comes up under it
             let edge = *d * (1.0 - smooth((far - 2.0) / 12.0));
-            *d = edge.max(tone(sharp[i] - off) * smooth((far + 1.0) / 5.0));
+            let new = edge.max(tone(sharp[i] - off) * smooth((far + 1.0) / 5.0));
+            *d += (new - *d) * self.share;
         });
     }
 }

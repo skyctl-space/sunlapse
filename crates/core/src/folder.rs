@@ -263,6 +263,36 @@ pub fn times_in(names: &[&str], folder: &Path) -> Option<(Vec<f64>, bool)> {
     Some((t, day.is_some()))
 }
 
+/// The few names that have no time while all others do, and with it keep the whole folder from being put in the order of its times: a
+/// `preview.png` beside the stacks.
+pub fn strays(names: &[&str], folder: &Path) -> Vec<usize> {
+    let shape = |n: &str| -> String {
+        let mut s: String = n.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+        while s.contains("00") {
+            s = s.replace("00", "0");
+        }
+        s
+    };
+    let timed = |keep: &dyn Fn(usize) -> bool| {
+        let some: Vec<&str> = names.iter().enumerate().filter(|(i, _)| keep(*i)).map(|(_, n)| *n).collect();
+        some.len() > 1 && times_in(&some, folder).is_some()
+    };
+    if names.len() < 10 || timed(&|_| true) {
+        return vec![];
+    }
+    let shapes: Vec<String> = names.iter().map(|n| shape(n)).collect();
+    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+    shapes.iter().for_each(|s| *count.entry(s).or_default() += 1);
+    let few = names.len().div_ceil(20);
+    // those that look like nothing else in the folder
+    let odd: Vec<usize> = (0..names.len()).filter(|i| count[shapes[*i].as_str()] <= few).collect();
+    if !odd.is_empty() && odd.len() <= few && timed(&|i| !odd.contains(&i)) {
+        odd
+    } else {
+        vec![]
+    }
+}
+
 /// Times of day of one session: it begins after the longest pause, which may not be the one around midnight.
 fn past_midnight(t: &mut [f64]) {
     let mut s = t.to_vec();
@@ -334,6 +364,23 @@ mod tests {
         ] {
             assert_eq!(found(&names, "/x"), None, "{names:?}");
         }
+    }
+
+    #[test]
+    fn a_picture_without_a_time_does_not_take_it_from_the_others() {
+        let own: Vec<String> = (0..30).map(|i| format!("Sun_14{:02}10_lapl4_ap{}", i, 90 + i)).collect();
+        let mut names: Vec<&str> = own.iter().map(String::as_str).collect();
+        let at = Path::new("/x");
+        assert!(strays(&names, at).is_empty());
+        names.insert(3, "preview");
+        assert!(found(&names, "/x").is_none() && strays(&names, at) == [3]);
+        // many of them are not an accident, and without times in the others nothing is gained
+        names.extend(["a", "b", "c"]);
+        assert!(strays(&names, at).is_empty());
+        let plain: Vec<String> = (0..30).map(|i| format!("sun_{i}")).collect();
+        let mut plain: Vec<&str> = plain.iter().map(String::as_str).collect();
+        plain.push("preview");
+        assert!(strays(&plain, at).is_empty());
     }
 
     #[test]
