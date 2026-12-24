@@ -186,12 +186,15 @@ pub fn fit(points: &[(f64, f64)], guess: Circle, radius: Option<f64>) -> Option<
     (sane && rms.is_finite()).then_some(Fit { circle: c, rms, used: used.len(), found: points.len() })
 }
 
-/// The part of the first picture's frame that every picture covers, when picture i is moved by `moves[i]`: left, top, width, height.
-pub fn common(w: usize, h: usize, moves: &[(f64, f64)]) -> (f64, f64, usize, usize) {
-    let max = |f: fn(&(f64, f64)) -> f64| moves.iter().map(f).fold(f64::MIN, f64::max).ceil();
-    let min = |f: fn(&(f64, f64)) -> f64| moves.iter().map(f).fold(f64::MAX, f64::min).floor();
-    let (l, t) = (max(|m| m.0), max(|m| m.1));
-    let (r, b) = (w as f64 + min(|m| m.0), h as f64 + min(|m| m.1));
+/// A picture's width and height, and by how much it is moved.
+pub type Moved = ((usize, usize), (f64, f64));
+
+/// The part that every picture covers when each one is moved: left, top, width, height. They may have different sizes.
+pub fn common(pictures: &[Moved]) -> (f64, f64, usize, usize) {
+    let max = |f: fn(&Moved) -> f64| pictures.iter().map(f).fold(f64::MIN, f64::max).ceil();
+    let min = |f: fn(&Moved) -> f64| pictures.iter().map(f).fold(f64::MAX, f64::min).floor();
+    let (l, t) = (max(|p| p.1 .0), max(|p| p.1 .1));
+    let (r, b) = (min(|p| p.0 .0 as f64 + p.1 .0), min(|p| p.0 .1 as f64 + p.1 .1));
     (l, t, (r - l).max(0.0) as usize, (b - t).max(0.0) as usize)
 }
 
@@ -360,6 +363,9 @@ mod tests {
 
     #[test]
     fn what_all_pictures_share() {
-        assert_eq!(common(100, 80, &[(0.0, 0.0), (3.2, -2.5), (-1.0, 4.0)]), (4.0, 4.0, 95, 73));
+        let all = |last| [((100, 80), (0.0, 0.0)), ((100, 80), (3.2, -2.5)), last];
+        assert_eq!(common(&all(((100, 80), (-1.0, 4.0)))), (4.0, 4.0, 95, 73));
+        // a smaller picture from the middle of a larger one
+        assert_eq!(common(&all(((60, 50), (20.0, 15.0)))), (20.0, 15.0, 60, 50));
     }
 }

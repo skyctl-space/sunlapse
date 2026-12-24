@@ -7,7 +7,7 @@ const NAMES = { stack: 'Stack', aligned: 'Aligned', calibrated: 'Sharpened', pro
 const TIPS = { stack: 'The picture as recorded', aligned: 'On the limb, cropped', calibrated: 'Sharpened, with its tone curve', processed: 'Colored, as it goes into the video' };
 const STAGES = ['blink', 'align', 'calibrate', 'finish', 'render'], STAGE_OF = { aligned: 'align', calibrated: 'calibrate', processed: 'finish' };
 const DOING = { blink: 'Sorting the stacks', align: 'Aligning', calibrate: 'Sharpening', finish: 'Coloring', render: 'Making the video' };
-const WHY = { bump: 'The mount moved', dark: 'Too dark', dim: 'Dim', patchy: 'Patchy', 'no limb': 'No clear edge' };
+const WHY = { bump: 'The mount moved', dark: 'Too dark', dim: 'Dim', patchy: 'Patchy', 'no limb': 'No clear edge', 'too small': 'Would make the picture smaller' };
 const WORDS = { sharpening: 'Sharpening', color: 'Color' }, KIND = { calibrated: 'sharpening', processed: 'color' };
 const MAC = /Mac/.test(navigator.platform), WIN = /^Win/.test(navigator.platform);
 const FILES = MAC ? 'the Finder' : WIN ? 'the Explorer' : 'the file manager', BIN = WIN ? 'Recycle Bin' : 'Trash', CMD = MAC ? 'Cmd' : 'Ctrl';
@@ -71,6 +71,7 @@ const big = t => t[0].toUpperCase() + t.slice(1);
 function brief(r) {
   const n = r.match(/([\d.]+) %/)?.[1], x = r.match(/noise ([\d.]+) times/)?.[1];
   if (/^bump/.test(r)) return `picture ${n} % larger without it`;
+  if (/^too small/.test(r)) return `only ${r.match(/\d+ x \d+/)[0].replace('x', '×')} pixels`;
   if (/level .* median/.test(r)) return `${n} % of the usual light`;
   if (/sharpness .* median/.test(r)) return `${n} % of the usual sharpness`;
   if (x) return `${x} times the usual noise`;

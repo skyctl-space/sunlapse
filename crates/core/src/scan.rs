@@ -587,21 +587,7 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
         }
     }
     ensure!(!reads.is_empty(), "none of the {} stacks could be read; the last one: {}", files.len(), skipped.last().map_or("", |s| &s.1));
-    // a frame of another size cannot be aligned with the rest: the most common size is the session's
-    let usual = {
-        let mut sizes: Vec<_> = reads.iter().map(|r| (r.frame.size.w, r.frame.size.h)).collect();
-        sizes.sort();
-        let count = |s: &(u32, u32)| sizes.iter().filter(|x| *x == s).count();
-        *sizes.iter().max_by_key(|s| count(s)).expect("at least one frame")
-    };
-    reads.retain(|r| {
-        let same = (r.frame.size.w, r.frame.size.h) == usual;
-        if !same {
-            skipped
-                .push((r.frame.name.clone(), format!("{} x {} pixels, the others have {} x {}", r.frame.size.w, r.frame.size.h, usual.0, usual.1)));
-        }
-        same
-    });
+    drop_other_scales(&mut reads, &mut skipped);
     let pictures = loose.then(|| arrange(&mut reads, dir, rules));
     if !loose {
         reads.sort_by(|a, b| a.frame.time.total_cmp(&b.frame.time));
@@ -629,7 +615,28 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     let sky = middle_of(reads.iter().filter(|r| r.frame.verdict.keep).filter_map(|r| r.dark)).filter(|_| colored && subject == Subject::Planet);
     let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
     drop_bumps(&mut frames, rules);
+    drop_misfits(&mut frames, rules);
     Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, eclipse })
+}
+
+/// Frames from another part of the sensor are aligned like the rest, but not those where the disc has another size: they are from another
+/// camera, or with other optics or binning.
+fn drop_other_scales(reads: &mut Vec<Read>, skipped: &mut Vec<(String, String)>) {
+    let Some(usual) = crop::usual(reads.iter().map(|r| r.frame.size)) else { return };
+    let radius = |r: &Read| r.free_radius.or(r.outline.as_ref().map(|o| o.r));
+    let mut all: Vec<f64> = reads.iter().filter(|r| r.frame.size == usual).filter_map(radius).collect();
+    all.sort_by(f64::total_cmp);
+    let Some(r0) = all.get(all.len() / 2).copied() else { return };
+    reads.retain(|r| {
+        // a short piece of a large disc's edge does not tell its radius well
+        let times = radius(r).filter(|_| r.frame.size != usual).map_or(1.0, |x| x / r0);
+        let same = (0.8..1.25).contains(&times);
+        if !same {
+            let Size { w, h } = r.frame.size;
+            skipped.push((r.frame.name.clone(), format!("{w} x {h} pixels, and the disc in it is {times:.2} times as large as in the others")));
+        }
+        same
+    });
 }
 
 /// From the brightest frames: an eclipsed Moon is red by itself.
@@ -806,9 +813,9 @@ fn settle_outlines(reads: &mut [Read]) {
     }
 }
 
-fn small(f: &Frame) -> Result<Small> {
+fn small(f: &Frame, step: usize) -> Result<Small> {
     let (w, h, d) = picture::read(&f.source)?;
-    Ok(Small::new(w, h, &d))
+    Ok(Small::new(w, h, &d, step))
 }
 
 /// The best frame of the few nearest to a cut.
@@ -849,7 +856,8 @@ fn orientation(reads: &mut [Read], rules: &Rules) -> Result<Vec<Cut>> {
     if reads.iter().filter(|r| r.halves.is_some()).count() * 2 > reads.len() {
         return Ok(orientation_of_small(reads, rules));
     }
-    let size = reads[0].frame.size;
+    let size = crop::usual(reads.iter().map(|r| r.frame.size)).expect("at least one frame");
+    let step = reads.iter().map(|r| Small::step(r.frame.size.w as usize, r.frame.size.h as usize)).max().unwrap_or(1);
     let pos: Vec<_> = reads.iter().map(|r| r.frame.disc.filter(|_| r.frame.verdict.keep).map(|d| (d.x, d.y))).collect();
     let t: Vec<f64> = reads.iter().map(|r| r.frame.time).collect();
     let segs = orient::segments(&pos, &t, 0.12 * size.w.min(size.h) as f64);
@@ -864,7 +872,7 @@ fn orientation(reads: &mut [Read], rules: &Rules) -> Result<Vec<Cut>> {
         for n in 1..segs.len() {
             turned[n] = turned[reference];
             let (Some(a), Some(b)) = (witness(reads[segs[reference].clone()].iter().rev()), witness(reads[segs[n].clone()].iter())) else { continue };
-            let m = Match::compare(&small(a)?, &small(b)?);
+            let m = Match::compare(&small(a, step)?, &small(b, step)?);
             let flip = m.is_turned();
             cuts.push(Cut { before: a.clock.clone(), after: b.clock.clone(), same: m.same, turned: m.turned, flip });
             if let Some(f) = flip {
@@ -925,19 +933,54 @@ pub fn points<'a>(frames: impl Iterator<Item = (usize, &'a Frame)>) -> Vec<Point
         .filter_map(|(index, f)| {
             let d = f.disc?;
             let (w, h) = (f.size.w as f64 - 1.0, f.size.h as f64 - 1.0);
-            Some(if f.rotate { Point { index, x: w - d.x, y: h - d.y } } else { Point { index, x: d.x, y: d.y } })
+            let (x, y) = if f.rotate { (w - d.x, h - d.y) } else { (d.x, d.y) };
+            Some(Point { index, size: f.size, x, y })
         })
         .collect()
 }
 
+/// The kept frames of the size that most of them have, and those of other sizes.
+fn by_size(frames: &[Frame]) -> (Vec<Point>, Vec<Point>) {
+    let kept = || frames.iter().enumerate().filter(|(_, f)| f.verdict.keep);
+    let usual = crop::usual(kept().map(|(_, f)| f.size));
+    points(kept()).into_iter().partition(|p| Some(p.size) == usual)
+}
+
+/// The picture is as large as the frames of the usual size allow. One of another size stays if it covers that, too.
+fn drop_misfits(frames: &mut [Frame], rules: &Rules) {
+    let (mut pts, others) = by_size(frames);
+    let turning = turns(frames, rules.derotate);
+    let shared = |pts: &[Point]| {
+        if turning {
+            let side = 2 * pts.iter().map(|p| crop::room(p.size, p.x, p.y)).fold(f64::MAX, f64::min).max(0.0) as u32;
+            Size { w: side, h: side }
+        } else {
+            crop::common(pts)
+        }
+    };
+    let with = |pts: &[Point], p: Point| shared(&[pts, &[p]].concat());
+    let all = shared(&pts);
+    let mut others: Vec<(Size, Point)> = others.into_iter().map(|p| (with(&pts, p), p)).collect();
+    others.sort_by(|a, b| b.0.area().total_cmp(&a.0.area()));
+    for (alone, p) in others {
+        if with(&pts, p).area() * (1.0 + rules.crop_min_gain) >= all.area() {
+            pts.push(p);
+            continue;
+        }
+        frames[p.index].verdict = Verdict::auto(format!(
+            "too small: with this frame of {} x {} pixels the picture would get smaller, {} x {} instead of {} x {}",
+            p.size.w, p.size.h, alone.w, alone.h, all.w, all.h
+        ));
+    }
+}
+
 fn drop_bumps(frames: &mut [Frame], rules: &Rules) {
-    let kept: Vec<_> = frames.iter().enumerate().filter(|(_, f)| f.verdict.keep).collect();
-    let budget = (kept.len() as f64 * rules.crop_budget).ceil() as usize;
-    let pts = points(kept.into_iter());
+    let pts = by_size(frames).0;
+    let budget = (pts.len() as f64 * rules.crop_budget).ceil() as usize;
     if turns(frames, rules.derotate) {
         return drop_cut(frames, &pts, budget, rules.crop_min_gain);
     }
-    for d in crop::worst(frames[0].size, &pts, budget, rules.crop_min_gain) {
+    for d in crop::worst(&pts, budget, rules.crop_min_gain) {
         for i in &d.indices {
             let with = if d.indices.len() > 1 { format!(" together with {} more", d.indices.len() - 1) } else { String::new() };
             frames[*i].verdict =

@@ -46,7 +46,7 @@ fn a_turning_field_is_found_and_taken_back() {
 
     let points: Vec<_> = scan::points(s.frames.iter().enumerate());
     let all: Vec<_> = points.iter().map(|p| (*p, s.frames[p.index].roll)).collect();
-    let t = sunlapse_core::crop::turned(s.frames[0].size, 200.0, &all);
+    let t = sunlapse_core::crop::turned(200.0, &all);
     let made = [0, N - 1].map(|i| {
         let (f, to) = (&s.frames[i], root.join(format!("{i}.fits")));
         fits::write_turned(&f.source, &to, (points[i].x, points[i].y), f.roll, &t, Default::default()).unwrap();

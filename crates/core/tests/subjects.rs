@@ -3,6 +3,7 @@
 
 use rayon::prelude::*;
 use std::path::PathBuf;
+use sunlapse_core::crop::Size;
 use sunlapse_core::scan::{self, Rules, Scan};
 use sunlapse_core::session::{Session, Stage};
 use sunlapse_core::subject::Subject;
@@ -178,4 +179,49 @@ fn jupiter_in_color_with_a_flip() {
     let joined = day.wanted(Stage::Align);
     day.rules.join_colors = false;
     assert!(day.kept().all(|f| day.apart(f) == [(0.0, 0.0); 3]) && day.wanted(Stage::Align) != joined);
+}
+
+#[test]
+fn frames_of_other_sizes_are_used_if_they_cover_the_picture() {
+    let light = |_: usize, x: f64, y: f64| {
+        [soft(x.hypot(y), 40.0) * (1.0 - 0.3 * (-(y / 5.0).powi(2)).exp()) * (1.0 - 0.2 * (-((x - 9.0) / 6.0).powi(2)).exp()); 3]
+    };
+    let at = |n: usize| (130.0 + wander(n).0, 110.0 + wander(n).1);
+    let d = Day::new("planet-sizes", (260, 220), 1, &at, &|_| false, &light);
+    // most of them have a part of the sensor, some an even smaller one, and in some the planet is half as large
+    let cut = |n: usize, (w, h): (usize, usize), (x, y): (usize, usize), step: usize| {
+        let p = d.dir.join(format!("f_{n:03}.fits"));
+        let (all_w, _, all) = sunlapse_stacks::fits::read(&p).unwrap();
+        let part: Vec<f32> = (0..w * h).map(|i| all[(i / w * step + y) * all_w + i % w * step + x]).collect();
+        let time = format!("'2026-01-02T03:{n:02}:00'");
+        sunlapse_stacks::fits::write_planes(&p, w, h, &[&part], true, &[("DATE-OBS".into(), time, "".into())]).unwrap();
+    };
+    (0..6).for_each(|n| cut(n, (130, 120), (65, 50), 1));
+    (6..10).for_each(|n| cut(n, (130, 110), (0, 0), 2));
+    (20..60).for_each(|n| cut(n, (200, 170), (30, 25), 1));
+    let s = scan::scan(&d.dir, &d.dir, &Rules { subject: Some(Subject::Planet), ..Rules::default() }, &|_, _| true).unwrap();
+    assert_eq!((s.frames.len(), s.skipped.len()), (56, 4), "{:?}", s.skipped);
+    let left = out(&s);
+    assert_eq!(left.iter().map(|o| o.0).collect::<Vec<_>>(), (0..6).collect::<Vec<_>>(), "{left:?}");
+    assert!(left.iter().all(|o| o.1.starts_with("too small: with this frame of 130 x 120")), "{left:?}");
+    let mut day = Session::new(&d.dir, "2026-01-02", &d.dir, &d.dir, Rules::default(), s);
+    let Size { w, h } = day.crop().0;
+    assert!((180..=192).contains(&w) && (150..=162).contains(&h), "{w} x {h}");
+    // every frame covers the picture, whatever its own size is
+    let covered = |day: &Session| {
+        let pts = scan::points(day.frames.iter().enumerate().filter(|(_, f)| f.verdict.keep));
+        let (left, top, w, h) = limb_align::common(&sunlapse_core::crop::moves(&pts));
+        let (first, size) = (pts[0], day.crop().0);
+        assert!(size.w.abs_diff(w as u32) <= 2 && size.h.abs_diff(h as u32) <= 2, "{size:?} {w} x {h}");
+        for p in &pts {
+            let (x, y) = (left + p.x - first.x, top + p.y - first.y);
+            assert!(x >= 0.0 && y >= 0.0 && x + w as f64 <= p.size.w as f64 && y + h as f64 <= p.size.h as f64);
+        }
+    };
+    covered(&day);
+    // the user can have the small ones all the same
+    day.decide(&(0..6).collect::<Vec<_>>(), true, "");
+    let Size { w, h } = day.crop().0;
+    assert!((110..=122).contains(&w) && (100..=112).contains(&h), "{w} x {h}");
+    covered(&day);
 }

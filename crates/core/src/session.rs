@@ -620,13 +620,12 @@ impl Session {
 
     /// The picture size after alignment for the kept frames, and for those of the last alignment.
     pub fn crop(&self) -> (Size, Option<Size>) {
-        let size = self.frames.first().map_or(Size { w: 0, h: 0 }, |f| f.size);
         let of = |keep: &dyn Fn(&Frame) -> bool| {
             let frames = || self.frames.iter().enumerate().filter(|(_, f)| keep(f));
             if self.turns() {
                 self.turned(frames()).size
             } else {
-                crop::common(size, &crate::scan::points(frames()))
+                crop::common(&crate::scan::points(frames()))
             }
         };
         let then = self.done(Stage::Align).map(|d| self.aligned.unwrap_or_else(|| of(&|f| d.frames.contains(&f.name))));
@@ -649,9 +648,7 @@ impl Session {
             let t = self.turned(frames());
             return Some(Round { x: -t.corner.0, y: -t.corner.1, r });
         }
-        let size = self.frames[first.index].size;
-        let moves: Vec<(f64, f64)> = points.iter().map(|p| (first.x - p.x, first.y - p.y)).collect();
-        let (left, top, ..) = limb_align::common(size.w as usize, size.h as usize, &moves);
+        let (left, top, ..) = limb_align::common(&crop::moves(&points));
         Some(Round { x: first.x - left, y: first.y - top, r })
     }
 
@@ -698,7 +695,7 @@ impl Session {
         let points = crate::scan::points(frames);
         let r = points.first().and_then(|p| self.frames[p.index].disc).map_or(0.0, |d| d.r);
         let all: Vec<_> = points.into_iter().map(|p| (p, self.frames[p.index].roll)).collect();
-        crop::turned(self.frames.first().map_or(crop::Size { w: 0, h: 0 }, |f| f.size), r, &all)
+        crop::turned(r, &all)
     }
 
     /// How much larger the picture would be if it was aligned again without the frames discarded since.

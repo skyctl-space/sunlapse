@@ -18,9 +18,13 @@ const MIN_MATCH: f32 = 0.25;
 pub struct Small(Vec<f32>);
 
 impl Small {
-    /// `data` top-down, `w` x `h`; box-averaged by 4 and centred on an N x N field.
-    pub fn new(w: usize, h: usize, data: &[f32]) -> Small {
-        let f = w.max(h).div_ceil(N).max(1);
+    /// How many pixels become one, for pictures up to this size.
+    pub fn step(w: usize, h: usize) -> usize {
+        w.max(h).div_ceil(N).max(1)
+    }
+
+    /// `data` top-down, `w` x `h`; box-averaged by `f` (the same for all that are compared) and centred on an N x N field.
+    pub fn new(w: usize, h: usize, data: &[f32], f: usize) -> Small {
         let (sw, sh) = (w / f, h / f);
         let mut s = vec![0f32; sw * sh];
         for y in 0..sh {
@@ -225,11 +229,11 @@ mod tests {
     #[test]
     fn a_turned_and_shifted_picture_is_recognised() {
         let (w, h) = (1200, 900);
-        let a = Small::new(w, h, &sun(w, h, 600.0, 880.0));
+        let a = Small::new(w, h, &sun(w, h, 600.0, 880.0), Small::step(w, h));
         let mut later = sun(w, h, 560.0, 850.0);
-        assert_eq!(Verdict::compare(&a, &Small::new(w, h, &later)).is_turned(), Some(false));
+        assert_eq!(Verdict::compare(&a, &Small::new(w, h, &later, Small::step(w, h))).is_turned(), Some(false));
         later.reverse();
-        assert_eq!(Verdict::compare(&a, &Small::new(w, h, &later)).is_turned(), Some(true));
+        assert_eq!(Verdict::compare(&a, &Small::new(w, h, &later, Small::step(w, h))).is_turned(), Some(true));
     }
 
     #[test]
@@ -266,8 +270,8 @@ mod tests {
 
     #[test]
     fn a_black_picture_tells_nothing() {
-        let a = Small::new(800, 600, &sun(800, 600, 400.0, 700.0));
-        assert_eq!(Verdict::compare(&a, &Small::new(800, 600, &vec![0.0; 800 * 600])).is_turned(), None);
+        let a = Small::new(800, 600, &sun(800, 600, 400.0, 700.0), Small::step(800, 600));
+        assert_eq!(Verdict::compare(&a, &Small::new(800, 600, &vec![0.0; 800 * 600], Small::step(800, 600))).is_turned(), None);
     }
 
     #[test]

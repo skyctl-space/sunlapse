@@ -125,6 +125,7 @@ For the Sun, *Outside the disc* in [Sharpening](#sharpening) is then on from the
 
 - Dark, dim and patchy frames are left out. Soft and noisy ones are kept, and marked. (Patchy ones are only looked for in SkyCtl's stacks.)
 - A few frames are left out when the mount was bumped and keeping them would make the common picture much smaller.
+- Frames may have different sizes, for example after you changed the camera's region. The picture is what the frames of the most common size share. A larger frame is used, and one that is too small for that is left out. *Take back all* in the *Frames* tab uses those too, and the whole video gets as small as they are.
 - Frames after the meridian flip are turned by 180 degrees.
 - If the whole Sun is in the picture and it turns over the day, every frame is [turned back](#alt-azimuth-mounts).
 

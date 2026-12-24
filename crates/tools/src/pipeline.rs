@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use sunlapse_core::crop::Size;
+use sunlapse_core::crop::{self, Size};
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
 use sunlapse_core::session::{self, Frame, InVideo, Session, Stage, TRIES};
@@ -357,10 +357,9 @@ impl Pipeline<'_> {
             self.note(format!("the field turned by {:.1} degrees, which is taken back; picture {} x {}", scan::span(&s.frames), t.size.w, t.size.h));
             return Ok(t.size);
         }
-        let first = centres.first().context("no frames to align")?;
-        let moves: Vec<(f64, f64)> = centres.iter().map(|c| (first.x - c.x, first.y - c.y)).collect();
-        let size = frames[0].1.size;
-        let (left, top, w, h) = limb_align::common(size.w as usize, size.h as usize, &moves);
+        ensure!(!centres.is_empty(), "no frames to align");
+        let moves = crop::moves(&centres);
+        let (left, top, w, h) = limb_align::common(&moves);
         ensure!(
             w >= 64 && h >= 64,
             "the frames share only {w} x {h} pixels; discard the ones where {} was elsewhere (sunlapse status)",
@@ -369,7 +368,7 @@ impl Pipeline<'_> {
         frames
             .par_iter()
             .zip(&moves)
-            .try_for_each(|((_, f), m)| one(f, &|from, to| fits::write_window(from, to, (left - m.0, top - m.1), (w, h), s.apart(f))))?;
+            .try_for_each(|((_, f), (_, m))| one(f, &|from, to| fits::write_window(from, to, (left - m.0, top - m.1), (w, h), s.apart(f))))?;
         self.note(format!("picture after alignment: {w} x {h}"));
         Ok(Size { w: w as u32, h: h as u32 })
     }
