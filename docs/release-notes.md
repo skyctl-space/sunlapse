@@ -1,8 +1,8 @@
-**Go on with your pictures in PixInsight or any other program.** *Export* now makes more than a video. [What you get](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#pictures-for-pixinsight-and-other-programs).
+**Go on with your pictures in PixInsight or any other program.** *Export* now also makes a folder with every frame, or one still.
 
 - **Pictures** is a new folder with every frame of the video, in order. **One still** is the frame on the screen, and it opens in PixInsight with one click.
 - **You choose how far they are made:** aligned and linear, sharpened, or finished with their color.
-- **Nothing is lost on the way.** They are FITS files with 32 bits and all their headers, or TIFF with 16, in the size they were recorded, whole or a part of them.
+- **Nothing is lost on the way.** They are FITS files with 32 bits and all their headers, or TIFF with 16, in the size they were recorded, whole or a part of them. [More about the files](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#pictures-for-pixinsight-and-other-programs).
 
 **The Sun with its prominences, from a real recording.** Beta 5 could put the two exposures of SkyCtl's *+ Prominence* together, but had seen few real ones. Now a real recording went through it, and it came out well. [How to record them](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#several-exposures).
 
