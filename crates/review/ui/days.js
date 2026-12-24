@@ -4,7 +4,6 @@ let days = null, conf = null, trouble = '';                // the list, the sett
 let opening = null;                                        // a day that is not there yet: {date, reads: whether its pictures are read for the first time, videos, back}
 const called = d => isDate(d) ? day(d) : d;
 const span = d => d.from && d.to ? `${short(d.from)} to ${short(d.to)}` : '';
-const lengthOf = t => `${t < 9.95 ? +t.toFixed(1) : Math.round(t)} s`;
 
 // ---- the list ---------------------------------------------------------------------------------------------------------------------
 const loadDays = latest(async () => {
@@ -79,7 +78,7 @@ function reading() {
   const w = work, mine = opening.reads && w.running && w.opening; if (!mine) return waiting(opening.reads ? 'Reading the pictures' : 'Opening');
   if (w.doing) opening.videos = true;
   const v = opening.videos, part = v ? w.doing ? .7 * w.part : .7 + .3 * w.part : w.part;
-  waiting(v ? 'Reading a few pictures of each video' : `Reading and judging ${w.frames ? count(w.frames, 'picture') : 'the pictures'}`, part, 'Nothing is changed or copied.');
+  waiting(v ? 'Reading a few pictures of each video' : `Reading and judging ${w.frames ? count(w.frames, 'picture') : 'the pictures'}`, part, 'Your files are only read, never changed.');
 }
 const stay = d => mem.places?.[d];
 /** Opens a day that was read before. A finished one shows its video; every other one is as it was left. */

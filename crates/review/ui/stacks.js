@@ -4,8 +4,6 @@ const isHow = (a, b) => !!a && !!b && a.keep === b.keep && a.patches === b.patch
 const howName = h => `Best ${Math.round(h.keep * 100)} %`;
 /** Whether there is a stack of this frame made in this way: by the run, or for trying. */
 const isStacked = (i, how = s.videos.how) => isHow(how, s.videos.how) && !s.frames[i].rough || s.videos.trials.some(t => t.frame === s.frames[i].name && isHow(t.how, how));
-/** The recorder left a stack of it, but no video. */
-const isGiven = i => !!s.videos.given?.includes(s.frames[i].name);
 const suggested = () => s.videos.best ?? s.videos.ways.find(h => h.keep === .2 && h.patches) ?? s.videos.ways[0];
 /** The suggestion, one that is far from it, and the chosen one if it is neither. */
 function waysShown() { const a = suggested(), b = s.videos.ways.find(h => h.patches === a.patches && h.keep === (a.keep > .5 ? .2 : .8)); return [a, b, ...([a, b].some(h => isHow(h, s.videos.how)) ? [] : [s.videos.how])].filter(Boolean); }
@@ -16,7 +14,7 @@ const isTrial = () => work.running && work.doing === 'Stacking one video', trial
 const isFinding = () => work.running && work.doing === 'Trying settings';
 function wantedTrial() {
   if (!s?.videos?.new || !s.videos.count || playing || !['stacks', 'frames', 'look'].includes(tab)) return null;
-  const f = s.frames[at]; if (!f.verdict.keep || isGiven(at)) return null;
+  const f = s.frames[at]; if (!f.verdict.keep || f.given) return null; // the recorder left only a stack of it
   const how = (tab === 'stacks' ? [s.videos.how, ...waysShown()] : [s.videos.how]).find(h => !isStacked(at, h) && !failed.has(f.name + JSON.stringify(h)));
   return how ? { frame: f.name, how } : null;
 }
@@ -43,12 +41,12 @@ const trials = new Map();                                  // pictures of trial 
 async function paintWays() {
   for (const c of all('canvas[data-how]')) {
     const i = at, f = s.frames[i], how = JSON.parse(c.dataset.how), has = isStacked(i, how), t = trialNow(), key = JSON.stringify([s.date, i, how, look.sharpening, look.color, f.rough]), note = c.nextElementSibling;
-    note.textContent = has ? trials.get(key) === false ? 'It could not be shown' : '' : t?.frame === f.name && isHow(t.how, how) ? `Stacking video ${i + 1}…` : isGiven(i) ? 'There is no video of this frame' : f.verdict.keep ? 'Not stacked yet' : 'This one is left out'; note.hidden = !note.textContent;
+    note.textContent = has ? trials.get(key) === false ? 'It could not be shown' : '' : t?.frame === f.name && isHow(t.how, how) ? `Stacking video ${i + 1}…` : f.given ? 'Only the recorder’s stack is there, no video' : f.verdict.keep ? 'Not stacked yet' : 'This one is left out'; note.hidden = !note.textContent;
     if (!has) { c.getContext('2d').clearRect(0, 0, c.width, c.height); continue; }
     if (trials.has(key)) { const b = trials.get(key); if (b) closeUp(c, b); continue; }
     trials.set(key, null); drop(trials, 24);
     try {
-      const v = await call('live', { date: s.date, frame: f.name, show: 'processed', sharpening: look.sharpening, color: look.color, ...(!isGiven(i) && { how }) }), r = await fetch(address(i, 'live', v.id));
+      const v = await call('live', { date: s.date, frame: f.name, show: 'processed', sharpening: look.sharpening, color: look.color, ...(!f.given && { how }) }), r = await fetch(address(i, 'live', v.id));
       if (!r.ok) throw 0; const b = await createImageBitmap(await r.blob()); trials.set(key, b); if (at === i && c.isConnected) closeUp(c, b);
     } catch { trials.set(key, false); }
   }

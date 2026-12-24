@@ -14,7 +14,7 @@ function take(v) {
 }
 function bar() {
   $('to-days').hidden = !s && !opening;
-  const d = isDate(s?.date ?? '') ? s.date : s?.from && (s.day ?? days?.find(d => d.date === s.date)?.day), t = s ? [s.title, d && called(d), span(s), !isDate(s.date) && s.date !== s.title && s.date].filter(Boolean) : [opening ? called(opening.date) : 'SunLapse'];
+  const t = s ? [s.title, (isDate(s.date) || s.from) && called(s.day), span(s), !isDate(s.date) && s.date !== s.title && s.date].filter(Boolean) : [opening ? called(opening.date) : 'SunLapse'];
   fillIn($('title'), t.join(), () => t.map((x, i) => el(i ? 'span' : 'b', { className: i ? 'soft cut' : 'cut', textContent: x })));
 }
 /** Shows everything as it is now. While it plays, the picture and the panel look after themselves. */

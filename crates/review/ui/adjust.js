@@ -319,4 +319,4 @@ function versions(k) {
 }
 // a slider is saved when it is let go
 $('panel').addEventListener('pointerdown', () => (pressed = true));
-for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => { if (!pressed) return; pressed = false; later(); laterCopies(); setTimeout(() => { if (s && !pressed) panel(); }, 60); }); // the click comes after it
+for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => { if (!pressed) return; pressed = false; if (s && unsaved) nudge(); later(); laterCopies(); setTimeout(() => { if (s && !pressed) panel(); }, 60); }); // the click comes after it

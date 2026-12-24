@@ -28,7 +28,7 @@ function says(id) {
     case 'stacks': return howName(s.videos.how);
     case 'frames': return `${kept().length} of ${s.frames.length}`;
     case 'look': return lookSays();
-    case 'video': return [lengthAt(s.fps), copies && count(copies, 'copy', 'copies'), wants.files && 'files'].filter(Boolean).join(' + ');
+    case 'video': return [lengthNow(), copies && count(copies, 'copy', 'copies'), wants.files && 'files'].filter(Boolean).join(' + ');
     default: return runsHere() ? 'being made' : !s.video ? 'not yet' : s.plan.todo ? 'not updated' : 'up to date';
   }
 }

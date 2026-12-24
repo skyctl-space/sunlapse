@@ -117,7 +117,7 @@ crop.onkeydown = e => {
 };
 
 // ---- the panel Video -------------------------------------------------------------------------------------------------------------
-const lengthAt = fps => { const t = kept().length / fps; return `${t < 9.95 ? +t.toFixed(1) : Math.round(t)} s`; };
+const lengthNow = () => lengthOf(kept().length / s.fps);
 const chooseMark = attempt(async () => {
   const file = tauri ? await shell('choose_logo') : prompt('Logo (PNG, JPEG or WebP)'); if (!file) return;
   editCopy(o => { o.mark = { size: .15, margin: .02, x: 1, y: 1, opacity: 1, ...mem.mark, ...o.mark, file }; }); keep('mark', plain(marked())); panel();
@@ -183,7 +183,7 @@ PANELS.video = {
   sign: () => [wants.copies.map(c => [c.width, c.height, c.fps != null, c.mark?.file]), wants.files && [wants.files.stage, wants.files.part && [wants.files.part.width, wants.files.part.height], wants.files.mark?.file], active, kept().length, s.size.now, !!s.video, isBusy(), mem.copies?.length, mem.mark?.file],
   make() {
     const w = wants, n = kept().length, len = el('span', { className: 'soft' }), used = new Set(), range = el('input', { type: 'range', min: 3, max: 60, step: 1, aria: { label: 'Frames a second' }, data: { id: 'speed' }, oninput: () => setPace(+range.value) }), out = el('output'), last = (mem.copies ?? []).filter(c => c.width);
-    syncs.push(() => { range.value = s.fps; range.style.setProperty('--at', clamp((s.fps - 3) / 57, 0, 1)); out.textContent = `${s.fps} a second`; len.textContent = `${lengthAt(s.fps)} long`; });
+    syncs.push(() => { range.value = s.fps; range.style.setProperty('--at', clamp((s.fps - 3) / 57, 0, 1)); out.textContent = `${s.fps} a second`; len.textContent = `${lengthNow()} long`; });
     const row = (name, width, height, i) => {
       const c = i >= 0 ? w.copies[i] : null, on = active === i && !!c, box = el('input', { type: 'checkbox', checked: !!c, aria: { label: `${name}, ${width} × ${height}` }, data: { id: `copy ${name} ${i >= 0 ? i : ''}` }, onchange: () => box.checked ? addCopy(freshCopy(width, height)) : removeCopy(i) });
       if (c) used.add(i);
@@ -232,11 +232,12 @@ function oneFrame() {
   });
   const update = () => { name.textContent = file(); size.textContent = `${pixels(oneSize(how))}, about ${bytes(oneBytes(how))}.${s.video ? '' : ' No video is needed for this.'}`; mine.forEach(x => x()); draw(); };
   syncs = mine; const rows = kindRows(() => how, x => { x(how); keep('one', { stage: how.stage, tiff: how.tiff }); update(); }, 'one'); syncs = kept;
-  const wait = isBusy() ? 'Wait until the present work is done' : '', say = t => { size.textContent = t; };
-  const open = async () => { await flush(); say('One moment…'); await call('still', { date: s.date, frame: f.name, how: plain(how) }); await finished(); await shell('exported_in_pixinsight'); };
+  const wait = isBusy() ? 'Wait until the present work is done' : '';
+  const make = async (name, args) => { size.textContent = 'One moment…'; try { await call(name, { date: s.date, how: plain(how), ...args }); await finished(); } catch (e) { update(); throw e; } };
+  const open = async () => { await flush(); await make('still', { frame: f.name }); await shell('exported_in_pixinsight'); };
   const save = async () => {
-    await flush(); const h = plain(how), to = tauri ? await shell('choose_pictures', { date: s.date, how: h, still: f.name, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || ''); if (!to) return true;
-    keep('folder', folderOf(to)); say('One moment…'); await call('pictures', { date: s.date, how: h, to, still: f.name, replace: !!tauri }); await finished(); exported(); return true;
+    await flush(); const to = tauri ? await shell('choose_pictures', { date: s.date, how: plain(how), still: f.name, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || ''); if (!to) return true;
+    keep('folder', folderOf(to)); await make('pictures', { to, still: f.name, replace: !!tauri }); exported(); return true;
   };
   sheet('This frame alone', [el('div', { className: 'one' }, c, el('div', {}, name, size, rows))], [['Cancel', null], ['Save as a file…', save, { disabled: !!wait, title: wait, className: s.pixinsight ? '' : 'pri' }], s.pixinsight && ['Open in PixInsight', open, { className: 'pri', disabled: !!wait, title: wait }]].filter(Boolean), 'wide');
   update();
@@ -252,7 +253,7 @@ PANELS.done = {
     const extra = (file, name, sub) => block(name, sub, file, el('button', { textContent: showIn, data: { id: 'show ' + name }, onclick: act('reveal_extra', { file }) }), /\.mp4$/i.test(file) && el('button', { textContent: 'Open', data: { id: 'open ' + name }, onclick: act('open_extra', { file }) }));
     const links = [['Another copy, for a phone or a post', () => { active = null; station('video'); }], ['The frames as files, for PixInsight', () => { active = wants.files ? 'files' : null; station('video'); }], ['This frame in PixInsight', () => oneFrame()], ['Another look', () => station('look')], ['Leave out or take back frames', () => station('frames')]], free = freeable();
     return [head('Finished', s.plan.todo ? 'without your latest changes' : `made ${when(v.at, true)}`),
-      block(`SunLapse ${s.date} full.mov`, `${pixels({ w: Math.floor(z.w / 2) * 2, h: Math.floor(z.h / 2) * 2 })}, ${count(n, 'frame')}, ${seconds(v.seconds)}, ${bytes(v.size)}`, s.dir, el('button', { className: s.plan.todo ? '' : 'pri', textContent: showIn, data: { id: 'show video' }, onclick: act('reveal', { what: 'video' }) }), el('button', { textContent: 'Open in a player', data: { id: 'open video' }, onclick: act('open_video', { exported: false }) })),
+      block(`SunLapse ${s.date} full.mov`, `${pixels({ w: Math.floor(z.w / 2) * 2, h: Math.floor(z.h / 2) * 2 })}, ${count(n, 'frame')}, ${lengthOf(v.seconds)}, ${bytes(v.size)}`, s.dir, el('button', { className: s.plan.todo ? '' : 'pri', textContent: showIn, data: { id: 'show video' }, onclick: act('reveal', { what: 'video' }) }), el('button', { textContent: 'Open in a player', data: { id: 'open video' }, onclick: act('open_video', { exported: false }) })),
       x.copies.filter(c => c.file).map(c => extra(c.file, nameOf(c.file), `${sizeName(c.how) ?? 'Own size'}, H.264${c.size ? `, ${bytes(c.size)}` : ''}${c.current ? '' : '. It is made again with the next video'}`)),
       x.files?.folder && extra(x.files.folder, nameOf(x.files.folder), `${count(x.files.count, isTiff(x.files.how) ? 'TIFF file' : 'FITS file')}, ${bytes(x.files.bytes)}${x.files.current ? '' : '. They are made again with the next video'}`),
       text(`Everything is in the folder ${folder}.`, 'soft where'),

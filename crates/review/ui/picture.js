@@ -172,7 +172,7 @@ const nudge = latest(async () => {
   if (!s || !unsaved) return;
   const i = at, make = more => ({ i, main: live(i, look, false, more), old: null }), l = rejected(s.frames[i]) ? layer(i, false) : make();
   try { await load(l); if (s && i === at && !playing) put(l); } catch { const m = make({ small: false }); await load(m); if (s && i === at && !playing) put(m); }
-  if (s && unsaved && !playing && i === at) enlarge(layer(at, true), 220);
+  if (s && unsaved && !playing && i === at && !pressed) enlarge(layer(at, true), 220); // not while the slider is held: it would only wait for this
 });
 /** Another day, or its pictures were made again. */
 function forget() { sets.clear(); asked = null; drawn = null; coming = ''; clearTimeout(still); waits = false; facts = { i: -1 }; broken.clear(); roughs.clear(); for (const c of Object.values(caches)) c.blobs.clear(); }
@@ -226,7 +226,7 @@ function paint() {
 /** Tells what one sees, and what it is good for. */
 function see() {
   if (!s) return;
-  const box = $('see'), d = present(), f = s.frames[at], p = drawn?.main; box.hidden = !p; $('wait').hidden = !!p;
+  const box = $('see'), d = present(), f = s.frames[at], p = drawn?.main; box.hidden = !p || cropping(); $('wait').hidden = !!p;
   if (!p) return waiting('Making a small draft', d?.part);
   const night = s.videos?.new, own = p.kind === 'draft' || p.kind === 'live' && !p.large, old = mode(at) === 'old';
   // of a video there may be a few pictures laid on each other, a stack made in another way for the video that is there, or one made for trying
@@ -258,13 +258,13 @@ function waiting(t, part, note) {
 }
 const nowAt = () => drawn && ready(drawn) ? place(drawn)[2] / widthOf(drawn) : 1;
 function tools() {
-  const box = $('tools'), cut = cropping(), done = tab === 'done', two = !cut && comparable(at), f = s.frames[at], can = !done || f.in_video;
-  fillIn(box, JSON.stringify([two, cut, done, !!zoom, can]), () => [
+  const box = $('tools'), cut = cropping(), done = tab === 'done', two = comparable(at), f = s.frames[at], can = !done || f.in_video;
+  fillIn(box, JSON.stringify([two, cut, done, !!zoom, can]), () => cut ? [] : [
     two && el('div', { id: 'compare', className: 'seg', role: 'group', aria: { label: 'Compare with the video' } }, [['old', 'Old', 'As it is in the video (hold B)'], ['split', 'Split', 'Old on the left, new on the right, with a line to drag'], ['new', 'New', 'With your changes']]
       .map(([v, textContent, title]) => el('button', { textContent, title, data: { v, id: 'compare ' + v }, onclick: () => { compare = v; tools(); show(); draft(); } }))),
-    !cut && (zoom ? el('div', { id: 'size', className: 'seg', role: 'group', aria: { label: 'Size' } }, el('button', { title: 'Smaller (−)', aria: { label: 'Smaller' }, data: { id: 'smaller' }, onclick: () => closer(.8) }, icon('minus')), el('button', { id: 'zoom-now', className: 'num', title: 'Every pixel', data: { id: 'pixels' }, onclick: () => zoomTo(1) }), el('button', { title: 'Larger (+)', aria: { label: 'Larger' }, data: { id: 'larger' }, onclick: () => closer(1.25) }, icon('plus'))) : null),
-    !cut && el('button', { textContent: '', title: zoom ? 'Z, or double-click the picture' : 'Every pixel, at the same place in all frames (Z, or double-click the picture)', data: { id: 'zoom' }, onclick: () => zoomTo(zoom ? 0 : 1) }, icon('zoom'), zoom ? 'Whole picture' : 'Closer'),
-    !done && !cut && el('select', { id: 'show-as', aria: { label: 'What the picture shows' }, data: { id: 'show' }, onchange: e => showAs(e.target.value) }, Object.entries(SHOWS).map(([value, t]) => el('option', { value, textContent: 'Show ' + t }))),
+    zoom && el('div', { id: 'size', className: 'seg', role: 'group', aria: { label: 'Size' } }, el('button', { title: 'Smaller (−)', aria: { label: 'Smaller' }, data: { id: 'smaller' }, onclick: () => closer(.8) }, icon('minus')), el('button', { id: 'zoom-now', className: 'num', title: 'Every pixel', data: { id: 'pixels' }, onclick: () => zoomTo(1) }), el('button', { title: 'Larger (+)', aria: { label: 'Larger' }, data: { id: 'larger' }, onclick: () => closer(1.25) }, icon('plus'))),
+    el('button', { title: zoom ? 'Z, or double-click the picture' : 'Every pixel, at the same place in all frames (Z, or double-click the picture)', data: { id: 'zoom' }, onclick: () => zoomTo(zoom ? 0 : 1) }, icon('zoom'), zoom ? 'Whole picture' : 'Closer'),
+    !done && el('select', { id: 'show-as', aria: { label: 'What the picture shows' }, data: { id: 'show' }, onchange: e => showAs(e.target.value) }, Object.entries(SHOWS).map(([value, t]) => el('option', { value, textContent: 'Show ' + t }))),
     can && el('button', { title: 'This frame as a file with its full depth. It needs no video', data: { id: 'one' }, onclick: () => oneFrame() }, icon('out'), 'Frame to PixInsight…'),
   ]);
   for (const b of all('#compare button')) b.setAttribute('aria-pressed', b.dataset.v === mode(at));
