@@ -90,7 +90,7 @@ function sentence() {
   const p = s.plan, night = s.videos?.new, w = word(), bad = those(rejected).length, out = s.frames.length - kept().length, copies = wants.copies.length;
   if (work.running && work.opening && work.date === s.date) return ['The pictures are read again. Then the draft is made anew.'];
   if (runsHere()) return [begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'Everything is being made now, without more questions. You can look around meanwhile.'];
-  if (work.running && work.export && work.exports !== 'still') return [`${work.exports === 'pictures' ? 'The files are' : 'The copy is'} being saved in ${nameOf(folderOf(work.export))}.`];
+  if (work.running && work.export && work.exports !== 'still') return [`${work.exports === 'pictures' ? 'The files are' : 'The copy is'} being saved in the folder “${nameOf(folderOf(work.export))}”.`];
   if (isFinding() && work.date === s.date) return [`SunLapse tries 12 ways of stacking on five of the videos, ${leftSays()}. You can go on meanwhile. Starting the video ends it.`];
   if (!kept().length) return [`${bad === s.frames.length ? `SunLapse could not use any of these ${w}s. The reasons are ${tab === 'frames' ? 'on the right' : 'in Frames'}` : `All ${w}s are left out, so there is nothing to make`}. Take back those that are good.`];
   if (s.video && p.todo) return [`Not in the video yet: ${listed(Object.values(news()))}. ${again()}`];
