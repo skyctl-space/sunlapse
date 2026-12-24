@@ -194,6 +194,7 @@ const outsidePart = d => part('Outside the disc', d.outside ? `light ${digits(d.
       knob('Iterations', what, d => o(d)?.iterations, (d, v) => (o(d).iterations = Math.round(v)), { max: 150, most: 500, step: 1, digits: 0, tip: 'Deconvolution: how far it goes. 0 leaves it out' }),
       knob('Detail size', what, d => o(d)?.mask.sigma, (d, v) => (o(d).mask.sigma = v), { most: 100, tip: 'Unsharp mask: the size of the details, in pixels' }),
       knob('Detail', what, d => o(d)?.mask.amount, (d, v) => (o(d).mask.amount = v), { most: 100, tip: 'Unsharp mask: 1 does nothing, more sharpens, less blurs' }),
+      knob('Share', what, d => o(d)?.share ?? 1, (d, v) => { if (v < 1) o(d).share = v; else delete o(d).share; }, { max: 1, tip: 'How much of all this is seen: 1 is all of it, 0 leaves it like the disc' }),
     ])];
 });
 /** The details by size: a slider for how strong, and a number for the noise limit. */

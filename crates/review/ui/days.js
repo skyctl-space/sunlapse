@@ -15,7 +15,7 @@ const pictureCount = d => `${count(d.stacks, d.kind === 'videos' ? 'video' : 'pi
 const madeNow = d => isBusy() && !work.trying && !work.export && !work.opening && work.date === d.date;
 function stateOf(d) {
   if (madeNow(d)) { const sum = work.plan.reduce((a, x) => a + x.seconds, 0), part = sum ? work.plan.reduce((a, x) => a + x.seconds * x.part, 0) / sum : 0; return `Being made, ${Math.round(part * 100)} %`; }
-  return { new: isBusy() ? 'New. It can be opened when the present work is done' : 'New', draft: 'Draft, no video yet', changed: 'Changed, not in the video yet', done: `Video, ${lengthOf(d.seconds ?? 0)}` }[d.state] ?? '';
+  return { new: 'New', draft: 'Draft, no video yet', changed: 'Changed, not in the video yet', done: `Video, ${lengthOf(d.seconds ?? 0)}` }[d.state] ?? '';
 }
 function home() {
   const c = conf, fresh = days?.find(d => d.state === 'new'), busy = isBusy(), box = $('list');
@@ -28,7 +28,7 @@ function home() {
     return el('div', { className: 'days' }, lack && el('div', { className: 'lack' }, text(lack, 'amber'), more),
       el('ul', {}, days.map(d => el('li', { data: { day: d.date } }, el('span', { className: 'cover' }, d.cover && el('img', { src: `${pictures}${encodeURIComponent(d.date)}/-/cover/-?${d.video ?? ''}`, alt: '', decoding: 'async', draggable: false, onerror: e => e.target.remove() })),
         el('div', {}, el('b', { textContent: d.title }), el('span', { textContent: d.from || isDate(d.date) ? [called(d.day), span(d)].filter(Boolean).join(', ') : d.date }), el('span', { className: 'soft cut', textContent: `${pictureCount(d)}${!isDate(d.date) && d.from ? `, ${d.date}` : ''}`, title: d.folder ?? '' })),
-        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${d.title}, ${called(d.date)}` }, disabled: !d.session && busy, data: { id: 'open ' + d.date }, onclick: () => pick(d) })))),
+        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${d.title}, ${called(d.date)}` }, disabled: !d.session && busy, title: !d.session && busy ? 'It can be opened when the present work is done' : '', data: { id: 'open ' + d.date }, onclick: () => pick(d) })))),
       el('div', { className: 'under' }, el('button', { disabled: busy, title: busy ? 'One at a time: wait until the present work is done' : OPENS, data: { id: 'folder' }, onclick: () => openFolder() }, icon('folder'), WIN ? 'Open a folder of pictures…' : 'Open a folder of pictures or videos…'), text('What SkyCtl records appears here by itself, when its drive is connected.', 'soft')), c?.sessions.state === 'unset' && whereTo());
   });
   homeMoves();
@@ -40,7 +40,7 @@ function homeMoves() {
 }
 function homeSays() {
   const [n, changed] = ['new', 'changed'].map(x => days?.filter(d => d.state === x).length);
-  return !days || conf?.sessions.state === 'offline' || trouble ? '' : !days.length ? 'SunLapse needs one thing from you: where your pictures are.' : isBusy() && work.plan?.length ? 'A video is being made. You can look at another day meanwhile.'
+  return !days || conf?.sessions.state === 'offline' || trouble ? '' : !days.length ? 'SunLapse needs one thing from you: where your pictures are.' : isBusy() && work.plan?.length ? `A video is being made.${n ? ' New days can be opened when it is ready.' : ''}${days.some(d => d.session && d.date !== work.date) ? ' You can look at the others meanwhile.' : ''}`
     : n ? `${n === 1 ? 'One new day. Open it' : `${n} new days. Open one`}, and after a few seconds you see a draft of it, moving.` : `Nothing new. ${changed ? `${changed === 1 ? 'One day has' : `${changed} days have`} changes that are not in the video yet.` : 'Open a day to watch its video, or to change something in it.'}`;
 }
 

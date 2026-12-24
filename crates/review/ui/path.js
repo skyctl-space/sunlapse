@@ -73,7 +73,7 @@ function sentence() {
   if (!s) return opening ? ['SunLapse reads everything and makes a small draft. There is nothing to do yet.'] : [homeSays()];
   const p = s.plan, night = s.videos?.new, w = word(), full = id => stepOf(id).todo && stepOf(id).frames >= stepOf(id).of, bad = those(rejected).length, copies = wants.copies.length;
   if (work.running && work.opening && work.date === s.date) return ['The pictures are read again. Then the draft is made anew.'];
-  if (runsHere()) return [begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'Everything is being made now, without more questions. You can look at another day meanwhile.'];
+  if (runsHere()) return [begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'Everything is being made now, without more questions. You can look around meanwhile.'];
   if (work.running && work.export && work.exports !== 'still') return [`${work.exports === 'pictures' ? 'The files are' : 'The copy is'} being saved in ${nameOf(folderOf(work.export))}.`];
   if (isFinding() && work.date === s.date) return [`SunLapse tries 12 ways of stacking on five of the videos, ${leftSays()}. You can go on meanwhile. Starting the video ends it.`];
   if (s.video && p.todo) {

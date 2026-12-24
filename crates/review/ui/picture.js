@@ -67,8 +67,8 @@ const address = (i, what, key, how) => `${pictures}${encodeURIComponent(s.date)}
 /** A picture: of which frame, what it is, which cut it has (the draft's, a file's or the recorded one), and whether it has every pixel. */
 const pictureOf = (i, kind, cut, large, what, key, how) => { const url = address(i, what, key, how); return { i, kind, cut, large, url, key: `${url}#${edition}` }; };
 function recorded(i, large) {
-  const faint = showing === 'faint', stack = pictureOf(i, 'recorded', 'stack', large, 'stack', '-', [large && 'full', faint && 'contrast'].filter(Boolean).join('&'));
-  return large || faint ? stack : { ...pictureOf(i, 'recorded', 'stack', false, 'small', '-'), or: stack.url }; // the small one is there once the draft has read it
+  const faint = showing === 'faint', quick = !large && !faint && read.has(i); // the draft's small one, once it has read it
+  return pictureOf(i, 'recorded', 'stack', large, quick ? 'small' : 'stack', '-', [large && 'full', faint && 'contrast'].filter(Boolean).join('&'));
 }
 const made = (i, key) => !!key && (s.frames[i].processed === key || !!also.get(key)?.has(i));
 /** The finished picture in its file, if there is one. */
@@ -105,7 +105,7 @@ function blob(p) {
   const c = cacheOf(p);
   if (!c.blobs.has(p.key)) {
     const slow = AbortSignal.timeout(p.live ? 60000 : 15000), get = async u => { const r = await fetch(u, { signal: slow }); if (!r.ok) throw await r.text(); return r.blob(); };
-    const b = (p.live ? call('live', p.live).then(v => { learn(p, v); return get(address(p.i, 'live', v.id)); }) : p.or ? get(p.url).catch(() => get(p.or)) : get(p.url))
+    const b = (p.live ? call('live', p.live).then(v => { learn(p, v); return get(address(p.i, 'live', v.id)); }) : get(p.url))
       .catch(e => { throw slow.aborted ? 'The picture does not arrive. Is the drive it is on connected and awake?' : e; });
     b.catch(() => c.blobs.delete(p.key));
     c.blobs.set(p.key, b); drop(c.blobs, c.keep[0]);
