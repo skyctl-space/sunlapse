@@ -221,6 +221,21 @@ pub fn write_turned(source: &Path, target: &Path, middle: (f64, f64), angle: f64
     write(target, &p.cards, ow, oh, &out, &told(vec![format!("aligned on the limb and turned by {:.3} degrees", -angle)], apart))
 }
 
+/// Writes other pixels, with the rows from the top, under the header of a picture of the same size.
+pub fn write_like(source: &Path, target: &Path, pixels: &[f32], history: &str) -> Result<()> {
+    let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    let p = parse(&bytes)?;
+    ensure!(pixels.len() == p.pixels.len(), "{} has another size", source.display());
+    let turned;
+    let d = if p.bottom_up {
+        turned = upside_down(pixels, p.w, p.h);
+        &turned
+    } else {
+        pixels
+    };
+    write(target, &p.cards, p.w, p.h, d, &[history.to_string()])
+}
+
 /// Beyond the radius there are corners that not every frame has. They get the brightness that the sky has there, without a visible edge.
 fn even_sky(d: &mut [f32], w: usize, corner: (f64, f64), radius: f64) {
     let fade = 0.05 * radius;

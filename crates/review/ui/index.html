@@ -75,7 +75,7 @@
       <h1>Make a timelapse of a day</h1>
       <p id="start-text"></p>
       <div id="start-days"></div>
-      <button id="start-folder" title="FITS, TIFF or PNG, from any stacking program" hidden>Open a folder of stacks…</button>
+      <button id="start-folder" hidden>Open a folder of stacks…</button>
       <button id="start-settings" hidden>Open the settings</button>
       <p id="start-help">New to SunLapse? <button class="link" data-page="walkthrough">Your first timelapse, step by step</button></p>
     </div>
@@ -93,6 +93,8 @@
       <div id="size-line" class="soft"><p></p><button id="realign" hidden></button>
         <div id="order" hidden><label title="Tells SunLapse what edge to look for, and what may change without being a fault">Pictures of <select id="order-of"></select></label><label>Sorted by <select id="order-by"></select></label><p id="order-note"></p>
           <label id="order-time">Minutes between two pictures <input id="order-minutes" type="number" min="0.01" max="1440" step="any" placeholder="?"></label></div>
+        <label id="average" hidden title="Averaged pictures have less noise, so they can be sharpened more. What changes within these minutes gets softer">Average with neighbors <select><option value="0">not at all</option></select></label>
+        <div id="videos" hidden><p></p><label title="How many frames of each video are kept, the sharpest first, and whether the whole picture or many small patches are aligned">Stack again with <select></select></label><button title="Makes another day. This one stays as it is">Stack the videos</button></div>
         <p id="field" hidden></p><button id="derotate" hidden></button>
         <p id="colors" hidden></p><button id="join" hidden></button></div>
     </div>

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
-use sunlapse_core::folder::{is_day, is_name, Sort};
+use sunlapse_core::folder::{self, is_day, is_name, Sort};
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::{self, Derotate};
 use sunlapse_core::session::{self, Session, Stage, Step, Verdict};
@@ -22,6 +22,7 @@ use sunlapse_core::space;
 use sunlapse_core::subject::Subject;
 use sunlapse_develop::{Color, Kind, Sharpening, Tone};
 use sunlapse_tools::export::{self, Export};
+use sunlapse_tools::videos::{self, How};
 use sunlapse_tools::{config, Config, Event, Pipeline, Stopped};
 
 /// What a run is doing, for the window's progress line.
@@ -32,6 +33,8 @@ struct Work {
     opening: bool,
     /// One frame is colored in PixInsight, to see what comes out.
     trying: bool,
+    /// The day has only videos, and this is done with them first.
+    doing: Option<String>,
     /// The finished video is copied to this file, in another size.
     export: Option<PathBuf>,
     /// The last run was ended by the user.
@@ -53,7 +56,7 @@ struct Work {
 impl Work {
     /// Seconds to the end: this stage by its own speed as soon as that is known, the later ones by their usual speed.
     fn left(&self) -> Option<f64> {
-        if self.export.is_some() {
+        if self.export.is_some() || self.doing.is_some() {
             let gone = self.since?.elapsed().as_secs_f64();
             return (gone > 2.0 && self.part > 0.02).then(|| gone * (1.0 - self.part) / self.part);
         }
@@ -66,7 +69,7 @@ impl Work {
     fn json(&self) -> Value {
         let step = self.plan.iter().position(|p| Some(p.stage) == self.stage).map(|n| n + 1);
         json!({
-            "running": self.running, "opening": self.opening, "trying": self.trying, "export": self.export, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
+            "running": self.running, "opening": self.opening, "trying": self.trying, "doing": self.doing, "export": self.export, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
             "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "color": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
         })
     }
@@ -198,6 +201,11 @@ impl Review {
                     Ok(())
                 })
             }
+            // up to how many minutes away the pictures are that each one of a planet is averaged with; 0 for none
+            "average" => {
+                let minutes = a["minutes"].as_f64().context("how many minutes?")?;
+                self.change(date()?, |s| s.set_average(minutes))
+            }
             // a file the user has chosen
             "look" => {
                 let (file, icon) = (PathBuf::from(a["file"].as_str().context("which file?")?), a["icon"].as_str().map(String::from));
@@ -281,12 +289,16 @@ impl Review {
             // the same for a folder of pictures; one that is known already is only named
             "folder" => {
                 let folder = PathBuf::from(a["folder"].as_str().context("which folder?")?);
-                let name = self.config().name_for(&folder)?;
-                let known = Session::exists(&self.dir(&name)?);
-                if !known {
-                    self.run(&name, None, true, Some(folder))?;
+                if videos::has_only_videos(&folder) {
+                    return self.stack(&folder, None);
                 }
-                Ok(json!({ "date": name, "session": known }))
+                self.folder(folder)
+            }
+            // the videos of a day are stacked again in another way, which makes another day
+            "restack" => {
+                let how: Option<How> = serde_json::from_value(a["how"].clone())?;
+                let folder = videos::videos_of(&self.session(date()?)?.stacks).context("it is not known where the videos of this day are")?;
+                self.stack(&folder, how)
             }
             // another order of the pictures of a folder, the time between them, or what they show
             "order" => {
@@ -643,9 +655,12 @@ impl Review {
             "pictures": s.pictures.as_ref().map(|p| json!({
                 "folder": s.stacks, "by": p.by, "can": p.can, "chosen": s.rules.sort, "minutes": s.rules.minutes, "numbered": s.is_numbered(), "whole": scan::is_whole(&s.frames),
             })),
+            "videos": videos::videos_of(&s.stacks).map(|f| (videos::videos(&f).len(), videos::made(&s.stacks), f)).filter(|(n, made, _)| *n > 0 || made.is_some())
+                .map(|(n, made, f)| json!({ "folder": f, "count": n, "ways": videos::ways(), "how": made.as_ref().map(|m| m.how), "scores": made.map(|m| m.scores) })),
             "size": { "now": now, "aligned": then, "stack": s.frames.first().map(|f| f.size) }, "realign_gain": s.realign_gain(),
             "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns() },
             "colors": s.colors_apart().map(|a| json!({ "red": a[0], "blue": a[1], "joined": s.rules.join_colors })),
+            "average": (s.subject == Subject::Planet).then(|| json!({ "minutes": s.averages().unwrap_or(0.0), "turning": s.turning.is_some() })),
             "sharpest": s.by_sharpness(), "tune_on": s.to_tune_on(),
             "keys": {
                 "new": { "calibrated": s.wanted(Stage::Calibrate), "processed": s.wanted(Stage::Finish) },
@@ -658,7 +673,7 @@ impl Review {
                 "stale": s.first_stale().map(|t| t.to_string()),
                 "sharpening": made.is_some() && differs(Kind::Sharpening, Stage::Calibrate, &video.calibrate),
                 "color": made.is_some() && differs(Kind::Color, Stage::Finish, &video.finish),
-                "field": s.done(Stage::Align).is_some() && (scan::span(&s.frames) > 0.0 || s.colors_apart().is_some()) && !s.is_current_for(Stage::Align),
+                "field": s.done(Stage::Align).is_some() && (scan::span(&s.frames) > 0.0 || s.colors_apart().is_some() || s.subject == Subject::Planet) && !s.is_current_for(Stage::Align),
                 "left_out": video.frames.iter().filter(|f| !kept.contains(f)).count(),
                 "taken_back": if made.is_some() { kept.iter().filter(|f| !video.frames.contains(**f)).count() } else { 0 },
                 "seconds": plan.iter().map(|p| p.seconds).sum::<f64>(),
@@ -734,6 +749,53 @@ impl Review {
             }
             run(&p, s, from, work)
         })
+    }
+
+    fn folder(&self, folder: PathBuf) -> Result<Value> {
+        let name = self.config().name_for(&folder)?;
+        let known = Session::exists(&self.dir(&name)?);
+        if !known {
+            self.run(&name, None, true, Some(folder))?;
+        }
+        Ok(json!({ "date": name, "session": known }))
+    }
+
+    /// Makes a day from the videos of a folder: as asked, else as the last time, else as it does best on a few of them.
+    fn stack(&self, folder: &Path, how: Option<How>) -> Result<Value> {
+        let (config, folder) = (self.config(), folder.to_path_buf());
+        let last = videos::last_made(&config, &folder);
+        if let (None, Some((stacks, _))) = (how, &last) {
+            if folder::list(stacks).0.len() >= videos::videos(&folder).len() {
+                return self.folder(stacks.clone());
+            }
+        }
+        let name = folder::name_of(&folder);
+        let start = Work { opening: true, doing: Some("Starting".into()), date: name.clone(), ..Work::default() };
+        self.start(start, move |work, stop| {
+            let say = |what: &str, part: f64| {
+                let mut w = lock(work);
+                if w.doing.as_deref() != Some(what) {
+                    (w.doing, w.since) = (Some(what.into()), Some(Instant::now()));
+                }
+                w.part = part;
+            };
+            let (best, scores) = match (last, how) {
+                (Some((_, m)), _) => (m.how, m.scores),
+                (None, Some(h)) => (h, vec![]),
+                (None, None) => {
+                    let scores = videos::analyze(&folder, stop, &say)?;
+                    (videos::best(&scores).context("nothing was tried")?, scores)
+                }
+            };
+            let stacks = videos::stack(&config, &folder, how.unwrap_or(best), &scores, stop, &say)?;
+            let day = config.name_for(&stacks)?;
+            {
+                let mut w = lock(work);
+                (w.date, w.doing, w.part) = (day.clone(), None, 0.0);
+            }
+            Pipeline { config: &config, events: &events(work), stop }.open_folder(&day, &config.session_dir(&day)?, &stacks).map(|_| ())
+        })?;
+        Ok(json!({ "date": name, "session": false }))
     }
 
     /// Reads the pictures of a folder again in another order: which way up they go depends on it.

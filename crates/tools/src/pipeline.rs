@@ -4,7 +4,7 @@ use crate::develop::{self, Job};
 use crate::export::{self, Export};
 use crate::pixinsight::{PixInsight, Task};
 use crate::process::go_on;
-use crate::{render, Config};
+use crate::{average, render, Config};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
@@ -130,6 +130,7 @@ impl Pipeline<'_> {
         let rules = self.config.rules.clone();
         let found = self.scan(source, stacks, &rules)?;
         let mut s = Session::new(dir, date, source, stacks, rules, found);
+        s.average_if_dense();
         s.video = self.config.video.clone();
         self.inherit_looks(&mut s)?;
         s.save()?;
@@ -308,7 +309,7 @@ impl Pipeline<'_> {
                 Ok(())
             })?;
         }
-        let size = match self.align_on_limb(s, &part) {
+        let size = match self.align_on_limb(s, &part).and_then(|size| self.average(s, &part).map(|_| size)) {
             Ok(size) => size,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&part);
@@ -325,6 +326,26 @@ impl Pipeline<'_> {
         let _ = std::fs::remove_dir_all(s.dir.join(TRIES));
         s.set_done(Stage::Align, self.names(s));
         s.aligned = Some(size);
+        Ok(())
+    }
+
+    /// Averages the aligned pictures of a planet with their neighbors, in the same folder.
+    fn average(&self, s: &Session, folder: &Path) -> Result<()> {
+        let Some(minutes) = s.averages() else { return Ok(()) };
+        let new = folder.join("averaged");
+        std::fs::create_dir_all(&new)?;
+        let (all, done) = (s.kept().count(), AtomicUsize::new(0));
+        let told = average::average(s, minutes, folder, &new, &|| {
+            // the event of the alignment itself went up to the end already
+            (self.events)(Event::Progress(Stage::Align, (done.fetch_add(1, Ordering::Relaxed) + 1) as f64 / all as f64));
+            go_on(self.stop)
+        })?;
+        for f in s.kept() {
+            let name = Stage::Align.file(&f.name);
+            std::fs::rename(new.join(&name), folder.join(&name))?;
+        }
+        std::fs::remove_dir(&new)?;
+        self.note(told);
         Ok(())
     }
 

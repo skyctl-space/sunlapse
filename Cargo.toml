@@ -2,7 +2,7 @@
 resolver = "2"
 members = ["crates/*"]
 # the window needs WebKit; everything else builds without it
-default-members = ["crates/align", "crates/roll", "crates/sharpen", "crates/tone", "crates/wavelets", "crates/colors", "crates/denoise", "crates/develop", "crates/stacks", "crates/restack", "crates/core", "crates/tools", "crates/cli", "crates/review"]
+default-members = ["crates/align", "crates/roll", "crates/sharpen", "crates/tone", "crates/wavelets", "crates/colors", "crates/denoise", "crates/turn", "crates/develop", "crates/stacks", "crates/restack", "crates/core", "crates/tools", "crates/cli", "crates/review"]
 
 [workspace.package]
 version = "1.0.0-beta.5"
@@ -22,6 +22,7 @@ tone-curves = { path = "crates/tone" }
 wavelet-layers = { path = "crates/wavelets" }
 color-align = { path = "crates/colors" }
 stack-denoise = { path = "crates/denoise" }
+planet-turn = { path = "crates/turn" }
 sunlapse-develop = { path = "crates/develop" }
 sunlapse-core = { path = "crates/core" }
 sunlapse-stacks = { path = "crates/stacks" }

@@ -1,0 +1,11 @@
+[package]
+name = "planet-turn"
+description = "Takes the rotation of a planet out of pictures from a few minutes, so that they can be averaged"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = "1"

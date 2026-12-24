@@ -151,6 +151,9 @@ enum Command {
         /// Whether red and blue are laid on green, which the air pulls apart (default: true)
         #[arg(long)]
         join_colors: Option<bool>,
+        /// Average each picture of a planet with those up to so many minutes before and after it; 0 leaves them alone
+        #[arg(long, value_name = "MINUTES")]
+        average: Option<f64>,
         /// Do this stage and the later ones again, even if nothing changed
         #[arg(long)]
         from: Option<StageArg>,
@@ -380,12 +383,13 @@ fn told() -> impl Fn(&str, f64) + Sync {
     }
 }
 
-/// How to stack the videos of a folder: as asked, and for what was left open what does best on a few of them.
-fn settings_for(folder: &std::path::Path, keep: Option<f64>, patches: Option<bool>) -> Result<How> {
+/// How to stack the videos of a folder: as asked, and for what was left open what does best on a few of them. With what was tried.
+fn settings_for(folder: &std::path::Path, keep: Option<f64>, patches: Option<bool>) -> Result<(How, Vec<Score>)> {
     if let (Some(keep), Some(patches)) = (keep, patches) {
-        return Ok(How { keep, patches });
+        return Ok((How { keep, patches }, vec![]));
     }
-    let mut all = videos::analyze(folder, &NEVER, &told())?;
+    let tried = videos::analyze(folder, &NEVER, &told())?;
+    let mut all = tried.clone();
     if let Some(k) = keep {
         let near = |s: &Score| (s.how.keep / k).ln().abs();
         let least = all.iter().map(near).fold(f64::MAX, f64::min);
@@ -399,10 +403,10 @@ fn settings_for(folder: &std::path::Path, keep: Option<f64>, patches: Option<boo
             "  {:<18} {:3.0} %{}",
             videos::name_of(s.how),
             s.score * 100.0,
-            if s.how == best { "  <- taken: the fewest frames that are as good" } else { "" }
+            if s.how == best { "  <- taken: the fewest frames with at least three quarters of it" } else { "" }
         );
     }
-    Ok(How { keep: keep.unwrap_or(best.keep), patches: best.patches })
+    Ok((How { keep: keep.unwrap_or(best.keep), patches: best.patches }, tried))
 }
 
 fn real_main() -> Result<()> {
@@ -411,10 +415,15 @@ fn real_main() -> Result<()> {
     let events = |e: Event| printer.event(e);
     let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
-        Command::Run { day, folder, sort, minutes, subject, source, target, orient, rotate_after, derotate, join_colors, from, fps } => {
+        Command::Run { day, folder, sort, minutes, subject, source, target, orient, rotate_after, derotate, join_colors, average, from, fps } => {
             let mut folder = folder.map(|f| absolute(&f)).transpose()?;
             if let Some(f) = folder.as_mut().filter(|f| videos::has_only_videos(f)) {
-                *f = videos::stack(&config, f, settings_for(f, None, None)?, &NEVER, &told())?;
+                // the second time with what was found or chosen the first time
+                let (how, scores) = match videos::last_made(&config, f) {
+                    Some((_, m)) => (m.how, m.scores),
+                    None => settings_for(f, None, None)?,
+                };
+                *f = videos::stack(&config, f, how, &scores, &NEVER, &told())?;
             }
             let (date, dir) = match &folder {
                 Some(f) => {
@@ -463,6 +472,9 @@ fn real_main() -> Result<()> {
             if let Some(j) = join_colors {
                 s.rules.join_colors = j;
             }
+            if let Some(m) = average {
+                s.set_average(m)?;
+            }
             if let Some(f) = fps {
                 s.video.fps = f;
             }
@@ -478,9 +490,9 @@ fn real_main() -> Result<()> {
         }
         Command::Stack { folder, keep, patches, only_try } => {
             let folder = absolute(&folder)?;
-            let how = settings_for(&folder, keep.map(|k| k / 100.0), patches)?;
+            let (how, scores) = settings_for(&folder, keep.map(|k| k / 100.0), patches)?;
             if !only_try {
-                let out = videos::stack(&config, &folder, how, &NEVER, &told())?;
+                let out = videos::stack(&config, &folder, how, &scores, &NEVER, &told())?;
                 println!("the stacks are in {}\nNext: sunlapse run --folder \"{0}\"", out.display());
             }
         }

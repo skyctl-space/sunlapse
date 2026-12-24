@@ -304,6 +304,15 @@ const decide = attempt(async (frames, keep) => {
   toast(text + (keep && smaller() ? `. The whole picture gets smaller, ${pixels(s.size.now)}` : ''));
   refresh();
 });
+const minuteOption = m => el('option', { value: String(m), textContent: `up to ${count(m, 'minute')} away` });
+$('average').querySelector('select').append(...[1, 2, 3, 5].map(minuteOption));
+$('average').querySelector('select').onchange = attempt(async e => {
+  if (playing) play(false);
+  const old = s.average.minutes, minutes = +e.target.value, text = minutes ? `Every picture will be averaged with those up to ${count(minutes, 'minute')} away` : 'Every picture will stay alone';
+  await change('average', { minutes });
+  undo.push({ text, run: () => change('average', { minutes: old }) });
+  toast(text); refresh();
+});
 const joinColors = attempt(async () => {
   if (playing) play(false);
   const on = !s.colors.joined, text = on ? 'Red and blue will be laid on green' : 'The colors will stay as recorded';
@@ -376,13 +385,13 @@ function news() {                                          // what is decided bu
   const n = s.next, p = [];
   if (n.sharpening) p.push('new sharpening');
   if (n.color) p.push('new color');
-  if (n.field) p.push(s.field.back ? 'the field turned back' : 'the field left turning');
+  if (n.field) p.push(!s.field.turned ? 'another alignment' : s.field.back ? 'the field turned back' : 'the field left turning');
   if (n.left_out) p.push(count(n.left_out, 'frame') + ' left out');
   if (n.taken_back) p.push(n.taken_back + ' taken back');
   return p.length ? p.join(', ') : n.stale ? 'some changes' : '';
 }
 function head() {
-  const running = work.running, fresh = s && news();
+  const running = work.running, fresh = s && news(); if (s) videos();
   document.body.classList.toggle('empty', !s);
   $('day').firstElementChild.textContent = s ? called(s.date, true) : 'Choose a day'; $('day').title = s?.pictures?.folder || '';
   $('going').hidden = $('stop').hidden = !running; $('doing-more').hidden = !s; $('next').hidden = running; $('run').hidden = running || !s; $('video').hidden = !s;
@@ -391,7 +400,7 @@ function head() {
   if (running) {
     const part = work.part || 0, n = Math.round(part * work.frames);
     $('bar').setAttribute('aria-valuenow', Math.round(part * 100)); $('bar').firstElementChild.style.transform = `scaleX(${part})`;
-    const t = [work.trying ? 'PixInsight is working on one frame' : work.export ? `Exporting ${nameOf(work.export)}, ${Math.round(part * 100)} %` : work.step ? `${work.stage === 'finish' && s?.date === work.date && s.looks.color.settings.pixinsight ? 'Coloring in PixInsight' : DOING[work.stage]}${work.stage === 'render' || !work.frames ? '' : ` ${n} of ${work.frames}`}` : `Reading the stacks, ${Math.round(part * 100)} %`];
+    const t = [work.trying ? 'PixInsight is working on one frame' : work.export ? `Exporting ${nameOf(work.export)}, ${Math.round(part * 100)} %` : work.doing ? `${work.doing}, ${Math.round(part * 100)} %` : work.step ? `${work.stage === 'finish' && s?.date === work.date && s.looks.color.settings.pixinsight ? 'Coloring in PixInsight' : DOING[work.stage]}${work.stage === 'render' || !work.frames ? '' : ` ${n} of ${work.frames}`}` : `Reading the stacks, ${Math.round(part * 100)} %`];
     if (work.step) t.push(`step ${work.step} of ${work.steps}`);
     if (work.left != null) t.push(`${about(work.left)} left`);
     $('doing').textContent = (s?.date === work.date ? '' : called(work.date) + ': ') + t.join(', ');
@@ -567,6 +576,8 @@ function list() {
     $('colors').textContent = `The air pulled the colors apart: red lies ${c.red.toFixed(1)} and blue ${c.blue.toFixed(1)} pixels beside green. ${c.joined ? 'They are laid on each other in every frame.' : 'They stay as recorded.'}`;
     $('join').textContent = c.joined ? 'Leave them as recorded' : 'Lay them on each other';
   }
+  const m = s.average, sel = $('average').querySelector('select'); $('average').hidden = !m; sel.disabled = work.running;
+  if (m) { if (![...sel.options].some(o => +o.value === m.minutes)) sel.append(minuteOption(m.minutes)); sel.value = String(m.minutes); }
   $('realign').hidden = s.next.field || gain < 1 || !z.aligned || work.running; $('realign').textContent = `Align again for ${gain} % more picture`;
   $('realign').title = 'Makes every frame again, ' + about(s.disk.again);
 }
@@ -586,6 +597,26 @@ function order() {
   $('order-note').hidden = !p.numbered; $('order-note').textContent = `The pictures do not tell their times, so they are numbered.${turning && !p.minutes ? ' With an alt-azimuth mount, tell how many minutes are between two of them: then the turning of the Sun can be taken back.' : ''}`;
   $('order-time').hidden = !p.numbered || !turning; if (document.activeElement !== min) min.value = p.minutes ?? '';
 }
+/** How the stacks were made from videos, and with what they could be made again. */
+const howName = h => `${Math.round(h.keep * 100)} % of the frames${h.patches ? ', in patches' : ''}`, ways = $('videos').querySelector('select');
+function videos() {
+  const v = s.videos, box = $('videos'); box.hidden = !v; if (!v) return;
+  const [text, label, button] = box.children, state = JSON.stringify(v);
+  label.hidden = button.hidden = !v.count; button.disabled = ways.disabled = work.running;
+  if (box.dataset.state === state) return;
+  box.dataset.state = state; box.title = v.folder;
+  text.textContent = v.how ? `Stacked from videos with ${howName(v.how)}.${v.count ? '' : ' The videos are not there now.'}` : `There are also ${count(v.count, 'video')} of this day.`;
+  const unlike = h => !v.how || h.keep === v.how.keep ? '' : h.keep < v.how.keep ? ' (crisper, more noise)' : ' (softer, less noise)';
+  ways.replaceChildren(...(v.how ? [] : [el('option', { value: 'null', textContent: 'what suits them' })]),
+    ...v.ways.filter(h => !same(h, v.how)).map(h => el('option', { value: JSON.stringify(h), textContent: howName(h).replace(' of the frames', '') + unlike(h) })));
+}
+const restack = attempt(async () => {
+  const how = JSON.parse(ways.value), date = s.date;
+  await flush(); const d = await call('restack', { date, how });
+  if (d.session) return open(d.date);
+  cameFrom = date; blank(); await poll(); if (!s) starts();
+});
+$('videos').querySelector('button').onclick = restack;
 const reorder = attempt(async () => {
   const p = s.pictures, v = $('order-minutes').valueAsNumber, by = $('order-by').value, minutes = v > 0 ? v : null, of = $('order-of').value;
   if (by === p.by && minutes === p.minutes && of === s.subject) return order();
@@ -919,14 +950,16 @@ async function dayRows(pick) {
 const pickDay = attempt(async d => { shut(); await flush(); if (d.session) await open(d.date); else { blank(); await start('prepare', { date: d.date }); } });
 /** A day of pictures that SkyCtl did not make. */
 const openFolder = attempt(async () => {
-  shut(); const folder = await pickPath('folder', 'Choose a folder with stacks'); if (!folder) return;
+  shut(); const folder = await pickPath('folder', WIN ? 'Choose a folder with stacks' : 'Choose a folder with stacks or videos'); if (!folder) return;
   await flush(); const d = await call('folder', { folder });
   if (d.session) return open(d.date);
   blank(); await poll(); if (!s) starts();
 });
 $('open-folder').onclick = $('start-folder').onclick = openFolder;
+const OPENS = 'FITS, TIFF or PNG, from any stacking program' + (WIN ? '' : '; or videos (SER), which are stacked first');
+$('start-folder').title = OPENS; if (!WIN) $('start-folder').textContent = $('open-folder').firstElementChild.textContent = 'Open a folder of stacks or videos…';
 menu($('day'), $('day-menu'), async () => {
-  $('open-folder').disabled = work.running; $('open-folder').title = work.running ? 'One video at a time: wait, or stop the present one' : 'FITS, TIFF or PNG, from any stacking program';
+  $('open-folder').disabled = work.running; $('open-folder').title = work.running ? 'One video at a time: wait, or stop the present one' : OPENS;
   const rows = await dayRows(pickDay);
   $('days').replaceChildren(...(rows.length ? rows : [el('p', { className: 'soft', style: 'padding:4px 10px 8px', textContent: 'No connected drive has days of SkyCtl.' })]));
   disk();
@@ -1039,7 +1072,7 @@ function take(v) {                                         // a new state of the
 function blank() { if (playing) play(false); s = null; undo = []; head(); starts(); }
 async function starts() {                                  // the window before a day is chosen, or while its stacks are read
   const text = $('start-text'), title = $('start').querySelector('h1');
-  if (work.running) { title.textContent = `Reading ${called(work.date)}`; text.textContent = 'Every stack is measured. Then the day opens here on a sharp frame, for you to adjust the sharpening and the color before anything is made.'; $('start-days').replaceChildren(); $('start-settings').hidden = $('start-folder').hidden = true; return; }
+  if (work.running) { title.textContent = `${work.doing ? 'Stacking the videos of' : 'Reading'} ${called(work.date)}`; text.textContent = work.doing === 'Trying settings' ? 'A few of the videos are stacked in twelve ways, to find out how many of their frames to keep. This can take some minutes.' : work.doing ? 'Every video becomes one picture. The videos stay as they are. If you stop, the pictures made so far are kept.' : 'Every stack is measured. Then the day opens here on a sharp frame, for you to adjust the sharpening and the color before anything is made.'; $('start-days').replaceChildren(); $('start-settings').hidden = $('start-folder').hidden = true; return; }
   title.textContent = 'Make a timelapse of a day'; text.textContent = 'The days that SkyCtl recorded, on the drives that are connected now, and the folders you opened before.';
   const rows = await dayRows(pickDay).catch(e => { fail(e); return []; });
   if (s || work.running) return;
@@ -1067,6 +1100,7 @@ async function open(date) {
 }
 
 // ---- running --------------------------------------------------------------------------------------------------------------------
+let cameFrom = null;                                       // the day to go back to if its videos are not stacked again
 let stopping = false, stoppedAt = -1, timer = 0, refreshed = 0;
 async function start(name, args) { if (playing) play(false); await flush(); await call(name, args); await poll(); if (!s) starts(); }
 const run = attempt((date, from) => start('run', { date, from }));
@@ -1078,11 +1112,12 @@ async function poll() {
   if (ended) {
     stopping = false; stoppedAt = turn;                    // the note about it stays until something else is changed
     if (w.export) { looked = ''; if (s) refresh(); }
-    else if (edition++, !s) await (w.steps || w.opening && !w.error && !w.stopped ? open(w.date) : starts());
+    else if (edition++, !s) { const back = cameFrom; cameFrom = null; await (w.steps || w.opening && !w.error && !w.stopped ? open(w.date) : back ? open(back) : starts()); }
     else if (s.date === w.date) { await reload().catch(fail); fill(); }
     if (w.error) fail(w.error);
   }
   else if (w.running && !s && w.steps) await open(w.date).catch(fail);
+  else if (w.running && !s && was.doing !== w.doing) starts();
   else if (runsHere() && !playing && (was.stage !== w.stage || performance.now() - refreshed > 4000)) { refreshed = performance.now(); await reload().catch(() => {}); }
   head(); if (s && !playing) { tools(); badge(); look(); if (drawn) paint(); }
   if (w.running) timer = setTimeout(poll, 250);

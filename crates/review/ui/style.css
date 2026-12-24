@@ -91,7 +91,9 @@ aside{display:flex;flex-direction:column;min-width:0;min-height:0;background:var
 #list>p{padding:14px 10px}
 #size-line{padding:10px 18px 12px;border-top:1px solid var(--line);text-wrap:pretty}
 #list .unused{display:grid;margin:0;padding:4px 10px;line-height:1.35}
-#order:not([hidden])+p{margin-top:10px}
+#order:not([hidden])~p,#average:not([hidden])~p,#videos:not([hidden])~p{margin-top:10px}
+#average:not([hidden]){margin-top:10px;display:flex;align-items:center;gap:8px}#average select{flex:1;min-width:0}
+#videos:not([hidden]){margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}#videos label{display:flex;align-items:center;gap:8px}#videos select{flex:1;min-width:0}
 #order{margin-top:10px;display:grid;gap:8px}#order label{display:flex;align-items:center;gap:8px}#order select{flex:1;min-width:0}#order input{width:64px;margin-left:auto}#order[hidden],#order [hidden]{display:none}
 #size-line button{margin-top:8px;width:100%}#size-line p+p,#size-line button+p{margin-top:10px}
 #best{display:flex;align-items:center;gap:6px;padding:9px 16px;border-bottom:1px solid var(--line)}

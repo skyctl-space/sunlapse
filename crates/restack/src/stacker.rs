@@ -92,7 +92,30 @@ fn middle(d: &[f32], w: usize) -> (usize, usize) {
     (x / n.max(1), y / n.max(1))
 }
 
-/// Stacks one video into `out`, with the dark and the flat that SkyCtl chose for it, if there are any. The video is only read. Returns false
+/// A dark of SkyCtl's library that was taken like the video: with the same camera and settings, on the same part of the sensor. The one that
+/// SkyCtl named while it recorded may be an older one that does not fit, because darks are often taken at the end of the night. A dark of
+/// fewer frames than the stack has would add more noise than it takes away.
+fn dark_for(video: &Path, frames: f64) -> Option<PathBuf> {
+    let read = |p: &Path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(p).ok()?).ok();
+    let mine = read(&video.with_extension("json"))?["calibration_key"].clone();
+    let number = |k: &serde_json::Value, what: &str| k[what].as_f64().unwrap_or(f64::NAN);
+    let fits = |k: &serde_json::Value| {
+        ["camera", "roi", "bit16", "binning", "gain", "offset"].iter().all(|w| !mine[*w].is_null() && mine[*w] == k[*w])
+            && (number(&mine, "exposure_us") / number(k, "exposure_us") - 1.0).abs() < 0.03
+            && (number(&mine, "temp_c") - number(k, "temp_c")).abs() <= 5.0
+    };
+    let library = video.ancestors().skip(1).take(4).map(|d| d.join("calibration")).find(|d| d.is_dir())?;
+    let cameras = std::fs::read_dir(library).ok()?.flatten().map(|e| e.path().join("darks"));
+    let mut notes: Vec<PathBuf> = cameras.filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.path()).collect();
+    notes.retain(|p| p.extension().is_some_and(|e| e == "json") && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("._")));
+    notes.sort();
+    notes.into_iter().rev().find_map(|p| {
+        let v = read(&p).filter(|v| fits(&v["calibration_key"]) && number(&v["details"], "frames") >= frames)?;
+        Some(p.with_file_name(v["details"]["master_fits"].as_str()?)).filter(|m| m.is_file())
+    })
+}
+
+/// Stacks one video into `out`, with the dark and the flat that fit it, if there are any. The video is only read. Returns false
 /// if the stack was there already.
 pub fn stack(video: &Path, out: &Path, how: How) -> Result<bool> {
     let root = video.parent().context("the video is in no folder")?;
@@ -101,8 +124,10 @@ pub fn stack(video: &Path, out: &Path, how: How) -> Result<bool> {
     }
     // under its own name only when it is complete
     let part = out.join(".part");
-    let none = CalSet::load(&[], None).map_err(|e| anyhow!(e))?;
-    session::stack_one(root, &part, video, &options(how), &none, true).map_err(|e| anyhow!("{}: {e}", video.display()))?;
+    // what SkyCtl named for the video counts first, if it fits
+    let frames = Ser::open(video).map_err(|e| anyhow!("{e}"))?.frames() as f64 * how.keep;
+    let darks = CalSet::load(&Vec::from_iter(dark_for(video, frames)), None).map_err(|e| anyhow!(e))?;
+    session::stack_one(root, &part, video, &options(how), &darks, true).map_err(|e| anyhow!("{}: {e}", video.display()))?;
     std::fs::rename(session::output_path(root, &part, video), session::output_path(root, out, video))?;
     let _ = std::fs::remove_dir(&part);
     Ok(true)
@@ -153,6 +178,21 @@ mod tests {
         // few frames cost the noisy one much more
         assert!(calm[0].score > noisy[0].score + 0.1, "{calm:?}\n{noisy:?}");
         assert!(best(&noisy).unwrap().keep >= KEEPS[3], "{noisy:?}");
+
+        // only a dark of the same part of the sensor fits
+        let key = |x: i32| serde_json::json!({ "camera": "c", "roi": [x, 0, 160, 140], "bit16": false, "binning": 1, "gain": 9, "offset": 1, "exposure_us": 9757, "temp_c": 0 });
+        let darks = d.join("calibration/c/darks");
+        std::fs::create_dir_all(&darks).unwrap();
+        for x in [0, 8] {
+            let v = serde_json::json!({ "calibration_key": key(x), "details": { "frames": 100, "master_fits": format!("{x}.fits") } });
+            std::fs::write(darks.join(format!("{x}.json")), v.to_string()).unwrap();
+            std::fs::write(darks.join(format!("{x}.fits")), "").unwrap();
+        }
+        assert_eq!(dark_for(&v[1], 48.0), None);
+        for (x, dark) in [(0, Some(darks.join("0.fits"))), (4, None)] {
+            std::fs::write(v[1].with_extension("json"), serde_json::json!({ "calibration_key": key(x) }).to_string()).unwrap();
+            assert_eq!((dark_for(&v[1], 48.0), dark_for(&v[1], 101.0)), (dark, None));
+        }
 
         let out = d.join("out");
         std::fs::create_dir_all(&out).unwrap();

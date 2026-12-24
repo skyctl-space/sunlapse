@@ -109,27 +109,57 @@ pub fn tint(d: &[f32], light: &[f32], top: f32) -> Option<[f64; 3]> {
     (d.len() == 3 * n && !lit.is_empty()).then(|| [of(0), of(1), of(2)]).filter(|t| t.iter().all(|v| *v > 0.0))
 }
 
-/// How much of the sunlight the planets send back in red, green and blue: their geometric albedos at 616, 530 and 460 nm, where color cameras
-/// see best. From table 7 of A. Mallama, B. Krobusek and H. Pavlov, "Comprehensive wide-band magnitudes and albedos for the planets", Icarus 282
-/// (2017); green and blue lie between two of its bands.
-const WORLDS: [(&[&str], [f64; 3]); 7] = [
-    (&["jupiter", "jup"], [0.575, 0.530, 0.482]),
-    (&["saturn", "saturne", "saturno", "sat"], [0.618, 0.482, 0.396]),
-    (&["mars", "marte"], [0.245, 0.154, 0.102]),
-    (&["venus"], [0.712, 0.682, 0.662]),
-    (&["mercury", "mercure", "mercurio", "merkur"], [0.169, 0.139, 0.120]),
-    (&["uranus", "urano"], [0.355, 0.507, 0.560]),
-    (&["neptune", "neptun", "neptuno"], [0.307, 0.466, 0.545]),
+/// A planet as it is known.
+struct World {
+    names: &'static [&'static str],
+    /// How much of the sunlight it sends back in red, green and blue: the geometric albedos at 616, 530 and 460 nm, where color cameras see
+    /// best. From table 7 of A. Mallama, B. Krobusek and H. Pavlov, "Comprehensive wide-band magnitudes and albedos for the planets", Icarus
+    /// 282 (2017); green and blue lie between two of its bands.
+    color: [f64; 3],
+    turning: Option<Turning>,
+}
+
+/// How a planet turns, if one can see it turn: not those whose clouds show nothing, nor Saturn, whose rings do not turn with it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Turning {
+    /// The hours of one turn, for the features one sees.
+    pub hours: f64,
+    /// How much shorter the radius to the poles is.
+    pub flat: f64,
+}
+
+const fn world(names: &'static [&'static str], color: [f64; 3]) -> World {
+    World { names, color, turning: None }
+}
+
+const WORLDS: [World; 7] = [
+    // the middle of system I (9 h 50.5 min) and system II (9 h 55.7 min)
+    World { turning: Some(Turning { hours: 9.885, flat: 0.0649 }), ..world(&["jupiter", "jup"], [0.575, 0.530, 0.482]) },
+    world(&["saturn", "saturne", "saturno", "sat"], [0.618, 0.482, 0.396]),
+    World { turning: Some(Turning { hours: 24.623, flat: 0.0059 }), ..world(&["mars", "marte"], [0.245, 0.154, 0.102]) },
+    world(&["venus"], [0.712, 0.682, 0.662]),
+    world(&["mercury", "mercure", "mercurio", "merkur"], [0.169, 0.139, 0.120]),
+    world(&["uranus", "urano"], [0.355, 0.507, 0.560]),
+    world(&["neptune", "neptun", "neptuno"], [0.307, 0.466, 0.545]),
 ];
 
-/// The color a planet has as a whole on a screen, if one of these texts names it; the first one counts most. The values of a stack are shown
-/// as they are, while a screen expects them raised to 1 / 2.2: without that, a color would look much stronger than it is.
-pub fn color_of(texts: &[String]) -> Option<[f64; 3]> {
+/// The planet that one of these texts names; the first one counts most.
+fn world_of(texts: &[String]) -> Option<&'static World> {
     let named = |t: &String| {
         let words: Vec<String> = t.split(|c: char| !c.is_alphabetic()).map(str::to_lowercase).collect();
-        WORLDS.iter().find(|(names, _)| words.iter().any(|w| names.iter().any(|n| w == n || n.len() >= 6 && w.starts_with(n))))
+        WORLDS.iter().find(|p| words.iter().any(|w| p.names.iter().any(|n| w == n || n.len() >= 6 && w.starts_with(n))))
     };
-    texts.iter().find_map(named).map(|w| w.1.map(|v| v.powf(1.0 / 2.2)))
+    texts.iter().find_map(named)
+}
+
+/// The color a planet has as a whole on a screen, if one of these texts names it. The values of a stack are shown as they are, while a screen
+/// expects them raised to 1 / 2.2: without that, a color would look much stronger than it is.
+pub fn color_of(texts: &[String]) -> Option<[f64; 3]> {
+    world_of(texts).map(|w| w.color.map(|v| v.powf(1.0 / 2.2)))
+}
+
+pub fn turning_of(texts: &[String]) -> Option<Turning> {
+    world_of(texts)?.turning
 }
 
 /// What the three colors have to be multiplied by. Color cameras see most in green, and stacking programs leave that as it is. The Sun and
@@ -233,6 +263,7 @@ mod tests {
         assert!(close([0, 1, 2].map(|i| t[i] * even[i]), [1.7 / 3.0; 3]));
         // whatever the camera saw, Jupiter gets the color it has
         let jupiter = color_of(&["2026-12-24".into(), "Jupiter-Christmas-transit".into(), "sat".into()]).unwrap();
+        assert!(turning_of(&["Jup".into()]).is_some() && turning_of(&["Saturn".into()]).is_none());
         let k = balance(t, Subject::Planet, Some(jupiter));
         assert!((t[0] * k[0] / (t[1] * k[1]) - 1.038).abs() < 0.005 && (t[2] * k[2] / (t[1] * k[1]) - 0.958).abs() < 0.005, "{k:?}");
         assert!(color_of(&["saturday".into(), "the Moon".into()]).is_none());

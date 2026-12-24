@@ -57,11 +57,14 @@ fn is_bad(c: char) -> bool {
     c.is_control() || "/\\:*?\"<>|".contains(c)
 }
 
+/// So many characters of a folder's name are kept.
+pub const LONGEST: usize = 60;
+
 /// The name for the day of a folder: its own, with that of the folder above it when it says too little alone.
 pub fn name_of(folder: &Path) -> String {
     let clean = |p: Option<&Path>| -> String {
         let n = p.and_then(Path::file_name).unwrap_or_default().to_string_lossy();
-        let n: String = n.chars().map(|c| if is_bad(c) { ' ' } else { c }).take(60).collect();
+        let n: String = n.chars().map(|c| if is_bad(c) { ' ' } else { c }).take(LONGEST).collect();
         n.trim_matches(['.', ' ']).to_string()
     };
     let (own, above) = (clean(Some(folder)), clean(folder.parent()));

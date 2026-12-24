@@ -5,7 +5,7 @@ use crate::crop::{self, Size};
 use crate::folder::Pictures;
 use crate::looks::{self, Looks, Used};
 use crate::scan::{Cut, Rules};
-use crate::subject::Subject;
+use crate::subject::{Subject, Turning};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -219,6 +219,9 @@ pub struct Session {
     /// The sky around a planet, in the values of the stacks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sky: Option<[f64; 3]>,
+    /// How the planet turns, if it is known which one it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turning: Option<Turning>,
     pub done: Vec<Done>,
     #[serde(default)]
     pub in_video: Option<InVideo>,
@@ -291,6 +294,7 @@ impl Session {
             colored: scan.colored,
             balance: scan.balance,
             sky: scan.sky,
+            turning: scan.turning,
             done: vec![],
             in_video: None,
             aligned: None,
@@ -364,7 +368,7 @@ impl Session {
         self.cuts = scan.cuts;
         self.skipped = scan.skipped;
         self.pictures = scan.pictures;
-        (self.subject, self.colored, self.balance, self.sky) = (scan.subject, scan.colored, scan.balance, scan.sky);
+        (self.subject, self.colored, self.balance, self.sky, self.turning) = (scan.subject, scan.colored, scan.balance, scan.sky, scan.turning);
         let even = self.light.even;
         self.light = Light { even, ..Light::of(&self.frames, self.subject) };
     }
@@ -505,6 +509,9 @@ impl Session {
             Stage::Blink | Stage::Align => {
                 if stage == Stage::Align {
                     parts.push(format!("{:?}", self.rules.aligner).into_bytes());
+                    if let Some(m) = self.averages() {
+                        parts.push(format!("averaged {m} {:?}", self.turning).into_bytes());
+                    }
                 }
                 for f in self.frames.iter().filter(|f| frames.contains(&f.name)) {
                     parts.push(format!("{} {} {:.6e}", f.name, f.rotate, self.light.gain(&f.quality)).into_bytes());
@@ -552,7 +559,9 @@ impl Session {
         }
         let Some(d) = self.done(stage) else { return false };
         let kept = self.kept_names();
-        let enough = if stage == Stage::Render { d.frames == kept } else { kept.is_subset(&d.frames) };
+        // with averages, a frame that was left out since is still in its neighbors
+        let exactly = stage == Stage::Render || stage == Stage::Align && self.averages().is_some();
+        let enough = if exactly { d.frames == kept } else { kept.is_subset(&d.frames) };
         enough && d.key == self.key(stage, &d.frames) && (stage == Stage::Render || kept.iter().all(|f| self.path(stage, f).is_file()))
     }
 
@@ -640,7 +649,12 @@ impl Session {
     /// Where the Sun's disc is in the aligned pictures: in all of them at the same place.
     pub fn round(&self) -> Option<Round> {
         let d = self.done(Stage::Align).filter(|_| self.subject == Subject::Sun)?;
-        let frames = || self.frames.iter().enumerate().filter(|(_, f)| d.frames.contains(&f.name));
+        self.disc_of(&|f| d.frames.contains(&f.name))
+    }
+
+    /// Where the disc is when these frames are aligned with each other.
+    pub fn disc_of(&self, used: &dyn Fn(&Frame) -> bool) -> Option<Round> {
+        let frames = || self.frames.iter().enumerate().filter(|(_, f)| used(f));
         let points = crate::scan::points(frames());
         let first = points.first()?;
         let r = self.frames[first.index].disc?.r;
@@ -683,6 +697,36 @@ impl Session {
         let of = |c: usize| -> Vec<f64> { self.kept().filter_map(|f| f.apart).map(|a| a[c].0.hypot(a[c].1)).collect() };
         let all = [of(0), of(1)];
         (!all[0].is_empty()).then(|| all.map(median))
+    }
+
+    /// Up to how many minutes away the pictures are that each one is averaged with. Only a planet's: on the Sun and the Moon, one wants to see
+    /// what changes.
+    pub fn averages(&self) -> Option<f64> {
+        self.rules.average.filter(|m| *m > 0.0 && self.subject == Subject::Planet)
+    }
+
+    /// Changes that, for the next alignment.
+    pub fn set_average(&mut self, minutes: f64) -> Result<()> {
+        ensure!(self.subject == Subject::Planet, "only pictures of a planet are averaged");
+        ensure!((0.0..=30.0).contains(&minutes), "0 to 30 minutes");
+        self.rules.average = Some(minutes);
+        // days from before did not write down how the planet turns
+        if self.turning.is_none() {
+            let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let first = self.frames.first().map(|f| f.name.clone()).unwrap_or_default();
+            self.turning = crate::subject::turning_of(&[name(&self.stacks), name(&self.source), self.date.clone(), first]);
+        }
+        Ok(())
+    }
+
+    /// Averages the pictures of a new day of a planet, if they are close enough together: two on each side then lie within two minutes.
+    pub fn average_if_dense(&mut self) {
+        let times: Vec<f64> = self.kept().map(|f| f.time).collect();
+        let apart = median(times.windows(2).map(|t| t[1] - t[0]).collect());
+        let told = self.rules.minutes.is_some() || !self.is_numbered();
+        if self.subject == Subject::Planet && self.rules.average.is_none() && told && times.len() > 4 && (1.0..=60.0).contains(&apart) {
+            self.rules.average = Some(2.0);
+        }
     }
 
     /// Whether the alignment also turns the pictures back.

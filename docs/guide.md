@@ -86,7 +86,11 @@ sunlapse discard "Sun" --frame 12-20                                            
 
 ### Stacks from videos
 
-If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac and on the command line for now:
+If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac for now. Open their folder as you would open a folder of stacks. SunLapse tries on five of the videos how many frames to keep, and whether to align the whole picture or many small patches. Then it takes the fewest frames that are good enough, because the best frames are the crispest, stacks every video, and opens the day. For 100 videos this can take half an hour. If you stop it, the stacks made so far are kept.
+
+At the bottom of the *Frames* tab you see what was taken. *Stack again with* has the other settings. More frames are softer and have less noise, so they need more sharpening. It makes another day, so you can compare. Days that SkyCtl recorded have this too, if their videos are still there. If SkyCtl kept only its stacks for a part of the day, these fill the gaps.
+
+On the command line:
 
 ```
 sunlapse run --folder "/Volumes/My Drive/Jupiter"                # a folder with only videos: stacks them, then makes the timelapse
@@ -94,9 +98,7 @@ sunlapse stack "/Volumes/My Drive/Jupiter" --try                 # only tells wh
 sunlapse stack "/Volumes/My Drive/Jupiter" --keep 30 --patches false
 ```
 
-It tries on five of the videos how many frames to keep, and whether to align the whole picture or many small patches. Then it takes the fewest frames that are practically as good as the best. The list tells how much the others lose. With mild sharpening you will hardly see a difference; the more you want to sharpen, the more it counts.
-
-The videos are only read. The stacks go to the folder `stacks` beside your days, and other settings get another folder, so you can compare. A dark and a flat that SkyCtl chose for a video are used.
+The videos are only read. The stacks go to the folder `stacks` beside your days, and other settings get another folder, so you can compare. If SkyCtl's folder has a dark that fits a video, it is used. It has to be taken with the same settings, on the same part of the sensor, and with at least as many frames as are kept of a video. Take 200 or more.
 
 ### The Moon, planets and eclipses
 
@@ -112,6 +114,7 @@ A new day of the Sun or the Moon starts with the settings of the last one of the
 
 - **The colors are laid on each other.** The air makes a small spectrum of a low planet, with a red rim on one side and a blue one on the other. Red and blue are moved onto green in every frame. The *Frames* tab says by how much, with a button to leave them as recorded; on the command line it is `--join-colors false`.
 - **The planet gets the color it has,** if its name is in the folder, the file names or the header, such as `Jupiter` or `Sat`. The white balance is then worked out from its published color.
+- **Each picture is averaged with its neighbors,** up to two minutes before and after it, if they are at most a minute apart. This takes out a lot of noise, so you can sharpen more. The rotation of Jupiter and Mars is taken out first. *Average with neighbors* at the bottom of *Frames* has other times and *not at all*. Before the first video, the picture in the window is a single stack and has more noise than the video will have: look at the sharpening again afterwards.
 - **It is sharpened more than the Sun.** The tools are the same, but the blur of a planet is often several pixels wide, so the settings of a solar day do little. Noise is taken out first, then deconvolution, then wavelets.
 
 

@@ -2636,6 +2636,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "planet-turn"
+version = "1.0.0-beta.5"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
 name = "plist"
 version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3606,6 +3613,8 @@ dependencies = [
  "anyhow",
  "color-align",
  "rustfft",
+ "serde",
+ "serde_json",
  "skyctl-stack",
 ]
 
@@ -3643,9 +3652,11 @@ dependencies = [
  "fs4",
  "jpeg-encoder",
  "limb-align",
+ "planet-turn",
  "rayon",
  "serde",
  "serde_json",
+ "stack-denoise",
  "sunlapse-core",
  "sunlapse-develop",
  "sunlapse-restack",

@@ -10,8 +10,10 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 rustfft = "6"
+serde.workspace = true
 
 # the stacker shares memory with the recorder, which it cannot do on Windows
 [target.'cfg(unix)'.dependencies]
 color-align.workspace = true
+serde_json.workspace = true
 skyctl-stack.workspace = true

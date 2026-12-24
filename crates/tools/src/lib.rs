@@ -1,6 +1,7 @@
 //! Running a session's stages. ffmpeg, and PixInsight for those who want it, are separate programs, started and watched here; nothing of them
 //! is linked.
 
+mod average;
 pub mod config;
 pub mod develop;
 pub mod export;

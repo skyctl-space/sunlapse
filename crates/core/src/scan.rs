@@ -5,7 +5,7 @@ use crate::folder::{self, Pictures, Sort};
 use crate::orient::{self, Halves, Small, Verdict as Match};
 use crate::picture;
 use crate::session::{Disc, Exposure, Frame, Quality, Verdict};
-use crate::subject::{self, Part, Subject};
+use crate::subject::{self, Part, Subject, Turning};
 use anyhow::{ensure, Context, Result};
 use limb_align::{Circle, Outline};
 use rayon::prelude::*;
@@ -58,6 +58,9 @@ pub struct Rules {
     pub derotate: Derotate,
     /// Lay red and blue on green, which the air pulls apart (ADR 0022).
     pub join_colors: bool,
+    /// Average each picture with those taken up to so many minutes before and after it, with a planet's rotation taken out (ADR 0024).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub average: Option<f64>,
     /// Grades that are discarded; the others are only marked.
     pub discard: Vec<String>,
     /// The most frames dropped for the crop (a fraction of all), and the least area a dropped group has to gain.
@@ -82,6 +85,7 @@ impl Default for Rules {
             rotate_after: None,
             derotate: Derotate::Auto,
             join_colors: true,
+            average: None,
             discard: ["dark", "dim", "patchy"].map(String::from).to_vec(),
             crop_budget: 0.01,
             crop_min_gain: 0.05,
@@ -511,6 +515,8 @@ pub struct Scan {
     pub balance: Option<[f64; 3]>,
     /// How bright the sky around a planet is in red, green and blue, in the values of the stacks.
     pub sky: Option<[f64; 3]>,
+    /// How the planet turns, if it is known which one it is.
+    pub turning: Option<Turning>,
     /// The Moon was before the Sun.
     pub eclipse: bool,
 }
@@ -610,13 +616,14 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
         field_rotation(&mut reads);
     }
     let colored = reads.iter().filter(|r| r.colored).count() * 2 > reads.len();
-    let known = files.first().filter(|_| subject == Subject::Planet).and_then(|f| subject::color_of(&names_of(source, dir, f)));
+    let names = files.first().filter(|_| subject == Subject::Planet).map_or(vec![], |f| names_of(source, dir, f));
+    let (known, turning) = (subject::color_of(&names), subject::turning_of(&names));
     let balance = natural_color(&reads, subject, known).filter(|_| colored);
     let sky = middle_of(reads.iter().filter(|r| r.frame.verdict.keep).filter_map(|r| r.dark)).filter(|_| colored && subject == Subject::Planet);
     let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
     drop_bumps(&mut frames, rules);
     drop_misfits(&mut frames, rules);
-    Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, eclipse })
+    Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, turning, eclipse })
 }
 
 /// Frames from another part of the sensor are aligned like the rest, but not those where the disc has another size: they are from another
