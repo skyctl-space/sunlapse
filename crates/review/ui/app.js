@@ -20,7 +20,7 @@ let view = 'processed', compare = 'after', holding = false, contrast = false, pl
 let zoom = 0, centre = [.5, .5], splitAt = .5; // 0 is the whole picture, 1 every pixel of it, 2 twice as large
 let tab = 'frames', fps = 12;
 let mem = {};            // what is remembered until the next time: see keep()
-let out = { width: 1920, height: 1080, zoom: 1, x: .5, y: .5, mark: null }; // what an exported video shows, places as parts of the whole
+let out = { width: 1920, height: 1080, zoom: 1, x: .5, y: .5, fps: null, mark: null }; // what an exported video shows, places as parts of the whole
 let undo = [];           // {text, run}, the latest last
 let work = { running: false, runs: 0 };
 let edition = 0;         // changes when pictures may have been made again with the same settings
@@ -271,7 +271,7 @@ function play(on) {
     const next = (n + 1) % order.length, l = layers(order[next]);
     if (now >= due && ready(l)) {
       n = next; at = order[n]; drawn = l; paint(); label(); timeline();
-      due = Math.max(due + 1000 / fps, now - 1000 / fps);
+      due = Math.max(due + 1000 / speed(), now - 1000 / speed());
     }
     requestAnimationFrame(step);
   };
@@ -819,11 +819,16 @@ function look() {
   }
   sync();
 }
+/** Frames per second. In the Export tab the day plays as fast as the copy will. */
+const speed = () => exporting() ? out.fps ?? s?.fps ?? 24 : fps;
+function speeds() {
+  all('#speeds button').forEach(b => { b.setAttribute('aria-pressed', +b.textContent === speed()); b.title = `${b.textContent} frames per second` + (exporting() ? ', here and in the copy' : ' while you look. The speed of a video is chosen in Export.'); });
+}
 function setTab(t) {
   if (exporting() !== (t === 'export')) drawn = null;     // the picture is placed in another way
   tab = t; keep('tab', t); looked = '';
   for (const x of TABS) { $('tab-' + x).setAttribute('aria-selected', x === t); $('tab-' + x).tabIndex = x === t ? 0 : -1; }
-  $('frames').hidden = t !== 'frames'; $('adjust').hidden = t === 'frames'; $('adjust').setAttribute('aria-labelledby', 'tab-' + t); document.body.classList.toggle('exporting', t === 'export'); $('knobs').scrollTop = 0;
+  $('frames').hidden = t !== 'frames'; $('adjust').hidden = t === 'frames'; $('adjust').setAttribute('aria-labelledby', 'tab-' + t); document.body.classList.toggle('exporting', t === 'export'); $('knobs').scrollTop = 0; speeds();
   if (!s) return;
   current = null;
   // each panel with the picture that it changes
@@ -1056,7 +1061,7 @@ $('run').onclick = () => run(s.date); $('derotate').onclick = derotate; $('reali
 $('stop').onclick = attempt(async () => { stopping = true; head(); await call('stop'); });
 $('revert').onclick = () => newLook('use', { sharpening: s.looks.sharpening.video, color: s.looks.color.video }, 'the settings of the video');
 $('error').lastElementChild.onclick = () => ($('error').hidden = true);
-for (const f of [3, 6, 12, 24]) $('speeds').append(el('button', { textContent: f, title: `${f} frames per second`, aria: { pressed: f === fps }, onclick: () => { keep('fps', fps = f); all('#speeds button').forEach(b => b.setAttribute('aria-pressed', +b.textContent === f)); } }));
+for (const f of [3, 6, 12, 24]) $('speeds').append(el('button', { textContent: f, onclick: () => { if (exporting()) edit('', o => { o.fps = f; }); else { keep('fps', fps = f); speeds(); } } }));
 const problems = () => s.frames.flatMap((f, i) => isMarked(f) || !f.verdict.keep && !f.verdict.by_user ? [i] : []);
 function nextOf(l, back) { if (l.length) go(back ? l.filter(i => i < at).at(-1) ?? l.at(-1) : l.find(i => i > at) ?? l[0]); }
 $('problem').onclick = () => nextOf(problems()); $('prev').onclick = () => nextOf(problems(), true);
@@ -1161,7 +1166,7 @@ async function begin(first) {                                   // the day of th
       if (TABS.includes(mem.tab)) tab = mem.tab;
       if (mem.fps > 0) fps = mem.fps;
       if (mem.export?.width) out = { ...out, ...mem.export };
-      all('#speeds button').forEach(b => b.setAttribute('aria-pressed', +b.textContent === fps)); setTab(tab);
+      setTab(tab);
     }
     const l = await call('sessions');
     if (l.days.length) return await open(l.days.includes(mem.day) ? mem.day : l.days[0]);

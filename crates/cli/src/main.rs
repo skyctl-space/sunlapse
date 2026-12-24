@@ -207,7 +207,7 @@ enum Command {
         #[arg(long)]
         color: Option<u32>,
     },
-    /// Make a copy of the finished video in another size, with a logo if wanted
+    /// Make a copy of the finished video in another size or speed, with a logo if wanted
     Export {
         #[command(flatten)]
         day: Day,
@@ -223,6 +223,9 @@ enum Command {
         /// The middle of the frame on the picture, from 0,0 (left, top) to 1,1
         #[arg(long, default_value = "0.5,0.5", value_parser = place)]
         center: (f64, f64),
+        /// Frames per second, 1 to 60 (default: as in the full video)
+        #[arg(long)]
+        fps: Option<f64>,
         /// A PNG, JPEG or WebP picture to lay over the video
         #[arg(long)]
         logo: Option<PathBuf>,
@@ -438,7 +441,7 @@ fn real_main() -> Result<()> {
             look(&s);
             next(&s);
         }
-        Command::Export { day, to, size: (width, height), zoom, center: (x, y), logo, logo_at, logo_size, logo_opacity } => {
+        Command::Export { day, to, size: (width, height), zoom, center: (x, y), fps, logo, logo_at, logo_size, logo_opacity } => {
             let s = Session::load(&session_dir(&config, &day)?.1)?;
             let mark = logo.map(|f| absolute(&f)).transpose()?.map(|file| Mark {
                 file,
@@ -452,7 +455,7 @@ fn real_main() -> Result<()> {
             if s.first_stale().is_some() {
                 println!("The latest changes are not in the video; this exports it as it is.");
             }
-            let r = p.export(&s, &Export { width, height, zoom, x, y, mark }, &to);
+            let r = p.export(&s, &Export { width, height, zoom, x, y, fps, mark }, &to);
             printer.end(&mut printer.state.lock().unwrap());
             r?;
             println!("{}", to.display());

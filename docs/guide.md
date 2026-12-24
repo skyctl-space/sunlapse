@@ -242,7 +242,10 @@ A run makes one video, with every pixel. *Export* makes a copy of it for a certa
 |---|---|
 | Size | the usual ones, or any width and height. *Turn* makes it upright instead of wide |
 | Part of the picture | drag the bright frame, or its corners, or pinch. *Fill* shows as much as possible without bars, *Whole picture* everything, with black bars where it does not reach |
+| Speed | how many frames of the day are shown in one second, 1 to 60. It begins with the speed of the full video, 24. The panel tells how long the copy will be |
 | Logo | a PNG, JPEG or WebP file; transparent parts stay transparent. Drag it anywhere, or choose one of the nine places. The blue dot, a pinch on it, or *Size* makes it larger or smaller. *Opacity* below 100 % makes it a faint watermark. *Size* and *Margin* are parts of the video's width |
+
+The buttons 3, 6, 12 and 24 beside *Play* set the speed of the copy while *Export* is open, and *Play* shows it that fast. In the other tabs they only change how fast you look through the day. No picture and no video of the day has to be made again for another speed. A copy with fewer than 24 frames per second shows each of them more than once, because some players and web sites refuse such a video.
 
 *Export…* asks where the file goes. It is H.264 in MP4, which plays everywhere. The choices are kept for the next time. If the video is not up to date, update it first: the copy has what the video has.
 

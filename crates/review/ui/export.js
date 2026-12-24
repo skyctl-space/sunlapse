@@ -1,5 +1,5 @@
 'use strict';
-// The last, optional step: a copy of the finished video in another size, with a part of the picture and a logo.
+// The last, optional step: a copy of the finished video in another size, with a part of the picture, another speed and a logo.
 const SIZES = [['Full HD', 1920, 1080], ['4K', 3840, 2160], ['Upright, for a phone', 1080, 1920], ['Upright, 4:5', 1080, 1350], ['Square', 1080, 1080]];
 const even = n => clamp(Math.round(n / 2) * 2, 64, 8192);
 
@@ -110,6 +110,13 @@ function markRows() {
   el('div', { className: 'markplace' }, spots, el('div', {}, k('Size, %', 'size', { min: 1, max: 100, least: 1, most: 100, tip: 'Its width, compared with that of the video' }), k('Margin, %', 'margin', { max: 10, most: 50, step: .1, tip: 'The distance from the edge' }), k('Opacity, %', 'opacity', { min: 5, max: 100, least: 0, step: 1, digits: 0 }))),
   el('p', { className: 'soft', textContent: 'Drag the logo on the picture to move it. The blue dot or a pinch changes its size.' })];
 }
+const copySeconds = () => s.video.seconds * s.fps / speed();
+const lasts = n => n < 9.95 ? n.toFixed(1) : Math.round(n);
+function speedRow() {
+  const note = el('p', { className: 'soft' });
+  syncs.push(() => { speeds(); exportEnd(); note.textContent = `${s.video ? `The copy lasts ${lasts(copySeconds())} seconds. ` : ''}Press play to see it this fast.`; });
+  return [knob('Frames/s', 'Speed', speed, (o, v) => { o.fps = v; }, { min: 1, max: 60, step: 1, tip: 'How many frames of the day are shown in one second' }), note];
+}
 function exportPanel() {
   all('#best button').forEach(b => b.remove()); $('revert-line').hidden = true;
   const sign = JSON.stringify([s.date, 'export', out.mark?.file, s.video?.at, s.size.aligned]);
@@ -122,6 +129,7 @@ function exportPanel() {
         knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, tip: '1 fills the video with as much of the picture as possible' }),
         el('div', { className: 'wh' }, el('button', { textContent: 'Fill', title: 'As much of the picture as possible, without bars', data: { id: 'crop fill' }, onclick: () => cropTo(1) }), el('button', { textContent: 'Whole picture', title: 'All of it, with black bars where it does not reach', data: { id: 'crop whole' }, onclick: () => cropTo(wholeZoom()) }), el('button', { textContent: 'Center', data: { id: 'crop center' }, onclick: () => cropTo(out.zoom, .5, .5) })),
         el('p', { className: 'soft', textContent: 'Drag the frame on the picture to move it, or its corners to change its size.' })),
+      part('Speed', null, ...speedRow()),
       part('Logo', null, ...markRows()));
   }
   sync(); exportEnd();
@@ -130,7 +138,7 @@ function exportPanel() {
 function exportEnd() {
   const box = $('export-end'); box.hidden = !exporting() || !s; if (box.hidden) return;
   const v = s.video, mine = work.export && work.date === s.date, busy = work.running, done = mine && !busy && !work.stopped && !work.error;
-  const text = !v ? 'Make the video first. The copy is made from it.' : done ? `Saved as ${nameOf(work.export)}.` : mine && !busy && work.stopped ? 'Stopped. Nothing was saved.' : s.next.stale ? 'Your latest changes are not in the video yet, so they will not be in the copy.' : `${Math.round(v.seconds)} seconds, H.264, plays everywhere.`;
+  const text = !v ? 'Make the video first. The copy is made from it.' : done ? `Saved as ${nameOf(work.export)}.` : mine && !busy && work.stopped ? 'Stopped. Nothing was saved.' : s.next.stale ? 'Your latest changes are not in the video yet, so they will not be in the copy.' : `${lasts(copySeconds())} seconds, H.264, plays everywhere.`;
   refill(box, el('p', { className: done ? '' : v && s.next.stale ? 'amber' : 'soft', textContent: text, title: done ? work.export : '' }),
     done && el('div', {}, el('button', { textContent: 'Play', data: { id: 'exported play' }, onclick: attempt(() => shell('open_video', { date: s.date, exported: true })) }), el('button', { textContent: MAC ? 'Show in Finder' : 'Show the file', data: { id: 'exported show' }, onclick: attempt(() => shell('reveal', { date: s.date, what: 'exported' })) })),
     el('button', { className: 'pri', textContent: mine && busy ? 'Exporting…' : 'Export…', disabled: !v || busy || !!(out.mark && mark.dataset.bad), title: busy && !mine ? 'Wait until the present work is done' : '', data: { id: 'export' }, onclick: exportNow }));

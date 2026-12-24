@@ -18,6 +18,8 @@ pub struct Export {
     /// The middle of the frame, on the picture.
     pub x: f64,
     pub y: f64,
+    /// Pictures of the day per second. Without it the copy is as fast as the full video.
+    pub fps: Option<f64>,
     pub mark: Option<Mark>,
 }
 
@@ -37,7 +39,7 @@ pub struct Mark {
 
 impl Default for Export {
     fn default() -> Export {
-        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, mark: None }
+        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, fps: None, mark: None }
     }
 }
 
@@ -46,6 +48,9 @@ impl Default for Mark {
         Mark { file: PathBuf::new(), size: 0.15, margin: 0.02, x: 1.0, y: 1.0, opacity: 1.0 }
     }
 }
+
+/// The fewest pictures per second in a file.
+const SMOOTH: f64 = 24.0;
 
 /// The kinds of pictures that can be a logo, and what a browser calls them.
 pub const MARKS: [(&str, &str); 4] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp")];
@@ -68,6 +73,7 @@ impl Export {
             ensure!((64..=8192).contains(&n) && n % 2 == 0, "{n} pixels is not possible: an even number from 64 to 8192 is");
         }
         ensure!((0.02..=50.0).contains(&self.zoom), "the zoom is out of range");
+        ensure!(self.fps.is_none_or(|f| (1.0..=60.0).contains(&f)), "the speed is out of range: 1 to 60 frames per second are possible");
         let part = |v: f64| (0.0..=1.0).contains(&v);
         ensure!(part(self.x) && part(self.y), "the frame is outside of the picture");
         if let Some(m) = &self.mark {
@@ -101,6 +107,11 @@ impl Export {
         Cut { from: [fx, fy, fw, fh], to: [tx, ty, tw, th] }
     }
 
+    /// How often every picture is in the file. Some players and web sites refuse a video with fewer than 24 pictures per second, so a slow one repeats them.
+    fn repeats(&self) -> f64 {
+        self.fps.map_or(1.0, |f| (SMOOTH / f).ceil().max(1.0))
+    }
+
     fn filter(&self, w: u32, h: u32) -> String {
         let Cut { from: [x, y, cw, ch], to: [px, py, sw, sh] } = self.cut(w, h);
         let bt709 = "out_color_matrix=bt709:out_range=tv";
@@ -116,6 +127,9 @@ impl Export {
             let at = |all: &str, own: &str, k: f64| format!("{edge}+({all}-{own}-{})*{k:.4}", 2.0 * edge);
             f += &format!("[v];[1:v]format=rgba,colorchannelmixer=aa={:.4},scale={size}:-1:flags=lanczos:{bt709},format=yuva444p[m];", m.opacity);
             f += &format!("[v][m]overlay=x={}:y={}:format=yuv444p10", at("W", "w", m.x), at("H", "h", m.y));
+        }
+        if let Some(fps) = self.fps.filter(|_| self.repeats() > 1.0) {
+            f += &format!(",fps={}", fps * self.repeats());
         }
         f + ",format=yuv420p[out]"
     }
@@ -141,14 +155,20 @@ pub fn export(ffmpeg: &Path, video: &Path, how: &Export, to: &Path, frames: usiz
     let about = process::command(ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(video).output().context("ffmpeg could not be started")?;
     let (w, h) = size_of(&String::from_utf8_lossy(&about.stderr)).with_context(|| format!("{} could not be read", video.display()))?;
     let mut c = process::command(ffmpeg);
-    c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-i"]).arg(video);
+    c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1"]);
+    if let Some(fps) = how.fps {
+        // before the video it means: whatever the file says, this many pictures are one second
+        c.args(["-r", &fps.to_string()]);
+    }
+    c.arg("-i").arg(video);
     if let Some(m) = &how.mark {
         c.arg("-i").arg(&m.file);
     }
     c.args(["-filter_complex", &how.filter(w, h), "-map", "[out]", "-c:v", "libx264", "-preset", "slow", "-crf", "17"]).args(TAGS).arg(part(to));
+    let all = frames.max(1) as f64 * how.repeats();
     let r = process::run(&mut c, stop, |line| {
         if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
-            progress((n / frames.max(1) as f64).min(1.0));
+            progress((n / all).min(1.0));
         }
     });
     put_in_place(r, to)
@@ -160,7 +180,7 @@ mod tests {
 
     #[test]
     fn the_frame_fills_the_video_or_stands_in_its_middle() {
-        let e = |width, height, zoom, x, y| Export { width, height, zoom, x, y, mark: None };
+        let e = |width, height, zoom, x, y| Export { width, height, zoom, x, y, ..Export::default() };
         // the largest part with that shape
         assert_eq!(e(1920, 1080, 1.0, 0.5, 0.5).cut(1600, 1400), Cut { from: [0, 250, 1600, 900], to: [0, 0, 1920, 1080] });
         // it does not leave the picture
@@ -173,6 +193,17 @@ mod tests {
         for w in 1500..1560 {
             assert_eq!(e(1080, 1080, 1.37, 0.31, 0.77).cut(w, 1403).to, [0, 0, 1080, 1080], "{w}");
         }
+    }
+
+    #[test]
+    fn a_slow_copy_repeats_its_pictures() {
+        let of = |fps| {
+            let e = Export { fps, ..Export::default() };
+            (e.repeats(), e.filter(1600, 1400).split(",fps=").nth(1).map(|t| t.split(',').next().unwrap().to_string()))
+        };
+        assert_eq!(of(None), (1.0, None));
+        assert_eq!((of(Some(24.0)), of(Some(30.0))), ((1.0, None), (1.0, None)));
+        assert_eq!((of(Some(12.0)), of(Some(15.0)), of(Some(1.0))), ((2.0, Some("24".into())), (2.0, Some("30".into())), (24.0, Some("24".into()))));
     }
 
     #[test]
@@ -190,6 +221,8 @@ mod tests {
             Export { height: 20000, ..Export::default() },
             Export { zoom: f64::NAN, ..Export::default() },
             Export { x: 1.5, ..Export::default() },
+            Export { fps: Some(0.0), ..Export::default() },
+            Export { fps: Some(f64::NAN), ..Export::default() },
             Export { mark: mark("/etc/hosts"), ..Export::default() },
             Export { mark: mark("/nowhere/logo.png"), ..Export::default() },
         ] {

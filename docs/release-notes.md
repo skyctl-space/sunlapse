@@ -1,22 +1,13 @@
-**Not only the Sun any more: planets, the Moon, eclipses, and stacks in color.** Open a folder with your stacks of Jupiter or Saturn, for example from AutoStakkert, and make a timelapse of them.
+**You choose how fast an exported video plays.** The *Export* tab has a *Speed*, from 1 to 60 frames of the day per second, and tells how long the copy will be.
 
-- **Planets** are aligned by their outline, with rings or a phase. What moves on them does not disturb it.
-- **Partial solar eclipses:** the Moon in front of the Sun is noticed, and the frames stay aligned on the Sun.
-- **The Moon and lunar eclipses** are aligned on the bright part of the edge. Clouds are left out, the shadow is not.
-- **Color cameras:** the color stays. The green cast is taken out by itself, and there are controls for the white balance and the saturation.
+- **Play shows it.** While *Export* is open, the day plays as fast as the copy will. The buttons 3, 6, 12 and 24 change it there too; in the other tabs they only change how fast you look through the day.
+- **Nothing is made again.** The copy comes from the video you have, so a slow one and a fast one take seconds.
+- **Slow copies play everywhere.** Below 24 frames per second each frame is shown more than once in the file, because some players and web sites refuse slower videos.
+- On the command line it is `sunlapse export DAY --fps 12`.
 
-What the pictures show is guessed from their names. If it is wrong, change *Pictures of* at the bottom of the *Frames* tab.
+**If you have an earlier beta,** press *Get 1.0 beta 4* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are.
 
-This was tried on real stacks of Saturn. **The Moon and eclipses were only tried on drawn pictures.** Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
-
-**PixInsight, if you have it, can make the color again.** Choose *Color with PixInsight* in the *Color* tab and give it a process icon. It works instead of the color curves or after them. *Open in PixInsight* takes the frame there, and the panel shows how to make an icon from what you did. Without PixInsight nothing changes.
-
-Also new:
-
-- A saturation curve, next to those for red, green and blue.
-- A number that you type stays there when the panel changes.
-
-**If you have 1.0 beta 1 or 2,** press *Get 1.0 beta 3* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are.
+Coming from beta 2? Planets, the Moon, eclipses, stacks in color, and coloring with PixInsight are [new since beta 3](https://github.com/skyctl-space/sunlapse/releases/tag/v1.0.0-beta.3).
 
 | Your computer | File |
 |---|---|

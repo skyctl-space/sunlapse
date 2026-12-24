@@ -57,8 +57,9 @@ For a phone, a web page or a television, go to **Export**.
 
 1. Choose the size, such as *Upright, for a phone*.
 2. Drag the bright frame to the part you want. Drag its corners, or pinch, to zoom.
-3. Add your logo if you like: a PNG with a transparent background is best. Drag it to its place, and drag its blue dot to change its size.
-4. Press **Export…** and say where the file goes.
+3. Choose the speed, and press play to see it. Slower lets one follow a prominence, faster suits a long day.
+4. Add your logo if you like: a PNG with a transparent background is best. Drag it to its place, and drag its blue dot to change its size.
+5. Press **Export…** and say where the file goes.
 
 The full video stays as it is. You can export as many copies as you want.
 
