@@ -28,7 +28,10 @@ function dial(id, v, what) {
   look.start ??= { id: 'own', base: plain({ sharpening: look.sharpening, color: look.color }), dials: { ...MIDDLE } };
   look.start.dials = { ...look.start.dials, [id]: v }; dialing = true; touched(what);
 }
-async function dialed() {
+let answering = null;
+/** Ends when the look is what its sliders say. Who comes while an answer is on its way waits for it, too: else it would save the old look with the new sliders. */
+function dialed() { return answering ??= askDials().finally(() => { answering = null; }); }
+async function askDials() {
   while (dialing && look.start) {
     dialing = false; const from = look.start;
     try { const r = await call('dial', { date: s.date, base: from.base, dials: from.dials }); if (look.start === from) Object.assign(look, plain({ sharpening: r.sharpening, color: r.color })); } catch (e) { dialing = true; throw e; }
