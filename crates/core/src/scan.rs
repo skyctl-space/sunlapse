@@ -595,6 +595,9 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     }
     ensure!(!reads.is_empty(), "none of the {} stacks could be read; the last one: {}", files.len(), skipped.last().map_or("", |s| &s.1));
     drop_other_scales(&mut reads, &mut skipped);
+    if loose {
+        drop_strays(&mut reads, &mut skipped, dir);
+    }
     let pictures = loose.then(|| arrange(&mut reads, dir, rules));
     if !loose {
         reads.sort_by(|a, b| a.frame.time.total_cmp(&b.frame.time));
@@ -625,6 +628,20 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     drop_bumps(&mut frames, rules);
     drop_misfits(&mut frames, rules);
     Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, turning, eclipse })
+}
+
+/// Pictures without a time, when all others have one.
+fn drop_strays(reads: &mut Vec<Read>, skipped: &mut Vec<(String, String)>, dir: &Path) {
+    let missing = reads.iter().filter(|r| r.header.is_none()).count();
+    let odd = if missing <= reads.len().div_ceil(20) && reads.len() >= 10 {
+        // the headers tell the times: those without are the strays
+        (0..reads.len()).filter(|i| reads[*i].header.is_none()).collect()
+    } else {
+        folder::strays(&reads.iter().map(|r| r.frame.name.as_str()).collect::<Vec<_>>(), dir)
+    };
+    for i in odd.into_iter().rev() {
+        skipped.push((reads.remove(i).frame.name, "it does not tell when it was taken, as all others do".to_string()));
+    }
 }
 
 /// Frames from another part of the sensor are aligned like the rest, but not those where the disc has another size: they are from another

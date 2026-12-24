@@ -126,8 +126,7 @@ impl Review {
             let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::video(&s).is_file());
             let folder = s.pictures.as_ref().map(|_| &s.stacks);
             let mut day = about(&s);
-            let more =
-                json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "cover": has_cover(&s) });
+            let more = json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "cover": has_cover(&s) });
             day.as_object_mut().into_iter().for_each(|d| d.extend(more.as_object().cloned().unwrap_or_default()));
             days.insert(s.date.clone(), day);
         }
@@ -173,9 +172,7 @@ impl Review {
         ensure!(is_day(date), "there is no picture of this day");
         let all = self.recorded(date)?;
         let file = all.get(all.len() / 2).context("there are no stacks")?;
-        let covers = |f: &mut dyn FnMut(&mut HashMap<PathBuf, Vec<u8>>)| f(&mut crate::lock(&self.covers.0));
-        let mut known = None;
-        covers(&mut |c| known = c.get(file).cloned());
+        let known = crate::lock(&self.covers.0).get(file).cloned();
         if let Some(b) = known {
             return Ok(b);
         }
@@ -184,9 +181,7 @@ impl Review {
         let top = d.iter().copied().fold(0f32, f32::max).max(1e-9);
         d.iter_mut().for_each(|v| *v /= top);
         let bytes = rgb(Color::natural().apply(&d, w, h), w)?;
-        covers(&mut |c| {
-            c.insert(file.clone(), bytes.clone());
-        });
+        crate::lock(&self.covers.0).insert(file.clone(), bytes.clone());
         Ok(bytes)
     }
 }

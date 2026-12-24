@@ -28,6 +28,8 @@ impl Default for Dials {
 
 /// The strongest noise reduction that the slider reaches.
 const CALM: f32 = 3.0;
+/// What the slider for prominences leaves of them at its lower end.
+const FAINT: f32 = 0.25;
 
 fn sharper(m: &Mask, k: f32) -> Mask {
     // one that blurs is there for another reason
@@ -80,10 +82,13 @@ impl Dials {
             s.denoise += (CALM - s.denoise).max(0.0) * self.grain / 100.0;
         }
         if self.prom != 0.0 {
-            let k = 4f32.powf(self.prom / 100.0);
-            // with one exposure they begin with the light of the disc
-            let mut o = s.outside.unwrap_or(Outside { light: 1.0, ..Outside::default() });
-            o.light = (o.light * k).clamp(0.1, 1000.0);
+            let by = self.prom / 100.0;
+            let o = match s.outside {
+                Some(o) => Outside { light: (o.light * 4f32.powf(by)).clamp(0.1, 1000.0), ..o },
+                // with one exposure it begins with the picture as it is, which has no light of its own outside the disc
+                None if by > 0.0 => Outside { share: by, light: 4.0 * Outside::default().light, ..Outside::default() },
+                None => Outside { share: -by, light: FAINT, ..Outside::default() },
+            };
             s.outside = Some(o);
         }
         if self.bright != 0.0 {
@@ -216,7 +221,8 @@ mod tests {
         };
         assert!(rough(&with(|d, v| d.detail = v, 80.0)) > rough(&make(own)) && rough(&make(own)) > rough(&with(|d, v| d.detail = v, -100.0)));
         assert!(mean(&with(|d, v| d.bright = v, 60.0)) > mean(&make(own)) + 5.0 && mean(&with(|d, v| d.bright = v, -60.0)) < mean(&make(own)) - 5.0);
-        assert!(prominence(&with(|d, v| d.prom = v, 100.0)) > prominence(&with(|d, v| d.prom = v, -100.0)) + 20.0);
+        let steps = [-100.0, -50.0, -10.0, -1.0, 0.0, 1.0, 10.0, 50.0, 100.0].map(|v| prominence(&with(|d, v| d.prom = v, v)));
+        assert!(steps.windows(2).all(|v| v[0] <= v[1]) && steps[8] > steps[0] + 20.0 && (steps[5] - steps[3]).abs() < 8.0, "{steps:?}");
         assert!(colorful(&with(|d, v| d.sat = v, 160.0)) > colorful(&make(own)) && colorful(&with(|d, v| d.sat = v, 0.0)) == 0.0);
     }
 

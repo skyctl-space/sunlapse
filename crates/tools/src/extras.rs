@@ -7,10 +7,11 @@ use crate::process::go_on;
 use crate::{Event, Pipeline};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
-use sunlapse_core::session::{fingerprint, Session};
+use sunlapse_core::session::{fingerprint, InVideo, Session, Stage};
 use sunlapse_core::space;
 
 pub const FILE: &str = "extras.json";
@@ -104,11 +105,17 @@ impl Extras {
         [n * self.pace[0].unwrap_or(PACE[0]), n * if slow { PACE[2] } else { self.pace[1].unwrap_or(PACE[1]) }]
     }
 
-    /// How many files or folders have to be made, and the seconds for them. After a `new` video that is all of them.
+    /// How many files or folders have to be made, and the seconds for them. After a `new` video these are all copies, and the files if a picture in
+    /// it is another one.
     pub fn todo(&self, s: &Session, new: bool) -> (usize, f64) {
         let [copy, files] = self.seconds(s);
         let copies = (0..self.copies.len()).filter(|n| new || !self.copy_is_current(s, *n)).count();
-        let more = self.files.is_some() && (new || !self.files_are_current(s));
+        let same = |v: &InVideo| {
+            let kept: BTreeSet<String> = s.kept().map(|f| f.name.clone()).collect();
+            v.frames == kept && v.calibrate == s.wanted(Stage::Calibrate) && v.finish == s.wanted(Stage::Finish)
+        };
+        let others = new && !(s.in_video.as_ref().is_some_and(same) && s.is_current_for(Stage::Align));
+        let more = self.files.is_some() && (others || !self.files_are_current(s));
         (copies + more as usize, copies as f64 * copy + if more { files } else { 0.0 })
     }
 }
