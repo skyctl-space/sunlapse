@@ -29,3 +29,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0023](0023-stacks-from-videos.md) | Stacks can be made from the videos again | Accepted |
 | [0024](0024-planets-are-averaged-with-their-neighbors.md) | A planet's pictures are averaged with their neighbors | Accepted |
 | [0025](0025-pictures-for-other-programs.md) | The pictures of a video can be exported with their full depth | Accepted |
+| [0030](0030-measurements-and-the-earth-for-scale.md) | Measurements and the Earth for scale are a layer over the picture | Proposed |

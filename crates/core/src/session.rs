@@ -4,6 +4,7 @@
 use crate::crop::{self, Size};
 use crate::folder::Pictures;
 use crate::looks::{self, Looks, Used};
+use crate::overlay::Laid;
 use crate::scan::{Cut, Rules};
 use crate::start::{Earlier, Pair, Start};
 use crate::subject::{Subject, Turning};
@@ -229,6 +230,9 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turning: Option<Turning>,
     pub done: Vec<Done>,
+    /// What is measured and laid over the pictures. No stage depends on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<Laid>,
     #[serde(default)]
     pub in_video: Option<InVideo>,
     /// Where the adjustments in use came from, and what the day began with if that was another day's.
@@ -314,6 +318,7 @@ impl Session {
             start: None,
             last: None,
             earlier: vec![],
+            overlay: None,
             aligned: None,
             pace: BTreeMap::new(),
             dir: dir.into(),

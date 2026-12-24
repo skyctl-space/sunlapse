@@ -1,0 +1,20 @@
+[package]
+name = "disc-measure"
+description = "Measures on pictures of the Sun and the Moon, and draws the Earth for scale, rulers, grids and labels over them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+# draws lines and shapes with smooth edges
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+# reads the outlines of the letters
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+# for the example, which draws on a real picture
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

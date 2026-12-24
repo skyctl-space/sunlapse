@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+disc-measure.workspace = true
 rayon = "1"
 serde.workspace = true
 serde_json.workspace = true

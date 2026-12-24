@@ -3,6 +3,7 @@
 mod days;
 mod draft;
 mod live;
+mod overlay;
 pub mod picture;
 mod work;
 
@@ -20,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 use sunlapse_core::folder::{self, is_day, is_name, Sort};
 use sunlapse_core::looks::{self, Settings};
+use sunlapse_core::overlay::Laid;
 use sunlapse_core::scan::{self, Derotate};
 use sunlapse_core::session::{Frame, Session, Stage, Verdict};
 use sunlapse_core::space;
@@ -78,6 +80,11 @@ fn is_known(d: &str) -> bool {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What the window wants to have laid over a picture, or what the day has.
+fn laid(s: &Session, v: &Value) -> Result<Laid> {
+    Ok(if v.is_null() { s.laid().unwrap_or_default() } else { serde_json::from_value(v.clone())? })
 }
 
 fn index(s: &Session, name: &str) -> Result<usize> {
@@ -352,6 +359,25 @@ impl Review {
                 ensure!(minutes.is_none_or(|m| (0.01..=1440.0).contains(&m)), "the time between two pictures is 0.01 to 1440 minutes");
                 let subject = a["subject"].as_str().map(Subject::parse).transpose()?;
                 self.order(date()?, by, minutes, subject)
+            }
+            // what is measured, drawn over the part of a picture that is shown; without `laid` what the day has
+            "overlay" => {
+                let s = self.opened(date()?)?;
+                let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
+                overlay::draw(&s, self.drafts.canvas(&s), f, &laid(&s, &a["laid"])?, serde_json::from_value(a.clone())?)
+            }
+            "measure" => {
+                let s = self.opened(date()?)?;
+                let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
+                overlay::measure(&s, self.drafts.canvas(&s), f, &laid(&s, &a["laid"])?, &serde_json::from_value(a["what"].clone())?)
+            }
+            "overlay_save" => {
+                let laid: Option<Laid> = serde_json::from_value(a["laid"].clone())?;
+                self.change(date()?, |s| {
+                    ensure!(s.body().is_some(), "only the Sun and the Moon can be measured");
+                    s.lay_over(laid);
+                    Ok(())
+                })
             }
             // a copy of the finished video for showing it somewhere
             "export" => {
@@ -855,6 +881,7 @@ impl Review {
             "start": s.start().ok().map(|x| json!({ "id": x.id, "name": start::name_of(&x.id), "base": x.base, "dials": x.dials, "can": s.sliders(&x.base) })),
             "plan": work::plan(s, &extras, made.is_none()),
             "extras": extras_json(s, &extras),
+            "overlay": overlay::about(s, self.drafts.canvas(s)),
         });
         view.as_object_mut().into_iter().for_each(|v| v.extend(days::about(s).as_object().cloned().unwrap_or_default()));
         // how the days of the list are called is not what is asked for here

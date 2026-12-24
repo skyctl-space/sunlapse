@@ -50,6 +50,17 @@ pub fn read_all(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     Ok((w, h, d))
 }
 
+/// Writes a layer with transparency as a PNG, for ffmpeg to lay over a video: quickly, because it is deleted again.
+pub fn write_png(to: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::ImageEncoder;
+    let failed = || format!("cannot write {}", to.display());
+    let mut f = std::io::BufWriter::new(std::fs::File::create(to).with_context(failed)?);
+    let e = PngEncoder::new_with_quality(&mut f, CompressionType::Fast, FilterType::Adaptive);
+    e.write_image(rgba, w, h, image::ExtendedColorType::Rgba8).with_context(failed)?;
+    std::io::Write::flush(&mut f).with_context(failed)
+}
+
 /// Writes a picture with 16 bits as a TIFF, for another program to go on with: grey, or with three values for each pixel. `about` is what the
 /// file tells about itself, if there is something to tell.
 pub fn write_tiff(to: &Path, w: usize, h: usize, d: &[u16], about: &str) -> Result<()> {

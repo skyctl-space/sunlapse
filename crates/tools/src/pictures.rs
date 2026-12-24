@@ -2,6 +2,7 @@
 
 use crate::develop;
 use crate::export::{Export, Mark};
+use crate::overlay::{self, Sheet};
 use crate::process::{self, go_on};
 use crate::{frame, Event, Pipeline};
 use anyhow::{ensure, Context, Result};
@@ -50,6 +51,9 @@ pub struct Pictures {
     pub part: Option<Export>,
     /// Only on finished pictures.
     pub mark: Option<Mark>,
+    /// With the measurements of the day, only on finished pictures as well.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub overlay: bool,
 }
 
 /// Room that is left on the drive.
@@ -58,6 +62,7 @@ const SPARE: u64 = 200 << 20;
 impl Pictures {
     pub fn check(&self) -> Result<()> {
         ensure!(self.mark.is_none() || self.stage == Far::Finished, "a logo goes only on finished pictures");
+        ensure!(!self.overlay || self.stage == Far::Finished, "measurements go only on finished pictures");
         // the zoom of a video with bars is not one for a picture: see `cut`
         let part = self.part.clone().unwrap_or_default();
         Export { mark: self.mark.clone(), fps: None, ..part }.check()
@@ -142,10 +147,10 @@ fn check_place(s: &Session, to: &Path) -> Result<()> {
 }
 
 /// A hidden folder beside the target. It goes away with everything in it, whatever happens.
-struct Work(PathBuf);
+pub(crate) struct Work(pub PathBuf);
 
 impl Work {
-    fn beside(to: &Path) -> Result<Work> {
+    pub fn beside(to: &Path) -> Result<Work> {
         let w = Work(to.with_file_name(format!(".{}.part", to.file_name().unwrap_or_default().to_string_lossy())));
         let _ = std::fs::remove_dir_all(&w.0);
         std::fs::create_dir(&w.0).with_context(|| format!("cannot write in {}", to.parent().unwrap_or(to).display()))?;
@@ -214,6 +219,7 @@ struct Maker<'a> {
     how: &'a Pictures,
     disc: Option<Round>,
     logo: Option<Logo>,
+    sheet: Option<Sheet>,
     history: Vec<String>,
 }
 
@@ -256,6 +262,10 @@ impl Maker<'_> {
     fn finished(&self, from: &Path, to: &Path, f: &Frame, (w, h): (usize, usize), rgb: &[u16]) -> Result<()> {
         let part = self.how.cut(w, h);
         let mut rgb = cut(rgb, w, 3, part);
+        if let Some(o) = &self.sheet {
+            let [x, y, w, h] = part;
+            overlay::put(&o.draw(self.s, f, [x as f64, y as f64, 1.0], (w as u32, h as u32))?, &mut rgb);
+        }
         if let Some(l) = &self.logo {
             l.put(&mut rgb, part[2], part[3]);
         }
@@ -337,7 +347,12 @@ impl Pipeline<'_> {
         }
         let logo = how.mark.as_ref().map(|m| Logo::new(&self.ffmpeg()?, m, (cw, ch))).transpose()?;
         let disc = canvas.filter(|_| s.subject == Subject::Sun).map_or_else(|| s.round(), |c| Some(c.round(1)));
-        let maker = Maker { s: &then, how, disc, logo, history };
+        let sheet = match canvas {
+            _ if !how.overlay => None,
+            _ if still.is_some() => Sheet::new(s, canvas)?,
+            _ => Sheet::of_video(s, (w as u32, h as u32))?,
+        };
+        let maker = Maker { s: &then, how, disc, logo, sheet, history };
 
         let folder = work.0.join("pictures");
         std::fs::create_dir(&folder)?;

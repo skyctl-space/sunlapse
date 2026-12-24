@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 disc-roll.workspace = true
+disc-measure.workspace = true
 limb-align.workspace = true
 color-align.workspace = true
 serde.workspace = true

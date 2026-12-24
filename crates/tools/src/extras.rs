@@ -42,16 +42,23 @@ pub struct Extras {
     pub pace: [Option<f64>; 2],
 }
 
+/// What is laid over the pictures, for a result that shows it.
+fn overlay_key(s: &Session, used: bool) -> Option<Vec<u8>> {
+    s.overlay.as_ref().filter(|_| used).and_then(|o| serde_json::to_vec(o).ok())
+}
+
 fn copy_key(s: &Session, how: &Export) -> String {
-    let at = s.in_video.as_ref().map_or(0, |v| v.at);
-    fingerprint([serde_json::to_vec(how).unwrap_or_default().as_slice(), at.to_string().as_bytes()])
+    let (at, over) = (s.in_video.as_ref().map_or(0, |v| v.at).to_string(), overlay_key(s, how.overlay));
+    fingerprint([serde_json::to_vec(how).unwrap_or_default().as_slice(), at.as_bytes()].into_iter().chain(over.as_deref()))
 }
 
 fn files_key(s: &Session, how: &Pictures) -> String {
     let v = s.in_video.clone().unwrap_or_default();
     // another speed of the video changes nothing in its pictures
     let frames = v.frames.into_iter().collect::<Vec<_>>().join(" ");
-    fingerprint([serde_json::to_vec(how).unwrap_or_default().as_slice(), v.calibrate.as_bytes(), v.finish.as_bytes(), frames.as_bytes()])
+    let over = overlay_key(s, how.overlay);
+    let parts = [serde_json::to_vec(how).unwrap_or_default(), v.calibrate.into_bytes(), v.finish.into_bytes(), frames.into_bytes()];
+    fingerprint(parts.iter().chain(&over).map(Vec::as_slice))
 }
 
 impl Extras {
