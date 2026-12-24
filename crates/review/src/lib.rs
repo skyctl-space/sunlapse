@@ -243,6 +243,7 @@ impl Review {
                     (serde_json::from_value(a["sharpening"].clone())?, serde_json::from_value(a["color"].clone())?);
                 sharpening.check()?;
                 color.check()?;
+                let _first = self.drafts.look();
                 let s = self.opened(date()?)?;
                 let i = index(&s, a["frame"].as_str().context("which frame?")?)?;
                 let aligned = a["show"] == "aligned";

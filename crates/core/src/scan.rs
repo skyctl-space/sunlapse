@@ -222,6 +222,8 @@ struct Read {
     /// A small copy when the whole disc of the Sun is in the picture, to see how the field turns.
     small: Option<Reduced>,
     colored: bool,
+    /// Made of a handful of frames: a rough picture of a video that is not stacked yet.
+    rough: bool,
     /// Its brightness in red, green and blue.
     tint: Option<[f64; 3]>,
     /// The sky in the three colors.
@@ -478,6 +480,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
         free_radius,
         small,
         colored,
+        rough: card("NFRAMES").and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n <= ROUGH),
         tint,
         dark,
         outline,
@@ -740,15 +743,32 @@ fn by_neighbours(reads: &mut [Read]) {
     }
 }
 
+/// So many stacks of one kind are enough to be judged among themselves.
+const KIND: usize = 5;
+/// A stack of no more frames than this is a rough one.
+const ROUGH: usize = 12;
+
+fn judge(measures: impl Iterator<Item = Option<Measure>>, reads: &[Read]) -> Vec<Option<measure::Grade>> {
+    let input: Vec<GradeInput> = measures.zip(reads).map(|(measure, r)| GradeInput { measure, exposure_us: r.exposure_us, gain: r.gain }).collect();
+    measure::grade_folder(&input)
+}
+
 fn grade(reads: &mut [Read], rules: &Rules, subject: Subject) {
     if subject == Subject::Moon {
         by_neighbours(reads);
     }
-    let input: Vec<GradeInput> = reads.iter().map(|r| GradeInput { measure: r.measure, exposure_us: r.exposure_us, gain: r.gain }).collect();
+    // the noise of a rough picture looks sharp: beside it every real stack would be called soft, so each kind is judged among its own
+    let rough = reads.iter().filter(|r| r.rough).count();
+    let grades = if rough.min(reads.len() - rough) >= KIND {
+        let of = |rough: bool| judge(reads.iter().map(|r| if r.rough == rough { r.measure } else { None }), reads);
+        of(true).into_iter().zip(of(false)).map(|(a, b)| a.or(b)).collect()
+    } else {
+        judge(reads.iter().map(|r| r.measure), reads)
+    };
     let mut levels: Vec<f64> = reads.iter().filter_map(|r| r.measure.as_ref()).map(|m| m.level).collect();
     levels.sort_by(f64::total_cmp);
     let normal = levels.get(levels.len() / 2).copied().unwrap_or(0.0);
-    for (r, g) in reads.iter_mut().zip(measure::grade_folder(&input)) {
+    for (r, g) in reads.iter_mut().zip(grades) {
         let (Some(g), Some(m)) = (g, &r.measure) else { continue };
         let (grade, reason) = really_dark(g.grade, &g.reason, m.level / normal);
         if rules.discard.iter().any(|d| d == grade) {
