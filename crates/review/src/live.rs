@@ -84,29 +84,34 @@ impl Live {
     pub fn make(&self, s: &Session, f: &Frame, canvas: Option<&Canvas>, small: Option<Input>, how: &Wanted) -> Result<Value> {
         let is_small = small.is_some();
         let key = small.as_ref().map_or_else(|| format!("{} {canvas:?}", draft::made_from(s, f)), |i| i.key.clone());
-        let shot = {
+        // a small picture must not wait until a large one is done: each has its frame for itself while it works
+        let known = {
             let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
-            let mut mine = match all.iter().position(|b| b.0 == key).and_then(|i| all.remove(i)) {
-                Some(b) => b,
-                None => {
-                    let (disc, (w, h, d)) = match small.as_ref() {
-                        Some(i) => (i.disc, i.picture.clone()),
-                        None => whole(s, f, canvas)?,
-                    };
-                    (key, Bench::new(w, h, d).with_disc(disc))
-                }
-            };
-            let k = small.as_ref().map_or(1, |i| i.k);
-            let (sharpening, color) = scaled(how.sharpening, how.color.unwrap_or(&Color::natural()), k);
-            let mut shot = match how.color {
-                Some(_) => mine.1.shot(&sharpening, &color),
-                None => mine.1.sharpened(&sharpening),
-            };
-            mine.1.cover(&mut shot, how.shown);
-            all.push_front(mine);
-            all.truncate(BENCHES);
-            shot
+            all.iter().position(|b| b.0 == key).and_then(|i| all.remove(i))
         };
+        let k = small.as_ref().map_or(1, |i| i.k);
+        let mut bench = match known {
+            Some(b) => b.1,
+            None => {
+                let (disc, (w, h, d)) = match small {
+                    Some(i) => (i.disc, i.picture),
+                    None => whole(s, f, canvas)?,
+                };
+                Bench::new(w, h, d).with_disc(disc)
+            }
+        };
+        let (sharpening, color) = scaled(how.sharpening, how.color.unwrap_or(&Color::natural()), k);
+        let mut shot = match how.color {
+            Some(_) => bench.shot(&sharpening, &color),
+            None => bench.sharpened(&sharpening),
+        };
+        bench.cover(&mut shot, how.shown);
+        {
+            let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|b| b.0 != key);
+            all.push_front((key, bench));
+            all.truncate(BENCHES);
+        }
         let (w, h) = (shot.w as u32, (shot.rgb.len() / 3 / shot.w) as u32);
         let mut picture = RgbImage::from_raw(w, h, shot.rgb).context("the picture has a wrong size")?;
         if !how.full && w > WIDTH as u32 {

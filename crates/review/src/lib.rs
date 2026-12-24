@@ -1,10 +1,13 @@
 //! The review of a session, as plain calls with JSON in and out: what a window needs and nothing about windows (ADR 0010, 0014).
 
+mod days;
 mod draft;
 mod live;
 pub mod picture;
+mod work;
 
 use anyhow::{bail, ensure, Context, Result};
+use days::day_of;
 use draft::Drafts;
 use live::Live;
 use picture::{Picture, Show, Size};
@@ -18,66 +21,17 @@ use std::time::Instant;
 use sunlapse_core::folder::{self, is_day, is_name, Sort};
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::{self, Derotate};
-use sunlapse_core::session::{self, Session, Stage, Step, Verdict};
+use sunlapse_core::session::{Frame, Session, Stage, Verdict};
 use sunlapse_core::space;
+use sunlapse_core::start::{self, Pair, Start};
 use sunlapse_core::subject::Subject;
-use sunlapse_develop::{Color, Kind, Sharpening, Tone};
+use sunlapse_develop::{Color, Dials, Kind, Sharpening, Tone};
 use sunlapse_tools::export::{self, Export};
+use sunlapse_tools::extras::{Extras, Made};
 use sunlapse_tools::pictures::{self, Pictures};
 use sunlapse_tools::videos::{self, How};
 use sunlapse_tools::{config, state, Config, Event, Pipeline, Stopped};
-
-/// What a run is doing, for the window's progress line.
-#[derive(Clone, Default)]
-struct Work {
-    running: bool,
-    /// Only the stacks are read, so that the day can be adjusted; nothing is made of it yet.
-    opening: bool,
-    /// One frame is colored in PixInsight, to see what comes out.
-    trying: bool,
-    /// The day has only videos, and this is done with them first.
-    doing: Option<String>,
-    /// The finished video is copied to this file, in another size.
-    export: Option<PathBuf>,
-    /// What is exported there: the "video", its "pictures" in a folder, or one as a "still".
-    exports: &'static str,
-    /// The last run was ended by the user.
-    stopped: bool,
-    date: String,
-    stage: Option<Stage>,
-    frames: usize,
-    part: f64,
-    since: Option<Instant>,
-    plan: Vec<Step>,
-    /// The versions of the settings that this run uses; others may have been chosen since.
-    looks: (Option<u32>, Option<u32>),
-    notes: Vec<String>,
-    error: Option<String>,
-    /// Counts finished runs, so that the window knows when to load the session again.
-    runs: u32,
-}
-
-impl Work {
-    /// Seconds to the end: this stage by its own speed as soon as that is known, the later ones by their usual speed.
-    fn left(&self) -> Option<f64> {
-        if self.export.is_some() || self.doing.is_some() {
-            let gone = self.since?.elapsed().as_secs_f64();
-            return (gone > 2.0 && self.part > 0.02).then_some(gone * (1.0 - self.part) / self.part);
-        }
-        let at = self.plan.iter().position(|p| Some(p.stage) == self.stage)?;
-        let (later, gone) = (self.plan[at + 1..].iter().map(|p| p.seconds).sum::<f64>(), self.since?.elapsed().as_secs_f64());
-        let measured = gone > 8.0 && self.part > 0.01;
-        Some(later + if measured { gone * (1.0 - self.part) / self.part } else { (self.plan[at].seconds - gone).max(0.0) })
-    }
-
-    fn json(&self) -> Value {
-        let step = self.plan.iter().position(|p| Some(p.stage) == self.stage).map(|n| n + 1);
-        json!({
-            "running": self.running, "opening": self.opening, "trying": self.trying, "doing": self.doing, "export": self.export, "exports": self.exports, "stopped": self.stopped, "date": self.date, "stage": self.stage.map(|s| s.to_string()), "part": self.part,
-            "frames": self.frames, "step": step, "steps": self.plan.len(), "left": self.left(), "looks": { "sharpening": self.looks.0, "color": self.looks.1 }, "notes": self.notes, "error": self.error, "runs": self.runs,
-        })
-    }
-}
+use work::{events, Job, Work};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -92,9 +46,10 @@ pub struct Review {
     config: Mutex<Config>,
     /// Where the settings are kept.
     file: PathBuf,
-    work: Arc<Mutex<Work>>,
-    stop: Arc<AtomicBool>,
+    /// The last thing that was started. One that ends by itself for another goes on for a moment, and nobody listens to it any more.
+    job: Mutex<Arc<Job>>,
     live: Live,
+    covers: days::Covers,
     drafts: Arc<Drafts>,
     /// The session last used, so that a picture does not need `session.json` to be read again.
     open: Mutex<Option<Arc<Session>>>,
@@ -153,9 +108,9 @@ impl Review {
         Review {
             config: Mutex::new(config),
             file: Config::path(),
-            work: Arc::default(),
-            stop: Arc::default(),
+            job: Mutex::default(),
             live: Live::default(),
+            covers: days::Covers::default(),
             drafts: Arc::default(),
             open: Mutex::default(),
             exported: Arc::default(),
@@ -238,7 +193,40 @@ impl Review {
                     a.get("sharpening").map(|v| serde_json::from_value(v.clone()).map(Settings::Sharpening)).transpose()?,
                     a.get("color").map(|v| serde_json::from_value(v.clone()).map(Settings::Color)).transpose()?,
                 ];
-                self.change(date()?, |s| new.iter().flatten().try_for_each(|n| s.adjust(n).map(|_| ())))
+                let start: Option<Start> = a.get("start").filter(|v| !v.is_null()).map(|v| serde_json::from_value(v.clone())).transpose()?;
+                self.change(date()?, |s| {
+                    new.iter().flatten().try_for_each(|n| s.adjust(n).map(|_| ()))?;
+                    start.map_or(Ok(()), |x| s.set_start(x))
+                })
+            }
+            // looks to begin with
+            "starts" => Ok(json!(self.opened(date()?)?.starts())),
+            // what the five sliders make of a look; nothing is saved
+            "dial" => {
+                let s = self.opened(date()?)?;
+                let base: Pair = serde_json::from_value(a["base"].clone())?;
+                let dials: Dials = serde_json::from_value(a["dials"].clone())?;
+                dials.check()?;
+                let (sharpening, color) = dials.apply(&base.sharpening, &base.color, s.colored);
+                Ok(json!(Pair { sharpening, color }))
+            }
+            // the pictures per second; only the video depends on it
+            "speed" => {
+                let fps = a["fps"].as_f64().filter(|f| (1.0..=60.0).contains(f)).context("1 to 60 frames per second are possible")?;
+                self.change(date()?, |s| {
+                    s.video.fps = fps;
+                    Ok(())
+                })
+            }
+            // copies of the video and its pictures as files, made in every run from now on
+            "extras" => {
+                let copies: Vec<Export> = serde_json::from_value(a["copies"].clone())?;
+                let files: Option<Pictures> = serde_json::from_value(a["files"].clone())?;
+                copies.iter().try_for_each(Export::check)?;
+                files.as_ref().map_or(Ok(()), Pictures::check)?;
+                let s = self.session(date()?)?;
+                Extras::update(&s.dir, |e| e.want(copies, files))?;
+                self.view(&s)
             }
             // a version that is there
             "use" => {
@@ -255,15 +243,21 @@ impl Review {
                     (serde_json::from_value(a["sharpening"].clone())?, serde_json::from_value(a["color"].clone())?);
                 sharpening.check()?;
                 color.check()?;
+                let _first = self.drafts.look();
                 let s = self.opened(date()?)?;
                 let i = index(&s, a["frame"].as_str().context("which frame?")?)?;
+                let aligned = a["show"] == "aligned";
+                let sharpening = if aligned { Sharpening::none() } else { sharpening };
                 let shown = a.get("shown").map(|v| serde_json::from_value(v.clone())).transpose()?.unwrap_or_default();
-                // PixInsight takes its time: here is only what it gets
-                let grey = a["show"] == "calibrated" || color.pixinsight.as_ref().is_some_and(|p| p.alone);
+                // PixInsight takes its time: here is our own color in its place
+                let grey = aligned || a["show"] == "calibrated";
                 let how = live::Wanted { sharpening: &sharpening, color: (!grey).then_some(&color), shown, full: a["full"] == true };
-                let small =
-                    if a["small"] == true { Some(self.drafts.input(&s, i).context("the draft of this frame is not made yet")?) } else { None };
-                self.live.make(&s, &s.frames[i], self.drafts.canvas(&s).as_ref(), small, &how)
+                // the draft may not have read this frame yet: then it is made from the stack itself
+                let small = if a["small"] == true { self.drafts.input(&s, i) } else { None };
+                let (f, rough) = self.best(&s, &s.frames[i], how_of(&a["how"])?)?;
+                let mut made = self.live.make(&s, &f, self.drafts.canvas(&s).as_ref(), small, &how)?;
+                made["rough"] = json!(rough);
+                Ok(made)
             }
             // a small picture of every frame with settings that need not be saved yet
             "draft" => {
@@ -293,7 +287,7 @@ impl Review {
             "drop" => {
                 let stages =
                     a["stages"].as_array().context("which stages?")?.iter().map(|s| stage(s.as_str().unwrap_or(""))).collect::<Result<Vec<_>>>()?;
-                ensure!(!lock(&self.work).running, "Wait until the video is made: it needs these files");
+                ensure!(!self.is_busy(), "Wait until the video is made: it needs these files");
                 self.live.clear();
                 self.change(date()?, |s| {
                     ensure!(!stages.contains(&Stage::Render), "the videos are kept");
@@ -310,15 +304,46 @@ impl Review {
             "folder" => {
                 let folder = PathBuf::from(a["folder"].as_str().context("which folder?")?);
                 if videos::has_only_videos(&folder) {
-                    return self.stack(&folder, None);
+                    return self.videos(&folder, true);
                 }
                 self.folder(folder)
             }
-            // the videos of a day are stacked again in another way, which makes another day
+            // the way in which all videos of the day are to be stacked; the next run does it
+            "stacking" => {
+                let (s, how) = (self.session(date()?)?, how_of(&a["how"])?.context("in which way?")?);
+                videos::update(&s.stacks, |m| {
+                    m.how = how;
+                    Ok(())
+                })?;
+                self.view(&s)
+            }
+            // one video stacked in some way, to look at it
+            "trial" => {
+                let (s, how) = (self.session(date()?)?, how_of(&a["how"])?.context("in which way?")?);
+                let frame = s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?].name.clone();
+                self.start(trying("Stacking one video", &s.date), move |work, _| {
+                    lock(work).since = Some(Instant::now());
+                    videos::try_one(&s.stacks, &frame, how)
+                })
+            }
+            // which way is the best for these videos
+            "ways" => {
+                let s = self.session(date()?)?;
+                let folder = videos::made(&s.stacks).filter(|m| m.rough_first).context("this day is not from videos")?.videos;
+                space::check_mounted(&folder)?;
+                self.start(trying("Trying settings", &s.date), move |work, stop| {
+                    lock(work).since = Some(Instant::now());
+                    let scores = videos::analyze(&folder, stop, &|_, part| lock(work).part = part)?;
+                    videos::update(&s.stacks, |m| {
+                        m.scores = scores;
+                        Ok(())
+                    })
+                })
+            }
+            // the videos of a day that has other stacks of them: they make another day
             "restack" => {
-                let how: Option<How> = serde_json::from_value(a["how"].clone())?;
                 let folder = videos::videos_of(&self.session(date()?)?.stacks).context("it is not known where the videos of this day are")?;
-                self.stack(&folder, how)
+                self.videos(&folder, false)
             }
             // another order of the pictures of a folder, the time between them, or what they show
             "order" => {
@@ -339,14 +364,35 @@ impl Review {
                 let to = Path::new(a["to"].as_str().context("where should the pictures go?")?);
                 self.pictures(date()?, how, a["still"].as_str(), to, a["replace"] == true)
             }
+            // the picture of one frame as a file of our own, for PixInsight
+            "still" => {
+                let (how, s): (Pictures, _) = (serde_json::from_value(a["how"].clone())?, self.session(date()?)?);
+                how.check()?;
+                let frame = s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?].clone();
+                let dir = s.dir.join(picture::FOLDER).join(picture::HANDED);
+                std::fs::create_dir_all(&dir)?;
+                // it is the name of the window there
+                let to = dir.join(format!("SunLapse_{}_{}.{}", frame.clock, how.stage, how.ends()[0]));
+                let (config, exported) = (self.config(), self.exported.clone());
+                let start = Work { export: Some(to.clone()), exports: "still", date: s.date.clone(), frames: 1, ..Work::default() };
+                self.start(start, move |work, stop| {
+                    lock(work).since = Some(Instant::now());
+                    let _ = std::fs::remove_file(&to);
+                    Pipeline { config: &config, events: &|_| {}, stop }.still(&s, &how, &frame.name, &to)?;
+                    *lock(&exported) = Some(to);
+                    Ok(())
+                })
+            }
+            // the folder that is taken when nobody chose one
+            "begin" => self.begin(),
             // what the window looked like, for the next time
             "remember" => state::remember(&self.file, a["changes"].as_object()),
             "about" => Ok(json!({ "version": VERSION, "name": version_name(VERSION) })),
             "stop" => {
-                self.stop.store(true, Ordering::Relaxed);
+                self.job().stop.store(true, Ordering::Relaxed);
                 Ok(json!({}))
             }
-            "work" => Ok(lock(&self.work).json()),
+            "work" => Ok(lock(&self.job().work).json()),
             _ => bail!("there is no call \"{name}\""),
         }
     }
@@ -377,6 +423,7 @@ impl Review {
             "file": self.file, "ready": sessions == "ok" && ffmpeg.is_some(),
             "stacks": { "chosen": c.source, "found": stacks, "archives": c.archives },
             "sessions": { "path": c.sessions, "state": sessions, "free": c.sessions.as_ref().and_then(|p| config::free(p)) },
+            "usual": config::usual_sessions().map(|p| json!({ "path": p, "free": p.ancestors().find(|a| a.is_dir()).and_then(config::free) })),
             "pixinsight": { "chosen": c.pixinsight, "path": pixinsight, "state": if pixinsight.is_some() { "ok" } else { "missing" } },
             "ffmpeg": { "chosen": c.ffmpeg, "path": ffmpeg, "state": if ffmpeg.is_some() { "ok" } else { "missing" }, "own": ffmpeg.is_some() && ffmpeg == Config::own_ffmpeg() },
         })
@@ -384,7 +431,7 @@ impl Review {
 
     /// Changes one setting (`null` goes back to what is found by itself) and writes it to the settings file.
     fn set(&self, key: &str, value: &Value) -> Result<Value> {
-        ensure!(!lock(&self.work).running, "Wait until the video is made: it uses these settings");
+        ensure!(!self.is_busy(), "Wait until the video is made: it uses these settings");
         let path = |p: &Path| p.to_string_lossy().to_string().into();
         let new = match (key, value) {
             ("source" | "ffmpeg" | "pixinsight", Value::Null) => None,
@@ -423,19 +470,43 @@ impl Review {
         Ok(self.settings())
     }
 
+    /// Takes the usual folder for the videos and everything they are made of, if none was chosen: nobody has to see the settings first.
+    fn begin(&self) -> Result<Value> {
+        if self.config().sessions.is_none() {
+            let to = config::usual_sessions().context("there is no folder for videos; choose one in the settings")?;
+            std::fs::create_dir_all(&to).with_context(|| format!("cannot make the folder {}", to.display()))?;
+            if space::on_internal_disk(&to)? {
+                self.set("allow_internal_disk", &json!(true))?;
+            }
+            self.set("sessions", &json!(to))?;
+        }
+        Ok(self.settings())
+    }
+
     fn dir(&self, date: &str) -> Result<PathBuf> {
         self.config().session_dir(date)
     }
 
+    fn job(&self) -> Arc<Job> {
+        lock(&self.job).clone()
+    }
+
     pub fn is_working(&self) -> bool {
-        lock(&self.work).running
+        lock(&self.job().work).running
+    }
+
+    /// Something goes on that has to come to its end.
+    fn is_busy(&self) -> bool {
+        let job = self.job();
+        let w = lock(&job.work);
+        w.running && !w.yields
     }
 
     /// Ends everything that was started, and waits a moment for it: the window is closing.
     pub fn close(&self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.job().stop.store(true, Ordering::Relaxed);
         let t = Instant::now();
-        while lock(&self.work).running && t.elapsed().as_secs() < 8 {
+        while self.is_working() && t.elapsed().as_secs() < 8 {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
@@ -461,6 +532,16 @@ impl Review {
             "PixInsight gets one picture at a time; open the others there yourself"
         );
         Ok((self.config().pixinsight_program().context("PixInsight was not found; choose it in the settings")?, file))
+    }
+
+    /// A copy, or the folder with the files, that a run has made: to show it, or to play it.
+    pub fn extra(&self, date: &str, file: &str) -> Result<PathBuf> {
+        ensure!(is_known(date), "which day?");
+        let s = self.session(date)?;
+        let e = Extras::load(&s.dir);
+        let made = e.copies.iter().map(|c| &c.made).chain(e.files.iter().map(|f| &f.made));
+        let mine = made.flatten().map(|m| s.dir.join(&m.file)).find(|p| p == Path::new(file));
+        mine.filter(|p| p.exists()).context("it is not there any more")
     }
 
     /// The name to begin with for the exported picture of a frame, and the folder of the day.
@@ -547,6 +628,23 @@ impl Review {
         })
     }
 
+    /// The best picture there is of a frame of a day from videos: made in the way `how`, or in the one that is chosen, or the rough one. And
+    /// whether it is a rough one.
+    fn best(&self, s: &Session, f: &Frame, how: Option<How>) -> Result<(Frame, bool)> {
+        let Some(m) = videos::made(&s.stacks).filter(|m| m.rough_first) else { return Ok((f.clone(), false)) };
+        let known = |h: How| {
+            if m.stacked.get(&f.name) == Some(&h) {
+                return Some(f.clone());
+            }
+            videos::with_trial(s, f, m.trial(&f.name, h)?)
+        };
+        if let Some(h) = how {
+            return Ok((known(h).with_context(|| format!("this video is not stacked with {} yet", videos::name_of(h)))?, false));
+        }
+        let rough = !m.stacked.contains_key(&f.name) && !m.given.contains(&f.name);
+        Ok(known(m.how).map_or((f.clone(), rough), |f| (f, false)))
+    }
+
     /// Colors one frame in PixInsight and keeps it as a preview, for a look at it before all of them are done.
     fn try_one(&self, date: &str, frame: &str) -> Result<Value> {
         let (s, config) = (self.session(date)?, self.config());
@@ -612,6 +710,7 @@ impl Review {
             return self.live.picture(key);
         }
         match show {
+            "cover" => return self.cover(date),
             "draft" => return self.drafts.picture(date, frame, key),
             "small" => return self.drafts.small(date, frame),
             _ => {}
@@ -672,31 +771,6 @@ impl Review {
             .collect())
     }
 
-    /// The days that have a session or stacks on a connected drive, the latest first.
-    fn days(&self) -> Result<Value> {
-        let mut days: BTreeMap<String, Value> = BTreeMap::new();
-        for s in self.made_days()? {
-            let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::video(&s).is_file());
-            let folder = s.pictures.as_ref().map(|_| &s.stacks);
-            days.insert(s.date.clone(), json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "day": day_of(&s) }));
-        }
-        for (d, n) in self.config().recorded_days() {
-            let new = json!({ "session": false, "stacks": n, "video": null, "folder": null, "day": d });
-            days.entry(d).or_insert(new)["stacks"] = json!(n);
-        }
-        let mut days: Vec<(String, Value)> = days.into_iter().collect();
-        days.sort_by_key(|(name, v)| (v["day"].as_str().unwrap_or("").to_string(), name.clone()));
-        let days: Vec<Value> = days
-            .into_iter()
-            .rev()
-            .map(|(d, mut v)| {
-                v["date"] = json!(d);
-                v
-            })
-            .collect();
-        Ok(json!(days))
-    }
-
     fn view(&self, s: &Session) -> Result<Value> {
         let (now, then) = s.crop();
         let there: BTreeMap<Stage, HashSet<String>> =
@@ -737,10 +811,10 @@ impl Review {
             (Some(a), Some(b)) => a != b,
             _ => s.wanted(t) != was,
         };
-        let plan = s.plan();
+        let extras = Extras::load(&s.dir);
         let again: f64 = [Stage::Blink, Stage::Align, Stage::Calibrate].into_iter().map(|t| s.seconds_each(t) * kept.len() as f64).sum();
         let videos: u64 = names_in(&s.dir).iter().filter(|n| n.starts_with("SunLapse ")).filter_map(|n| size_of(&s.dir.join(n))).sum();
-        Ok(json!({
+        let mut view = json!({
             "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).filter_map(|c| first_after(s, &c.after)).collect::<Vec<_>>(),
             "skipped": s.skipped, "subject": s.subject, "colored": s.colored, "balance": s.balance, "sky": s.prepared_sky(), "hdr": s.is_hdr(),
@@ -760,7 +834,7 @@ impl Review {
             },
             "also": also,
             "pixinsight": self.config().pixinsight_program().is_some(),
-            "video": made.map(|v| json!({ "at": v.at, "size": size_of(&file), "seconds": v.frames.len() as f64 / s.video.fps })),
+            "video": made.map(|v| json!({ "at": v.at, "size": size_of(&file), "seconds": v.frames.len() as f64 / v.fps.unwrap_or(s.video.fps), "fps": v.fps })),
             "next": {
                 "stale": s.first_stale().map(|t| t.to_string()),
                 "sharpening": made.is_some() && differs(Kind::Sharpening, Stage::Calibrate, &video.calibrate),
@@ -768,11 +842,31 @@ impl Review {
                 "field": s.done(Stage::Align).is_some() && (scan::span(&s.frames) > 0.0 || s.colors_apart().is_some() || s.subject == Subject::Planet) && !s.is_current_for(Stage::Align),
                 "left_out": video.frames.iter().filter(|f| !kept.contains(f)).count(),
                 "taken_back": if made.is_some() { kept.iter().filter(|f| !video.frames.contains(**f)).count() } else { 0 },
-                "seconds": plan.iter().map(|p| p.seconds).sum::<f64>(),
+                "seconds": work::ahead(s, &extras).iter().map(|p| p.seconds).sum::<f64>(),
             },
             "disk": { "stages": disk, "again": again, "videos": videos },
-            "looks": { "sharpening": self.look(s, Kind::Sharpening, made.map(|v| &v.looks)), "color": self.look(s, Kind::Color, made.map(|v| &v.looks)) },
-        }))
+            "looks": {
+                "sharpening": self.look(s, Kind::Sharpening, made.map(|v| &v.looks)), "color": self.look(s, Kind::Color, made.map(|v| &v.looks)),
+                "earlier": s.earlier.iter().enumerate().map(|(i, e)| {
+                    let (sharpening, color) = s.numbers(&e.looks);
+                    json!({ "number": i + 1, "at": e.at, "name": e.name, "sharpening": sharpening, "color": color })
+                }).collect::<Vec<_>>(),
+            },
+            "start": s.start().ok().map(|x| json!({ "id": x.id, "name": start::name_of(&x.id), "base": x.base, "dials": x.dials, "can": s.sliders(&x.base) })),
+            "plan": work::plan(s, &extras, made.is_none()),
+            "extras": extras_json(s, &extras),
+        });
+        view.as_object_mut().into_iter().for_each(|v| v.extend(days::about(s).as_object().cloned().unwrap_or_default()));
+        // how the days of the list are called is not what is asked for here
+        if let Some(m) = videos::made(&s.stacks).filter(|m| m.rough_first) {
+            for (f, v) in s.frames.iter().zip(view["frames"].as_array_mut().into_iter().flatten()) {
+                v["rough"] = json!(m.lacks(&f.name));
+                v["given"] = json!(m.given.contains(&f.name));
+            }
+            let more = json!({ "new": true, "rough": videos::to_stack(s).0.len(), "best": videos::best(&m.scores), "trials": m.trials, "seconds_each": m.seconds_each(), "scores": (!m.scores.is_empty()).then_some(&m.scores) });
+            view["videos"].as_object_mut().into_iter().for_each(|v| v.extend(more.as_object().cloned().unwrap_or_default()));
+        }
+        Ok(view)
     }
 
     /// The versions of one kind of settings, what is in the one in use, and what the video has.
@@ -852,34 +946,19 @@ impl Review {
         Ok(json!({ "date": name, "session": known }))
     }
 
-    /// Makes a day from the videos of a folder: as asked, else as the last time, else as it does best on a few of them.
-    fn stack(&self, folder: &Path, how: Option<How>) -> Result<Value> {
+    /// Makes a day from the videos of a folder, with a rough picture of each. If there is one already, and `known` ones are good enough, it is that.
+    fn videos(&self, folder: &Path, known: bool) -> Result<Value> {
         let (config, folder) = (self.config(), folder.to_path_buf());
-        let last = videos::last_made(&config, &folder);
-        if let (None, Some((stacks, _))) = (how, &last) {
-            if folder::list(stacks).0.len() >= videos::videos(&folder).len() {
-                return self.folder(stacks.clone());
+        if let Some((stacks, _)) = videos::last_made(&config, &folder).filter(|_| known) {
+            if folder::list(&stacks).0.len() >= videos::videos(&folder).len() {
+                return self.folder(stacks);
             }
         }
         let name = folder::name_of(&folder);
-        let start = Work { opening: true, doing: Some("Starting".into()), date: name.clone(), ..Work::default() };
+        let start = Work { opening: true, doing: Some("Looking at the videos".into()), date: name.clone(), ..Work::default() };
         self.start(start, move |work, stop| {
-            let say = |what: &str, part: f64| {
-                let mut w = lock(work);
-                if w.doing.as_deref() != Some(what) {
-                    (w.doing, w.since) = (Some(what.into()), Some(Instant::now()));
-                }
-                w.part = part;
-            };
-            let (best, scores) = match (last, how) {
-                (Some((_, m)), _) => (m.how, m.scores),
-                (None, Some(h)) => (h, vec![]),
-                (None, None) => {
-                    let scores = videos::analyze(&folder, stop, &say)?;
-                    (videos::best(&scores).context("nothing was tried")?, scores)
-                }
-            };
-            let stacks = videos::stack(&config, &folder, how.unwrap_or(best), &scores, stop, &say)?;
+            lock(work).since = Some(Instant::now());
+            let stacks = videos::open(&config, &folder, stop, &|_, part| lock(work).part = part)?;
             let day = config.name_for(&stacks)?;
             {
                 let mut w = lock(work);
@@ -902,17 +981,21 @@ impl Review {
     }
 
     /// Does something long in the background. There is one at a time.
-    fn start(&self, how: Work, job: impl FnOnce(&Mutex<Work>, &AtomicBool) -> Result<()> + Send + 'static) -> Result<Value> {
-        {
-            let mut w = lock(&self.work);
-            ensure!(!w.running, "a video is already being made");
-            *w = Work { running: true, runs: w.runs, ..how };
-        }
-        self.stop.store(false, Ordering::Relaxed);
-        let (work, stop) = (self.work.clone(), self.stop.clone());
+    fn start(&self, how: Work, todo: impl FnOnce(&Mutex<Work>, &AtomicBool) -> Result<()> + Send + 'static) -> Result<Value> {
+        let job = {
+            let mut last = lock(&self.job);
+            let runs = {
+                let w = lock(&last.work);
+                ensure!(!w.running || w.yields, "a video is already being made");
+                w.runs + w.running as u32
+            };
+            last.stop.store(true, Ordering::Relaxed);
+            *last = Arc::new(Job { work: Mutex::new(Work { running: true, runs, ..how }), stop: AtomicBool::new(false) });
+            last.clone()
+        };
         std::thread::spawn(move || {
-            let r = guarded(|| job(&work, &stop));
-            let mut w = lock(&work);
+            let r = guarded(|| todo(&job.work, &job.stop));
+            let mut w = lock(&job.work);
             let stopped = r.as_ref().is_err_and(|e| e.is::<Stopped>());
             (w.stopped, w.error) = (stopped, r.err().filter(|_| !stopped).map(|e| format!("{e:#}")));
             w.running = false;
@@ -927,32 +1010,40 @@ fn guarded(f: impl FnOnce() -> Result<()>) -> Result<()> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(anyhow::anyhow!("SunLapse failed unexpectedly")))
 }
 
-/// The day that a session is listed under: that of its first picture, or the one when it was last changed.
-fn day_of(s: &Session) -> String {
-    if is_day(&s.date) {
-        return s.date.clone();
-    }
-    let changed = || s.dir.join(session::FILE).metadata().and_then(|m| m.modified()).ok();
-    let day = s.pictures.as_ref().and_then(|p| p.day.clone());
-    day.or_else(|| changed().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string())).unwrap_or_default()
+fn trying(what: &str, date: &str) -> Work {
+    Work { trying: true, yields: true, doing: Some(what.into()), date: date.into(), ..Work::default() }
+}
+
+/// A way of stacking, in whole percent.
+fn how_of(v: &Value) -> Result<Option<How>> {
+    let how: Option<How> = serde_json::from_value(v.clone())?;
+    let how = how.map(|h| How { keep: (h.keep * 100.0).round() / 100.0, ..h });
+    ensure!(how.is_none_or(|h| (0.01..=1.0).contains(&h.keep)), "keep 1 to 100 percent of the frames");
+    Ok(how)
+}
+
+fn extras_json(s: &Session, e: &Extras) -> Value {
+    let ([one, all], place) = (e.seconds(s), |m: &Option<Made>| m.as_ref().map(|m| s.dir.join(&m.file)).filter(|p| p.exists()));
+    let copies: Vec<Value> = e
+        .copies
+        .iter()
+        .enumerate()
+        .map(|(n, c)| {
+            let file = place(&c.made);
+            json!({ "how": c.how, "seconds": one, "current": e.copy_is_current(s, n), "size": file.as_deref().and_then(size_of), "file": file })
+        })
+        .collect();
+    let count = s.kept().count();
+    let files = e.files.as_ref().map(|f| {
+        json!({ "how": f.how, "seconds": all, "current": e.files_are_current(s), "folder": place(&f.made), "count": count, "bytes": f.how.bytes(s) * count as u64 })
+    });
+    json!({ "copies": copies, "files": files })
 }
 
 /// The first frame after a cut: the one that was compared is a sharp one a little later.
 fn first_after<'a>(s: &'a Session, compared: &str) -> Option<&'a String> {
     let segment = s.frames.iter().find(|f| f.clock == compared)?.segment;
     s.frames.iter().find(|f| f.segment == segment).map(|f| &f.clock)
-}
-
-/// Writes down how far the work is.
-fn events(work: &Mutex<Work>) -> impl Fn(Event) + Sync + '_ {
-    move |e: Event| {
-        let mut w = lock(work);
-        match e {
-            Event::Start(s, n) => (w.stage, w.part, w.frames, w.since) = (Some(s), 0.0, n, Some(Instant::now())),
-            Event::Progress(s, x) => (w.stage, w.part) = (Some(s), x),
-            Event::Note(n) => w.notes.push(n),
-        }
-    }
 }
 
 fn run(p: &Pipeline, mut s: Session, from: Option<Stage>, work: &Mutex<Work>) -> Result<()> {
@@ -962,7 +1053,7 @@ fn run(p: &Pipeline, mut s: Session, from: Option<Stage>, work: &Mutex<Work>) ->
     }
     {
         let (mut w, u) = (lock(work), s.looks.used());
-        w.plan = s.plan();
+        w.plan = work::ahead(&s, &Extras::load(&s.dir));
         w.looks = (s.looks.number(Kind::Sharpening, &u), s.looks.number(Kind::Color, &u));
     }
     p.run(&mut s)?;
@@ -975,7 +1066,7 @@ mod tests {
     use super::*;
     use sunlapse_core::crop;
     use sunlapse_core::scan::{Rules, Scan};
-    use sunlapse_core::session::{Frame, Quality};
+    use sunlapse_core::session::Quality;
 
     const FIRST: &str = "stack_burst_100000_b0";
 
@@ -996,6 +1087,7 @@ mod tests {
             rotate: false,
             roll: 0.0,
             apart: None,
+            way: None,
             verdict: if i == 1 { Verdict::auto("dark: level 10 %".into()) } else { Verdict::keep() },
         };
         let scan = Scan { frames: (0..4).map(frame).collect(), ..Scan::default() };
@@ -1055,7 +1147,7 @@ mod tests {
         set("sessions", json!(root.join("other"))).unwrap();
         assert_eq!(r.call("sessions", &json!({})).unwrap()["days"], json!([]));
         assert!(set("source", Value::Null).unwrap()["stacks"]["chosen"].is_null());
-        lock(&r.work).running = true;
+        lock(&r.job().work).running = true;
         assert!(set("source", Value::Null).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -1095,7 +1187,7 @@ mod tests {
             while r.is_working() {
                 std::thread::sleep(std::time::Duration::from_millis(5))
             }
-            lock(&r.work).error.clone().map_or(Ok(()), Err)
+            lock(&r.job().work).error.clone().map_or(Ok(()), Err)
         };
         assert!(ask(json!({}), Value::Null, root.clone()).unwrap_err().contains("no video yet"));
         assert!(ask(json!({}), Value::Null, root.join("nowhere")).unwrap_err().contains("no such folder"));
@@ -1108,7 +1200,7 @@ mod tests {
                 sunlapse_stacks::fits::write(&s.path(Stage::Align, f), 100, 80, &d, true, &[])?;
             }
             s.set_done(Stage::Align, frames.into_iter().collect());
-            s.in_video = Some(session::InVideo {
+            s.in_video = Some(sunlapse_core::session::InVideo {
                 calibrate: s.wanted(Stage::Calibrate),
                 frames: s.kept().map(|f| f.name.clone()).collect(),
                 ..Default::default()
@@ -1166,7 +1258,7 @@ mod tests {
         }
         assert_eq!(open(&pictures).unwrap(), json!({ "date": "2026-12-20 AS_P25", "session": false }));
         wait();
-        assert_eq!(lock(&r.work).error, None);
+        assert_eq!(lock(&r.job().work).error, None);
         let v = r.call("session", &json!({ "date": "2026-12-20 AS_P25" })).unwrap();
         assert_eq!((&v["frames"][1]["clock"], &v["pictures"]["by"], &v["pictures"]["numbered"]), (&json!("145603"), &json!("clock"), &json!(false)));
         assert!(r.at("/2026-12-20%20AS_P25/14_55_18_ap9/stack/-", "thumb").is_ok());
@@ -1226,7 +1318,7 @@ mod tests {
     #[test]
     fn frames_can_be_left_out_while_a_video_is_made_but_no_files_removed() {
         let (r, root) = review("busy");
-        lock(&r.work).running = true;
+        lock(&r.job().work).running = true;
         let v = r.call("decide", &json!({ "date": "2026-12-22", "frames": [FIRST], "keep": false })).unwrap();
         assert_eq!(v["frames"][0]["verdict"]["keep"], json!(false));
         assert!(r.call("drop", &json!({ "date": "2026-12-22", "stages": ["align"] })).is_err());
@@ -1312,15 +1404,5 @@ mod tests {
         let wide = |size| image::load_from_memory(&r.picture("2026-12-22", FIRST, "processed", &key, size, false).unwrap()).unwrap().width();
         assert_eq!((wide(Size::Preview), wide(Size::Full), wide(Size::Thumb)), (1100, 1300, 112));
         std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn the_time_left_counts_this_stage_and_the_later_ones() {
-        let step = |stage, seconds| Step { stage, frames: 10, seconds };
-        let mut w = Work { plan: vec![step(Stage::Calibrate, 100.0), step(Stage::Finish, 20.0), step(Stage::Render, 5.0)], ..Work::default() };
-        assert_eq!(w.left(), None);
-        (w.stage, w.since, w.part) = (Some(Stage::Finish), Some(Instant::now()), 0.5);
-        assert!((w.left().unwrap() - 25.0).abs() < 0.5);
-        assert_eq!((w.json()["step"].clone(), w.json()["steps"].clone()), (json!(2), json!(3)));
     }
 }

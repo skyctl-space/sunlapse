@@ -183,6 +183,13 @@ pub struct Sharpening {
     pub outside: Option<Outside>,
 }
 
+impl Sharpening {
+    /// Leaves the picture as it is.
+    pub fn none() -> Sharpening {
+        Sharpening { sigma: 0.0, iterations: 0, prevent_ringing: false, masks: vec![], tone: Tone::default(), ..Sharpening::default() }
+    }
+}
+
 impl Default for Sharpening {
     /// A mild start for a disc in H-alpha, shown inverted.
     fn default() -> Sharpening {

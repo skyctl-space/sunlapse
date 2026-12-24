@@ -268,10 +268,19 @@ impl Pipeline<'_> {
     /// frame `still` into a file, with the adjustments in use now: that needs no video. Nothing of the day is changed, and nothing is left of an
     /// export that did not get to its end.
     pub fn pictures(&self, s: &Session, how: &Pictures, still: Option<&str>, to: &Path, replace: bool) -> Result<()> {
+        ensure!(still.is_some() || s.in_video.is_some(), "there is no video yet: the pictures are made as they are in it");
+        check_place(s, to)?;
+        self.write_pictures(s, how, still, to, replace)
+    }
+
+    /// The picture of one frame, also in a folder of the day itself.
+    pub fn still(&self, s: &Session, how: &Pictures, frame: &str, to: &Path) -> Result<()> {
+        self.write_pictures(s, how, Some(frame), to, true)
+    }
+
+    fn write_pictures(&self, s: &Session, how: &Pictures, still: Option<&str>, to: &Path, replace: bool) -> Result<()> {
         how.check()?;
         let video = s.in_video.as_ref();
-        ensure!(still.is_some() || video.is_some(), "there is no video yet: the pictures are made as they are in it");
-        check_place(s, to)?;
         let free = || {
             let taken = to.symlink_metadata();
             let may = taken.is_err() || replace && still.is_some() && taken.is_ok_and(|m| m.is_file());
@@ -375,7 +384,7 @@ impl Pipeline<'_> {
         let events = |e: Event| match e {
             Event::Progress(Stage::Blink, x) => (self.events)(Event::Progress(Stage::Render, up_to * 0.5 * x)),
             Event::Progress(_, x) => (self.events)(Event::Progress(Stage::Render, up_to * (0.5 + 0.5 * x))),
-            Event::Start(..) | Event::Note(_) => {}
+            _ => {}
         };
         let p = Pipeline { config: self.config, events: &events, stop: self.stop };
         p.blink(&mut t)?;
@@ -457,6 +466,7 @@ mod tests {
             rotate: false,
             roll: 0.0,
             apart: None,
+            way: None,
             verdict: if i == 1 { Verdict::auto("cloud".into()) } else { Verdict::keep() },
         };
         let scan = Scan { frames: (0..6).map(frame).collect(), ..Scan::default() };
@@ -474,6 +484,7 @@ mod tests {
             looks: s.looks.used(),
             frames: [0, 2, 3, 4].map(|i| s.frames[i].name.clone()).into(),
             at: 1,
+            fps: None,
         });
         let used = s.looks.used();
         s.close_versions(&used);

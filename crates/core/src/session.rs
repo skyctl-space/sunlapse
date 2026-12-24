@@ -5,6 +5,7 @@ use crate::crop::{self, Size};
 use crate::folder::Pictures;
 use crate::looks::{self, Looks, Used};
 use crate::scan::{Cut, Rules};
+use crate::start::{Earlier, Pair, Start};
 use crate::subject::{Subject, Turning};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,9 @@ pub struct Frame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apart: Option<[(f64, f64); 2]>,
     pub verdict: Verdict,
+    /// How SunLapse stacked it from a video. Without that it is the stack of another program, or only a rough one to begin with (ADR 0028).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<String>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -182,6 +186,8 @@ pub struct InVideo {
     pub frames: BTreeSet<String>,
     /// When it was made, in seconds since 1970.
     pub at: i64,
+    /// Its speed. Videos of earlier versions have that of the session.
+    pub fps: Option<f64>,
 }
 
 /// One stage of the work ahead.
@@ -225,6 +231,14 @@ pub struct Session {
     pub done: Vec<Done>,
     #[serde(default)]
     pub in_video: Option<InVideo>,
+    /// Where the adjustments in use came from, and what the day began with if that was another day's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Start>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<Pair>,
+    /// The adjustments of all videos so far, the latest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Earlier>,
     /// The size of the aligned pictures that are there. Sessions of earlier versions do not have it.
     #[serde(default)]
     pub aligned: Option<Size>,
@@ -297,6 +311,9 @@ impl Session {
             turning: scan.turning,
             done: vec![],
             in_video: None,
+            start: None,
+            last: None,
+            earlier: vec![],
             aligned: None,
             pace: BTreeMap::new(),
             dir: dir.into(),
@@ -332,6 +349,7 @@ impl Session {
         Session::update(&self.dir, |d| {
             d.done = self.done.clone();
             (d.in_video, d.aligned, d.pace) = (self.in_video.clone(), self.aligned, self.pace.clone());
+            d.earlier = self.earlier.clone();
             Ok(())
         })?;
         Ok(())
@@ -339,6 +357,13 @@ impl Session {
 
     /// A video made before the session remembered what is in it.
     fn adopt_video(&mut self) {
+        self.adopt_in_video();
+        if let Some(v) = self.in_video.clone().filter(|_| self.earlier.is_empty()) {
+            self.note_look(&v.looks, crate::start::name_of("").into(), v.at);
+        }
+    }
+
+    fn adopt_in_video(&mut self) {
         let Some(frames) = self.done(Stage::Render).map(|d| d.frames.clone()).filter(|_| self.in_video.is_none()) else { return };
         let key = |s: Stage| self.done(s).map(|d| d.key.clone()).unwrap_or_default();
         let (calibrate, finish) = (key(Stage::Calibrate), key(Stage::Finish));
@@ -346,7 +371,7 @@ impl Session {
         let same = finish == self.wanted(Stage::Finish);
         let looks = if same { self.looks.used() } else { Used::default() };
         let at = looks::changed_at(&self.dir.join(format!("SunLapse {}.mov", self.date))).unwrap_or(0);
-        self.in_video = Some(InVideo { calibrate, finish, looks, frames, at });
+        self.in_video = Some(InVideo { calibrate, finish, looks, frames, at, fps: None });
     }
 
     pub fn save(&self) -> Result<()> {
@@ -361,7 +386,9 @@ impl Session {
     pub fn rescan(&mut self, scan: crate::scan::Scan) {
         let old = std::mem::replace(&mut self.frames, scan.frames);
         for f in &mut self.frames {
-            if let Some(o) = old.iter().find(|o| o.name == f.name && o.verdict.by_user) {
+            let Some(o) = old.iter().find(|o| o.name == f.name) else { continue };
+            f.way = o.way.clone();
+            if o.verdict.by_user {
                 f.verdict = o.verdict.clone();
             }
         }
@@ -369,6 +396,22 @@ impl Session {
         self.skipped = scan.skipped;
         self.pictures = scan.pictures;
         (self.subject, self.colored, self.balance, self.sky, self.turning) = (scan.subject, scan.colored, scan.balance, scan.sky, scan.turning);
+        let even = self.light.even;
+        self.light = Light { even, ..Light::of(&self.frames, self.subject) };
+    }
+
+    /// Takes over a new scan after some rough pictures were replaced by stacks, made in the `way` that is given for each. What was decided on
+    /// the rough ones stays, or the video would not have the frames that one saw. Only one whose edge is lost now cannot stay.
+    pub fn take_stacks(&mut self, scan: crate::scan::Scan, way: &dyn Fn(&str) -> Option<String>) {
+        let old: BTreeMap<String, Frame> = self.frames.iter().map(|f| (f.name.clone(), f.clone())).collect();
+        self.rescan(scan);
+        for f in &mut self.frames {
+            let Some(o) = old.get(&f.name) else { continue };
+            f.way = way(&f.name);
+            if !o.verdict.keep || f.disc.is_some_and(|d| d.fitted) {
+                f.verdict = o.verdict.clone();
+            }
+        }
         let even = self.light.even;
         self.light = Light { even, ..Light::of(&self.frames, self.subject) };
     }
@@ -516,6 +559,7 @@ impl Session {
                 for f in self.frames.iter().filter(|f| frames.contains(&f.name)) {
                     parts.push(format!("{} {} {:.6e}", f.name, f.rotate, self.light.gain(&f.quality)).into_bytes());
                     parts.extend(f.more.iter().map(|e| format!("with {:?} {:?}", e.source.file_name(), e.times).into_bytes()));
+                    parts.extend(f.way.iter().map(|w| format!("stacked {w}").into_bytes()));
                     if stage == Stage::Align && self.turns() {
                         parts.push(format!("turned {:.3}", f.roll).into_bytes());
                     }
@@ -603,16 +647,20 @@ impl Session {
     pub fn seconds_each(&self, stage: Stage) -> f64 {
         self.pace.get(&self.pace_name(stage)).copied().unwrap_or(match stage {
             Stage::Finish if self.process().is_some() => 2.6,
-            Stage::Blink | Stage::Render => 0.2,
-            Stage::Align => 0.1,
-            Stage::Calibrate => 0.6,
-            Stage::Finish => 0.2,
+            Stage::Blink => 0.04,
+            Stage::Align => 0.03,
+            Stage::Calibrate | Stage::Render => 0.25,
+            Stage::Finish => 0.13,
         })
     }
 
     /// The work ahead, with the time it will take if it goes as fast as the last time.
     pub fn plan(&self) -> Vec<Step> {
-        let Some(first) = self.first_stale() else { return vec![] };
+        self.first_stale().map_or(vec![], |first| self.plan_from(first))
+    }
+
+    /// The same when everything from this stage on is made again.
+    pub fn plan_from(&self, first: Stage) -> Vec<Step> {
         let all = self.kept().count();
         Stage::ALL
             .into_iter()
@@ -816,14 +864,7 @@ impl Session {
         let bytes = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
         let _ = std::fs::remove_dir_all(self.dir.join(TRIES));
         if !files.is_empty() {
-            #[allow(unused_mut)]
-            let mut t = trash::TrashContext::default();
-            #[cfg(target_os = "macos")]
-            {
-                use trash::macos::{DeleteMethod, TrashContextExtMacos};
-                t.set_delete_method(DeleteMethod::NsFileManager);
-            }
-            t.delete_all(&files).context("could not move the files to the Trash")?;
+            crate::space::trash(&files)?;
         }
         for s in stages {
             if let Some(d) = s.folder() {
@@ -854,6 +895,7 @@ mod tests {
             rotate: false,
             roll: 0.0,
             apart: None,
+            way: None,
             verdict: Verdict::keep(),
         }
     }

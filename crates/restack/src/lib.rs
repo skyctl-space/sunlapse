@@ -6,7 +6,7 @@ pub mod alike;
 #[cfg(unix)]
 mod stacker;
 #[cfg(unix)]
-pub use stacker::{stack, trial, videos};
+pub use stacker::{rough, stack, stack_name, trial, videos};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};

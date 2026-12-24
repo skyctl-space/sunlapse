@@ -153,6 +153,7 @@ mod tests {
             rotate: false,
             roll: *roll,
             apart: None,
+            way: None,
             verdict: Verdict::keep(),
         };
         let scan = Scan { frames: all.iter().enumerate().map(frame).collect(), ..Scan::default() };

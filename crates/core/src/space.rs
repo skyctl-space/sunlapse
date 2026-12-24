@@ -49,6 +49,18 @@ pub fn on_internal_disk(p: &Path) -> Result<bool> {
     Ok(d == device(Path::new("/"))? || home.is_some_and(|h| device(&h).is_ok_and(|x| x == d)))
 }
 
+/// Moves files and folders to the Trash.
+pub fn trash(files: &[PathBuf]) -> Result<()> {
+    #[allow(unused_mut)]
+    let mut t = trash::TrashContext::default();
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        t.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    t.delete_all(files).context("could not move the files to the Trash")
+}
+
 /// Fails when the drive of a path is not connected. On a Mac, creating the folder would silently put it on the internal disk.
 pub fn check_mounted(p: &Path) -> Result<()> {
     if cfg!(windows) {

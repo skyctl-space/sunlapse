@@ -179,6 +179,18 @@ fn reveal(r: State<Shared>, date: &str, what: &str) -> Result<(), String> {
     hand_over(&f.map_err(|e| format!("{e:#}"))?, true)
 }
 
+/// Shows a copy of the video, or the folder with its files, in the file manager.
+#[tauri::command(async)]
+fn reveal_extra(r: State<Shared>, date: &str, file: &str) -> Result<(), String> {
+    hand_over(&review(&r)?.extra(date, file).map_err(|e| format!("{e:#}"))?, true)
+}
+
+/// Plays a copy of the video in the program that opens such files.
+#[tauri::command(async)]
+fn open_extra(r: State<Shared>, date: &str, file: &str) -> Result<(), String> {
+    hand_over(&review(&r)?.extra(date, file).map_err(|e| format!("{e:#}"))?, false)
+}
+
 /// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`, or `frame://localhost/logo?FILE`
 fn picture(r: &Shared, q: &Request<Vec<u8>>) -> Result<(&'static str, Vec<u8>), String> {
     review(r)?.at(q.uri().path(), q.uri().query().unwrap_or("")).map_err(|e| format!("{e:#}"))
@@ -198,7 +210,7 @@ fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
         own.insert(&item("settings", "Settings…", Some("CmdOrCtrl+,"))?, 3)?;
     }
     if let Some(help) = m.get(HELP_SUBMENU_ID).as_ref().and_then(|i| i.as_submenu()) {
-        help.append(&item("tour", "Show Me Around", None)?)?;
+        help.append(&item("help", "Help and Keys", None)?)?;
         help.append(&item("walkthrough", "Your First Timelapse", None)?)?;
         help.append(&item("guide", "SunLapse Guide", None)?)?;
         help.append(&PredefinedMenuItem::separator(app)?)?;
@@ -214,7 +226,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     let app = app.menu(menu).on_menu_event(|app, e| {
         let id = e.id().as_ref();
-        if let ("about" | "settings" | "tour" | "update", Some(w)) = (id, app.get_webview_window("main")) {
+        if let ("about" | "settings" | "help" | "update", Some(w)) = (id, app.get_webview_window("main")) {
             let _ = w.eval(format!("fromMenu('{id}')"));
         } else if PAGES.iter().any(|p| p.0 == id) {
             let _ = open_page(id);
@@ -259,8 +271,10 @@ fn main() {
             exported_in_pixinsight,
             open_in_pixinsight,
             open_page,
+            open_extra,
             open_video,
             reveal,
+            reveal_extra,
             update::look_for_update,
             update::update,
             #[cfg(target_os = "macos")]

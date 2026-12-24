@@ -182,15 +182,33 @@ fn lanes(dir: &Path) -> Vec<(Option<f64>, Vec<PathBuf>)> {
     let mut all: Vec<_> = folders.iter().map(|f| (told(f), stacks(f), f)).filter(|l| !l.1.is_empty()).collect();
     if all.iter().any(|l| l.0.is_none()) {
         // without notes the brightness has to tell
-        let level = |p: &PathBuf| {
-            let (w, h, d) = picture::read(p).ok()?;
-            Some(d.iter().step_by((w * h / 50_000).max(1)).filter(|v| v.is_finite()).map(|v| *v as f64).sum::<f64>())
-        };
-        all.sort_by_cached_key(|l| (level(&l.1[0]).unwrap_or(f64::MAX) as u64, l.2.clone()));
+        let light = brightness(&all.iter().map(|l| l.1[0].as_path()).collect::<Vec<_>>());
+        let mut order: Vec<_> = light.into_iter().zip(all).collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1 .2.cmp(b.1 .2)));
+        all = order.into_iter().map(|l| l.1).collect();
         return all.into_iter().map(|l| (None, l.1)).collect();
     }
     all.sort_by(|a, b| a.0.unwrap_or(0.0).total_cmp(&b.0.unwrap_or(0.0)).then_with(|| a.2.cmp(b.2)));
     all.into_iter().map(|l| (l.0, l.1)).collect()
+}
+
+/// How bright stacks of one round are beside each other. The recorder writes 0 where a long exposure is too bright, which is most of the
+/// Sun: only what all of them have is compared.
+fn brightness(stacks: &[&Path]) -> Vec<f64> {
+    const FEWEST: usize = 500;
+    let all: Vec<Vec<f32>> = stacks.iter().map(|p| picture::read(p).map_or(vec![], |p| p.2)).collect();
+    let n = all.iter().map(Vec::len).min().unwrap_or(0);
+    let step = (n / 200_000).max(1);
+    let shared: Vec<usize> = (0..n).step_by(step).filter(|i| all.iter().all(|d| d[*i] > 0.0 && d[*i].is_finite())).collect();
+    let sum = |d: &Vec<f32>| -> f64 {
+        let valid = |v: &f32| if v.is_finite() { *v as f64 } else { 0.0 };
+        match (d.is_empty(), shared.len() >= FEWEST && all.iter().all(|x| x.len() == n)) {
+            (true, _) => f64::MAX,
+            (_, true) => shared.iter().map(|i| valid(&d[*i])).sum(),
+            _ => d.iter().map(valid).sum::<f64>() / d.len() as f64,
+        }
+    };
+    all.iter().map(sum).collect()
 }
 
 /// The longer exposures of the same round, and how many times longer each one is.
@@ -222,6 +240,8 @@ struct Read {
     /// A small copy when the whole disc of the Sun is in the picture, to see how the field turns.
     small: Option<Reduced>,
     colored: bool,
+    /// Made of a handful of frames: a rough picture of a video that is not stacked yet.
+    rough: bool,
     /// Its brightness in red, green and blue.
     tint: Option<[f64; 3]>,
     /// The sky in the three colors.
@@ -464,6 +484,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
             roll: 0.0,
             apart,
             verdict: Verdict::keep(),
+            way: None,
             name,
             more,
         },
@@ -477,6 +498,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
         free_radius,
         small,
         colored,
+        rough: card("NFRAMES").and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n <= ROUGH),
         tint,
         dark,
         outline,
@@ -594,6 +616,9 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     }
     ensure!(!reads.is_empty(), "none of the {} stacks could be read; the last one: {}", files.len(), skipped.last().map_or("", |s| &s.1));
     drop_other_scales(&mut reads, &mut skipped);
+    if loose {
+        drop_strays(&mut reads, &mut skipped, dir);
+    }
     let pictures = loose.then(|| arrange(&mut reads, dir, rules));
     if !loose {
         reads.sort_by(|a, b| a.frame.time.total_cmp(&b.frame.time));
@@ -624,6 +649,20 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     drop_bumps(&mut frames, rules);
     drop_misfits(&mut frames, rules);
     Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, turning, eclipse })
+}
+
+/// Pictures without a time, when all others have one.
+fn drop_strays(reads: &mut Vec<Read>, skipped: &mut Vec<(String, String)>, dir: &Path) {
+    let missing = reads.iter().filter(|r| r.header.is_none()).count();
+    let odd = if missing <= reads.len().div_ceil(20) && reads.len() >= 10 {
+        // the headers tell the times: those without are the strays
+        (0..reads.len()).filter(|i| reads[*i].header.is_none()).collect()
+    } else {
+        folder::strays(&reads.iter().map(|r| r.frame.name.as_str()).collect::<Vec<_>>(), dir)
+    };
+    for i in odd.into_iter().rev() {
+        skipped.push((reads.remove(i).frame.name, "it does not tell when it was taken, as all others do".to_string()));
+    }
 }
 
 /// Frames from another part of the sensor are aligned like the rest, but not those where the disc has another size: they are from another
@@ -722,15 +761,32 @@ fn by_neighbours(reads: &mut [Read]) {
     }
 }
 
+/// So many stacks of one kind are enough to be judged among themselves.
+const KIND: usize = 5;
+/// A stack of no more frames than this is a rough one.
+const ROUGH: usize = 12;
+
+fn judge(measures: impl Iterator<Item = Option<Measure>>, reads: &[Read]) -> Vec<Option<measure::Grade>> {
+    let input: Vec<GradeInput> = measures.zip(reads).map(|(measure, r)| GradeInput { measure, exposure_us: r.exposure_us, gain: r.gain }).collect();
+    measure::grade_folder(&input)
+}
+
 fn grade(reads: &mut [Read], rules: &Rules, subject: Subject) {
     if subject == Subject::Moon {
         by_neighbours(reads);
     }
-    let input: Vec<GradeInput> = reads.iter().map(|r| GradeInput { measure: r.measure, exposure_us: r.exposure_us, gain: r.gain }).collect();
+    // the noise of a rough picture looks sharp: beside it every real stack would be called soft, so each kind is judged among its own
+    let rough = reads.iter().filter(|r| r.rough).count();
+    let grades = if rough.min(reads.len() - rough) >= KIND {
+        let of = |rough: bool| judge(reads.iter().map(|r| if r.rough == rough { r.measure } else { None }), reads);
+        of(true).into_iter().zip(of(false)).map(|(a, b)| a.or(b)).collect()
+    } else {
+        judge(reads.iter().map(|r| r.measure), reads)
+    };
     let mut levels: Vec<f64> = reads.iter().filter_map(|r| r.measure.as_ref()).map(|m| m.level).collect();
     levels.sort_by(f64::total_cmp);
     let normal = levels.get(levels.len() / 2).copied().unwrap_or(0.0);
-    for (r, g) in reads.iter_mut().zip(measure::grade_folder(&input)) {
+    for (r, g) in reads.iter_mut().zip(grades) {
         let (Some(g), Some(m)) = (g, &r.measure) else { continue };
         let (grade, reason) = really_dark(g.grade, &g.reason, m.level / normal);
         if rules.discard.iter().any(|d| d == grade) {
@@ -1056,11 +1112,13 @@ mod tests {
                 let lanes = r#"[{"name":"Long one","exposure_us":54136.0},{"name":"disc","exposure_us":6767.0}]"#;
                 std::fs::write(rec.join("session.json"), format!(r#"{{"details":{{"lanes":{lanes}}}}}"#)).unwrap();
             }
-            for (lane, level, rounds) in [("disc", 100.0, 1..4), ("Long_one", 800.0, 1..3)] {
+            // the recorder writes 0 where the long exposure is too bright: over all it has less light
+            let picture = |level: f32, masked: usize| (0..80 * 80).map(|i| if i < masked { 0.0 } else { level }).collect::<Vec<f32>>();
+            for (lane, light, rounds) in [("disc", picture(100.0, 0), 1..4), ("Long_one", picture(800.0, 5800), 1..3)] {
                 std::fs::create_dir_all(st.join(format!("lane-{lane}"))).unwrap();
                 for c in rounds {
                     let p = st.join(format!("lane-{lane}/stack_{lane}_c{c:03}.fits"));
-                    sunlapse_stacks::fits::write(&p, 8, 8, &[level; 64], true, &[]).unwrap();
+                    sunlapse_stacks::fits::write(&p, 80, 80, &light, true, &[]).unwrap();
                     std::fs::write(p.with_file_name(format!("._stack_{lane}_c{c:03}.fits")), b"x").unwrap();
                 }
             }

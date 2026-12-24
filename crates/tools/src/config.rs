@@ -56,6 +56,12 @@ pub fn list(folders: &[PathBuf]) -> toml_edit::Value {
     folders.iter().map(|p| p.to_string_lossy().to_string()).collect::<toml_edit::Array>().into()
 }
 
+/// The name of the settings' folder. An app that is only for trying something gets another one when it is built.
+const FOLDER: &str = match option_env!("SUNLAPSE_FOLDER") {
+    Some(f) => f,
+    None => "sunlapse",
+};
+
 impl Config {
     pub fn path() -> PathBuf {
         let var = |n: &str| std::env::var_os(n).map(PathBuf::from);
@@ -63,7 +69,7 @@ impl Config {
             return p;
         }
         let folder = if cfg!(windows) { var("APPDATA") } else { var("XDG_CONFIG_HOME") };
-        folder.unwrap_or_else(|| var("HOME").unwrap_or_default().join(".config")).join("sunlapse").join("config.toml")
+        folder.unwrap_or_else(|| var("HOME").unwrap_or_default().join(".config")).join(FOLDER).join("config.toml")
     }
 
     pub fn load() -> Result<Config> {
@@ -222,6 +228,12 @@ fn richest(sources: Vec<PathBuf>, date: &str) -> Option<PathBuf> {
 pub fn days_of(source: &Path) -> Vec<(String, usize)> {
     let days = std::fs::read_dir(source.join("stacks")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string());
     days.filter(|d| is_day(d)).filter_map(|d| scan::find_target(source, &d, None).ok().map(|t| (d, scan::stacks_in(&t).len()))).collect()
+}
+
+/// Where the sessions go when nobody chose a folder: beside the films of the user.
+pub fn usual_sessions() -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
+    Some(home.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" }).join("SunLapse"))
 }
 
 /// The free bytes of the disk that a folder is on.
