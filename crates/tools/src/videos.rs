@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
+#[cfg(unix)]
 use sunlapse_core::fits;
 use sunlapse_core::folder;
 use sunlapse_core::session::{Frame, Session};
@@ -50,6 +51,7 @@ const FILE: &str = "sunlapse.json";
 /// In the folder of the stacks: one folder for each way, with what is stacked and not in its place yet.
 const WAYS: &str = ".ways";
 /// The way to begin with: right or nearly so on every night that was tried.
+#[cfg(unix)]
 const USUAL: How = How { keep: 0.2, patches: true };
 /// Seconds for a video of a planet with some thousand frames on an M-series Mac.
 const EACH: f64 = 4.2;
@@ -111,6 +113,7 @@ pub fn update<T>(stacks: &Path, f: impl FnOnce(&mut Made) -> Result<T>) -> Resul
 }
 
 /// How far `other` lies beside `one`: every stack of a video is aligned on another of its frames.
+#[cfg(unix)]
 fn beside(one: &Path, other: &Path) -> Result<(f64, f64)> {
     let plane = |p: &Path| -> Result<(usize, usize, Vec<f32>)> {
         let (w, h, d) = fits::read(p)?;

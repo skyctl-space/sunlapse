@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use sunlapse_core::canvas::{shrink, Canvas};
 use sunlapse_core::fits;
 use sunlapse_core::session::{fingerprint, Frame, Session, Stage};
@@ -112,6 +112,29 @@ pub struct Drafts {
     /// Which work is the last that was asked for. The others end.
     turn: AtomicUsize,
     pool: OnceLock<Option<rayon::ThreadPool>>,
+    looks: Mutex<Looks>,
+}
+
+/// Single frames that someone is looking at: they come first.
+#[derive(Default)]
+struct Looks {
+    now: usize,
+    last: Option<Instant>,
+}
+
+/// So long after the last look the draft goes on, and it never waits longer than the second time for its next frame.
+const PAUSE: Duration = Duration::from_millis(300);
+const LONGEST: Duration = Duration::from_millis(1500);
+
+/// While it is there, the draft waits.
+pub struct Look<'a>(&'a Drafts);
+
+impl Drop for Look<'_> {
+    fn drop(&mut self) {
+        let mut l = crate::lock(&self.0.looks);
+        l.now -= 1;
+        l.last = Some(Instant::now());
+    }
 }
 
 fn stamp(p: &Path) -> String {
@@ -350,6 +373,23 @@ impl Drafts {
         d.json()
     }
 
+    /// To be held while a single frame is made.
+    pub fn look(&self) -> Look<'_> {
+        crate::lock(&self.looks).now += 1;
+        Look(self)
+    }
+
+    fn wait(&self, go_on: &dyn Fn() -> bool) {
+        let begun = Instant::now();
+        let looking = || {
+            let l = crate::lock(&self.looks);
+            l.now > 0 || l.last.is_some_and(|t| t.elapsed() < PAUSE)
+        };
+        while go_on() && begun.elapsed() < LONGEST && looking() {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
     fn work(&self, turn: usize, job: &Job, at: usize) {
         let s = &job.session;
         let mine = || self.turn.load(Ordering::Relaxed) == turn;
@@ -365,6 +405,7 @@ impl Drafts {
             if !mine() || self.lock().as_ref().is_some_and(|d| same(d, i) && d.small[i].is_some()) {
                 return;
             }
+            self.wait(&mine);
             let r = read(s, &s.frames[i], job.canvas.as_ref(), job.k).map(Arc::new).map_err(|e| format!("{e:#}"));
             if let Some(d) = self.lock().as_mut().filter(|d| same(d, i)) {
                 d.small[i] = Some(r);
@@ -375,6 +416,7 @@ impl Drafts {
             if !mine() || self.lock().as_ref().is_some_and(there) {
                 return;
             }
+            self.wait(&mine);
             let Some(c) = &job.canvas else { return };
             let Some(d) = aligned(s, c, job.k, i, &small) else { return };
             let size = c.small(job.k);
