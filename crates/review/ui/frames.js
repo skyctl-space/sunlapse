@@ -97,9 +97,9 @@ function timeline() {
   });
   for (const t of s.flips) {
     const i = s.frames.findIndex(f => f.clock === t); if (i < 0) continue;
-    const note = 'turned from here', wide = g.measureText(note).width + 6, x = i * d + 4 + wide > w ? i * d - wide : i * d + 5;
-    g.fillStyle = '#161616cc'; g.fillRect(x - 2, 0, wide, 13); g.fillStyle = '#cfcfcf'; for (let y = 0; y < low; y += 6) g.fillRect(i * d, y, 1, 3);
-    g.fillText(note, x, 13);
+    g.fillStyle = '#cfcfcf'; for (let y = 0; y < low; y += 6) g.fillRect(i * d, y, 1, 3);
+    const note = 'turned from here', wide = g.measureText(note).width + 6, x = [i * d + 5, i * d - wide].find(x => x >= 0 && x + wide <= w && !s.frames.some((f, k) => isMarked(f) && (k + 1) * d > x - 4 && k * d < x + wide));
+    if (x != null) g.fillText(note, x, 13);                // where no dot is
   }
   g.fillStyle = '#fff'; g.fillRect(clamp((at + .5) * d - 1, 0, w - 2), 0, 2, h - 14);
 }

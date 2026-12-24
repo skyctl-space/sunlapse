@@ -7,12 +7,15 @@ const stations = () => [...(s ? s.videos?.new : opening?.videos) ? ['stacks'] : 
 const isBusy = () => work.running && !(work.trying && work.doing);
 const runsHere = () => isBusy() && !work.trying && !work.export && !work.opening && s?.date === work.date;
 const stepOf = id => s.plan.steps.find(x => x.id === id) ?? {};
-const copiesAndFiles = (e = s.extras) => e.copies.length && e.files ? 'copies and files' : e.files ? 'files' : e.copies.length === 1 ? 'copy' : 'copies';
+/** The copies and files that are not made yet, or not as they are wanted now. */
+const lacking = () => [s.extras.copies.filter(c => !c.current).length, !!s.extras.files && !s.extras.files.current];
+const copiesAndFiles = () => { const [c, f] = lacking(); return c && f ? `${c === 1 ? 'copy' : 'copies'} and files` : f ? 'files' : c === 1 ? 'copy' : 'copies'; };
 
 /** What is decided but not in the video yet, by the station where that was. */
 function news() {
   const n = {}; if (!s?.video) return n;
-  const x = s.extras, more = [x.copies.some(c => !c.current) && (x.copies.length === 1 ? 'a copy' : 'copies'), x.files && !x.files.current && 'files'];
+  // with another video the copies are made again, too: that is no news then
+  const x = s.extras, wanted = e => !e.current && (!stepOf('video').todo || !(e.file ?? e.folder)), c = x.copies.filter(wanted).length, more = [c === 1 ? 'a copy' : c && 'copies', x.files && wanted(x.files) && 'files'];
   if (stepOf('stack').todo && stepOf('stack').frames >= stepOf('stack').of) n.stacks = 'another way of stacking';
   if (s.frames.some(f => f.in_video !== f.verdict.keep)) n.frames = 'other frames';
   if (differs()) n.look = 'another look';
@@ -23,7 +26,7 @@ function news() {
 
 // ---- the stations and the button --------------------------------------------------------------------------------------------------
 function says(id) {
-  const w = s.extras, copies = wants.copies.length;
+  const copies = wants.copies.length;
   switch (id) {
     case 'stacks': return howName(s.videos.how);
     case 'frames': return `${kept().length} of ${s.frames.length}`;
@@ -39,11 +42,11 @@ function button() {
   if (!s) return { id: 'wait', name: 'Make the video', off: true, sub: '…' };
   if (isBusy() && !work.trying) {
     const other = work.date !== s.date;
-    return { id: 'stop', name: stopping ? 'Stopping…' : 'Stop', off: stopping, title: other ? 'One at a time: this day’s video can be started when the other one is ready' : work.export ? 'Ends the saving' : 'What is finished is kept, and the next start goes on from there', sub: work.opening ? 'reading the pictures' : `${other ? `${called(work.date)}, ` : ''}${leftSays()}` };
+    return { id: 'stop', name: stopping ? 'Stopping…' : 'Stop', off: stopping, title: other ? 'One at a time: this day’s video can be started when the other one is ready' : work.export ? 'Ends the saving' : 'What is finished is kept, and the next start goes on from there', sub: work.opening ? 'reading the pictures' : `${leftSays()}${other ? `, ${shortDay(work.date)}` : ''}` };
   }
   const p = s.plan; if (!p.todo && !unsaved && !loose) return null;
   const only = p.steps.every(x => x.todo === (x.id === 'more'));
-  return { id: 'run', name: !s.video ? 'Make the video' : only ? `Make ${s.extras.copies.length && s.extras.files ? '' : 'the '}${copiesAndFiles()}` : 'Update the video', off: isBusy() || !kept().length, title: isBusy() ? 'One moment: PixInsight colors one frame' : !kept().length ? 'All frames are left out' : `${CMD}+Return`, sub: about(p.seconds) };
+  return { id: 'run', name: !s.video ? 'Make the video' : only ? `Make ${lacking().every(Boolean) ? '' : 'the '}${copiesAndFiles()}` : 'Update the video', off: isBusy() || !kept().length, title: isBusy() ? 'One moment: PixInsight colors one frame' : !kept().length ? 'All frames are left out' : `${CMD}+Return`, sub: about(p.seconds) };
 }
 function path() {
   const nav = $('path'); nav.hidden = !s && !opening; if (nav.hidden) return;
@@ -69,17 +72,23 @@ function station(id) {
 }
 
 // ---- the sentence, and what will be made --------------------------------------------------------------------------------------------
+/** What a start makes again of a finished day. */
+function again() {
+  const todo = ['stack', 'align', 'sharpen', 'color'].map(stepOf).filter(x => x.todo), [first, ...rest] = todo, all = x => x.frames >= x.of, z = s.size.aligned, w = word(), n = first?.frames;
+  if (!first) return stepOf('video').todo ? 'Only the video is made again.' : `Only the ${copiesAndFiles()} ${copiesAndFiles() === 'copy' ? 'is' : 'are'} made. The video stays.`;
+  if (all(first)) return { stack: 'With new stacks everything is made again.', align: `${z && (Math.abs(z.w - s.size.now.w) > 2 || Math.abs(z.h - s.size.now.h) > 2) ? 'The picture gets another size, so everything' : 'Everything'} is made again.`, sharpen: 'All but the alignment is made again.', color: 'Only color and video are made again.' }[first.id];
+  if (rest.some(all)) return `${count(n, w)} ${n === 1 ? 'has' : 'have'} to be ${{ stack: 'stacked', align: 'aligned', sharpen: 'sharpened' }[first.id]}, then ${first.id === 'sharpen' ? 'color and video are' : 'the rest is'} made again.`;
+  return `Only ${n === 1 ? `this ${w}` : `these ${n} ${w}s`} and the video are made.`;
+}
 function sentence() {
   if (!s) return opening ? ['SunLapse reads everything and makes a small draft. There is nothing to do yet.'] : [homeSays()];
-  const p = s.plan, night = s.videos?.new, w = word(), full = id => stepOf(id).todo && stepOf(id).frames >= stepOf(id).of, bad = those(rejected).length, out = s.frames.length - kept().length, copies = wants.copies.length;
+  const p = s.plan, night = s.videos?.new, w = word(), bad = those(rejected).length, out = s.frames.length - kept().length, copies = wants.copies.length;
   if (work.running && work.opening && work.date === s.date) return ['The pictures are read again. Then the draft is made anew.'];
   if (runsHere()) return [begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'Everything is being made now, without more questions. You can look around meanwhile.'];
   if (work.running && work.export && work.exports !== 'still') return [`${work.exports === 'pictures' ? 'The files are' : 'The copy is'} being saved in ${nameOf(folderOf(work.export))}.`];
   if (isFinding() && work.date === s.date) return [`SunLapse tries 12 ways of stacking on five of the videos, ${leftSays()}. You can go on meanwhile. Starting the video ends it.`];
   if (s.video && p.todo) {
-    const n = Object.values(news()), z = s.size.aligned, size = z && (Math.abs(z.w - s.size.now.w) > 2 || Math.abs(z.h - s.size.now.h) > 2), some = stepOf('align').frames;
-    return [`Not in the video yet: ${listed(n)}. ` + (full('stack') ? 'With new stacks everything is made again.' : full('align') ? size ? 'The picture gets another size, so everything is made again.' : 'Everything is made again.' : full('sharpen') ? 'All but the alignment is made again.' : full('color') ? 'Only color and video are made again.'
-      : stepOf('align').todo || stepOf('sharpen').todo || stepOf('color').todo ? `Only ${some === 1 ? `this ${w}` : some ? `these ${some} ${w}s` : `some ${w}s`} and the video are made.` : stepOf('video').todo ? 'Only the video is made again.' : `Only the ${copiesAndFiles()} ${s.extras.copies.length + !!s.extras.files === 1 && !s.extras.files ? 'is' : 'are'} made. The video stays.`)];
+    return [`Not in the video yet: ${listed(Object.values(news()))}. ${again()}`];
   }
   if (tab === 'done') return ['Your video is ready. To change something, go to Frames, Look or Video. Nothing is made until you say so.'];
   if (s.video) return [{ frames: 'Leave frames out or take them back. You see at once what that means for the video.', look: 'Change the look. The video keeps the old one until you update it.', video: 'Another speed, a copy, or files for other programs.', stacks: 'Other stacks make everything again.' }[tab]];
@@ -105,6 +114,7 @@ function guide() {
 }
 
 // ---- the work ---------------------------------------------------------------------------------------------------------------------
+const STOPPED = 'Stopped. What is finished is kept, and the next start goes on from there.';
 let begun = null, stopping = false, timer = 0, startedAt = 0; // begun: which day, what was decided for it then, where the user was, and how many frames it had
 /** All that the user decided for the video. A start takes in the pictures that came since, which is no decision. */
 const decided = () => JSON.stringify([s.frames.flatMap(f => f.verdict.by_user ? [f.name, f.verdict.keep] : []), saved.sharpening, saved.color, s.fps, wantsOf(s), s.videos?.how, s.field?.back, s.colors?.joined, s.average?.minutes, s.subject]);
@@ -146,7 +156,7 @@ async function over(was) {
   if (opening?.reads && w.opening) { const last = opening.back; opening = null; if (well || last) return open(well ? w.date : last); refresh(); return loadDays(); }
   if (!here) {
     if (!s) loadDays();
-    if (well && !w.trying && !w.opening) toast(`The video of ${called(w.date)} is ready`, ['Open', () => open(w.date)]);
+    if (!w.trying && !w.opening) { if (well) toast(`The video of ${called(w.date)} is ready`, ['Open', () => open(w.date)]); else if (w.stopped) toast(STOPPED); }
     begun = null; return;
   }
   turn++; if (!(was.trying && was.doing)) edition++;       // a trial stack changes nothing of what is shown now
@@ -156,7 +166,7 @@ async function over(was) {
     refresh(); return tryStack();
   }
   if (w.opening) { forget(); refresh(); return; }
-  if (w.stopped) toast('Stopped. What is finished is kept, and the next start goes on from there.');
+  if (w.stopped) toast(STOPPED);
   else if (well) {
     const more = begun ? s.frames.length - begun.frames : 0, came = more > 0 ? `${count(more, 'new picture')} ${more === 1 ? 'is' : 'are'} in it` : '';
     if (begun?.sign === decided() && begun.tab === tab && !unsaved && !isOpen()) { station('done'); if (came) toast(came); } else toast(`Your video is ready${came && `. ${came}`}`, ['Show', () => station('done')]);
