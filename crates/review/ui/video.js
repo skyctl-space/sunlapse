@@ -2,6 +2,8 @@
 // What is made: the video and its speed, copies of it in other sizes, and its pictures as files; one frame alone; and the panel Finished.
 const SIZES = [['For a phone', 1080, 1920], ['Upright post', 1080, 1350], ['Square', 1080, 1080], ['Wide', 1920, 1080], ['4K', 3840, 2160]];
 const sizeName = c => SIZES.find(z => z[1] === c.width && z[2] === c.height)?.[0];
+/** Each copy has a name of its own: with several of one size, the second and the next ones have a number. */
+const nameOfCopy = i => { const name = c => sizeName(c) ?? 'Own size', n = name(wants.copies[i]), k = wants.copies.slice(0, i + 1).filter(c => name(c) === n).length; return k > 1 ? `${n} (${k})` : n; };
 const even = n => clamp(Math.round(n / 2) * 2, 64, 8192);
 const STEPS = [['aligned', 'Aligned', 'The light as it was recorded, linear, on the same place in every frame. For your own sharpening.'], ['sharpened', 'Sharpened', 'With the sharpening of your look, before its color. For your own color.'], ['finished', 'Finished', 'As in the video, with its color. For small corrections, or for showing it.']];
 
@@ -185,7 +187,7 @@ PANELS.video = {
     const w = wants, n = kept().length, len = el('span', { className: 'soft' }), used = new Set(), range = el('input', { type: 'range', min: 3, max: 60, step: 1, aria: { label: 'Frames a second' }, data: { id: 'speed' }, oninput: () => setPace(+range.value) }), out = el('output'), last = (mem.copies ?? []).filter(c => c.width);
     syncs.push(() => { range.value = s.fps; range.style.setProperty('--at', clamp((s.fps - 3) / 57, 0, 1)); out.textContent = `${s.fps} a second`; len.textContent = `${lengthNow()} long`; });
     const row = (name, width, height, i) => {
-      const c = i >= 0 ? w.copies[i] : null, on = active === i && !!c, box = el('input', { type: 'checkbox', checked: !!c, aria: { label: `${name}, ${sized(width, height)}` }, data: { id: `copy ${name} ${i >= 0 ? i : ''}` }, onchange: () => box.checked ? addCopy(freshCopy(width, height)) : removeCopy(i) });
+      const c = i >= 0 ? w.copies[i] : null, on = active === i && !!c, box = el('input', { type: 'checkbox', checked: !!c, aria: { label: `${name}, ${sized(width, height)}` }, data: { id: `copy ${name}` }, onchange: () => box.checked ? addCopy(freshCopy(width, height)) : removeCopy(i) });
       if (c) used.add(i);
       return el('div', { className: 'copy' + (on ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' }, box, el('span', { textContent: name }), el('span', { className: 'soft num', textContent: sized(width, height) })), el('span', { className: 'gap' }), c && !on && flat('Show', 'show copy ' + i, () => openCopy(i), { aria: { label: `Show the part of the copy ${name}` } })), on && el('div', { className: 'inside' }, within('copy', () => copyRows(c))));
     };
@@ -194,7 +196,7 @@ PANELS.video = {
       text(`The full video is always made: ${pixels({ w: filmSize()[0], h: filmSize()[1] })}, every frame, nothing cut.`),
       el('label', { className: 'slide pace' }, el('span', { textContent: 'Speed' }), range, out),
       group('Make copies, too', !w.copies.length && last.length > 0 && flat(`As last time: ${listed(last.map(c => lower(sizeName(c) ?? sized(c.width, c.height))))}`, 'copies last', () => { wanted('the copies', x => { x.copies = last.map(c => ({ ...PLAIN, ...copyOf(c), x: .5, y: .5 })); active = 0; }); panel(); refresh(); }),
-        presets, w.copies.map((c, i) => !used.has(i) && row(sizeName(c) ? `${sizeName(c)}, one more` : 'Own size', c.width, c.height, i)), flat('Another size…', 'copy own', () => addCopy({ width: 1600, height: 1200, ...PLAIN }))),
+        presets, w.copies.map((c, i) => !used.has(i) && row(nameOfCopy(i), c.width, c.height, i)), flat('Another size…', 'copy own', () => addCopy({ width: 1600, height: 1200, ...PLAIN }))),
       group('For PixInsight and other programs', el('div', { className: 'copy' + (active === 'files' && w.files ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' },
         el('input', { type: 'checkbox', checked: !!w.files, data: { id: 'files' }, onchange: e => { const on = e.target.checked; wanted('the files', x => { x.files = on ? { ...FRESH_FILES } : null; active = on ? 'files' : x.copies.length ? 0 : null; }); panel(); refresh(); } }),
         el('span', { textContent: `All ${n} frames as files` }), el('span', { className: 'soft num', textContent: bytes(n * oneBytes(w.files ?? FRESH_FILES)) })), el('span', { className: 'gap' }), w.files && active !== 'files' && flat('Show', 'show files', () => openCopy('files'))), w.files && active === 'files' && el('div', { className: 'inside' }, within('files', filesRows))),
