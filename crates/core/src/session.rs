@@ -719,13 +719,14 @@ impl Session {
         Ok(())
     }
 
-    /// Averages the pictures of a new day of a planet, if they are close enough together: two on each side then lie within two minutes.
+    /// Averages the pictures of a new day of a planet, if one on each side lies within a minute. Longer blurs the shadow of a moon and small
+    /// spots, and sharpening does not bring them back.
     pub fn average_if_dense(&mut self) {
         let times: Vec<f64> = self.kept().map(|f| f.time).collect();
         let apart = median(times.windows(2).map(|t| t[1] - t[0]).collect());
         let told = self.rules.minutes.is_some() || !self.is_numbered();
-        if self.subject == Subject::Planet && self.rules.average.is_none() && told && times.len() > 4 && (1.0..=60.0).contains(&apart) {
-            self.rules.average = Some(2.0);
+        if self.subject == Subject::Planet && self.rules.average.is_none() && told && times.len() > 4 && (1.0..=50.0).contains(&apart) {
+            self.rules.average = Some(1.0);
         }
     }
 
@@ -1069,6 +1070,32 @@ mod tests {
         assert_eq!(s.realign_gain(), 0.0);
         s.decide(&[5], false, "bump");
         assert!(s.realign_gain() > 0.5);
+    }
+
+    #[test]
+    fn a_planet_begins_averaged_if_its_pictures_are_close_together() {
+        let begins = |subject, apart: f64| {
+            let mut s = session("average");
+            s.subject = subject;
+            s.frames.iter_mut().enumerate().for_each(|(i, f)| f.time = i as f64 * apart);
+            s.average_if_dense();
+            s.averages()
+        };
+        assert_eq!(begins(Subject::Planet, 40.0), Some(1.0));
+        // no neighbor within a minute; no times; not a planet
+        assert_eq!((begins(Subject::Planet, 70.0), begins(Subject::Planet, 0.0), begins(Subject::Sun, 40.0)), (None, None, None));
+    }
+
+    #[test]
+    fn leaving_a_frame_out_makes_the_averages_again() {
+        for (minutes, still_good) in [(0.0, true), (1.0, false)] {
+            let mut s = session("averaged");
+            s.subject = Subject::Planet;
+            s.set_average(minutes).unwrap();
+            built(&mut s);
+            s.decide(&[5], false, "smudge");
+            assert_eq!(s.is_current(Stage::Align), still_good, "{minutes}");
+        }
     }
 
     #[test]

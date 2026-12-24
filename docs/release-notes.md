@@ -2,7 +2,7 @@
 
 - **See them apart.** *Show* has only the disc, or only what is outside, on the screen while you adjust. The video always has both.
 - **Sharper planets, in their own color.** Red and blue are laid on green, where the air pulled them apart. Noise is taken out before the sharpening. Wavelets make details stronger by their size. Jupiter, Saturn and the others get their published color by themselves, on a black sky. Days you made before stay as they are.
-- **Less noise in planets.** Each picture is averaged with those of two minutes before and after it, with the rotation of Jupiter or Mars taken out. You can sharpen more, and the video is calmer.
+- **Less noise in planets.** Each picture is averaged with those of a minute before and after it, with the rotation of Jupiter or Mars taken out. You can sharpen more, and the video is calmer.
 - **Stacks from your videos.** Open a folder of SER videos, and SunLapse stacks them first, on a Mac for now. It finds out how many frames to keep, and you can stack them again another way. [How it works](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#stacks-from-videos).
 - **Frames of different sizes in one day.** If you changed the camera's area while recording, all frames are used that cover the picture. The others are listed, and you can take them back for a smaller picture.
 - **Several exposures become one picture.** Record the Sun in SkyCtl with *+ Prominence*, or the Moon with *HDR lanes*, and SunLapse puts the exposures of each round together. [How to record them](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#several-exposures). This is new and was tried on few real recordings, so tell us how yours come out.
