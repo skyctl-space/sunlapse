@@ -34,8 +34,7 @@ function needed() {
   return m === 'old' ? [askFor(film), now] : m === 'split' ? [now, askFor(film)] : [now];
 }
 const present = () => s && saved ? sets.get(askFor(saved)) : null;
-/** Whether the draft has read this frame, so that a small picture of it can be made with any adjustments. */
-const isRead = i => { const d = present(); return !!d && (d.ready.has(i) || !d.reading); };
+const read = new Set();                                    // the frames of which a small picture can be made with any adjustments
 /** Has them made, one after the other, and looks how far they are. */
 function draft(wait = 0) { clearTimeout(drafter); drafter = setTimeout(draftStep, wait); }
 async function draftStep() {
@@ -48,6 +47,8 @@ async function draftStep() {
   if (s?.date !== date) return draft();
   if (!v) return;                                          // the next change asks again
   if (v.error) fail(v.error);
+  if (v.reading && read.size === s.frames.length) read.clear(); // they are read again
+  for (const i of v.reading ? v.ready : s.frames.keys()) read.add(i);
   asked = q; sets.delete(q); sets.set(q, { ...v, show: JSON.parse(q).show, ready: new Set(v.ready), missing: new Set(v.missing), turn: mine }); drop(sets, 4);
   if (roll && (v.ready.length || !v.running)) { roll = false; if (v.ready.length && !calm.matches) play(true); }
   if (!playing) { show(); see(); }
@@ -89,12 +90,14 @@ function source(i, large, old) {
   const l = old ? film : look;
   if (withPixInsight(l) && !unsaved && made(i, old ? s.keys.video?.processed : s.keys.new.processed)) return { ...filed(i, large), kind: 'tried' };
   if (large) { const p = live(i, l, true); return broken.has(p.key) ? filed(i, true) ?? recorded(i, true) : p; }
-  const d = sets.get(askFor(old ? film : saved)), k = d && !d.running && !d.ready.has(i) ? -1 : nearest(d, i);
-  if (k >= 0) return pictureOf(k, 'draft', 'draft', false, 'draft', d.id);
-  if (d && !d.running) return filed(i, false) ?? recorded(i, false);
-  const last = [...sets.values()].reverse().find(d => d.show === step() && d.ready.size), j = nearest(last, i); // until the new one is there
-  return j < 0 ? null : pictureOf(j, 'draft', 'draft', false, 'draft', last.id);
+  const d = sets.get(askFor(old ? film : saved)), has = !!d?.ready.has(i);
+  if (d && !d.running && !has) return filed(i, false) ?? recorded(i, false);
+  if (!playing && read.has(i) && (!has || partly())) return live(i, l, false);
+  return drafted(nearest(d, i), d) ?? former(i);
 }
+const drafted = (i, d) => i < 0 ? null : pictureOf(i, 'draft', 'draft', false, 'draft', d.id);
+/** A frame as it was before the look was changed: it is there at once. */
+function former(i) { const d = [...sets.values()].reverse().find(d => d.show === step() && d.ready.size); return drafted(nearest(d, i), d); }
 
 const caches = { quick: { blobs: new Map(), maps: new Map(), keep: [1700, 64] }, large: { blobs: new Map(), maps: new Map(), keep: [40, 14] } };
 const cacheOf = p => caches[p.large ? 'large' : 'quick'];
@@ -146,7 +149,8 @@ function show() {
   if (unsaved) return nudge();
   const l = layer(at, true);
   if (ready(l)) { clearTimeout(still); coming = ''; waits = false; return put(l); }
-  const q = layer(at, false), sign = q?.sign;
+  const i = at, q = layer(i, false), sign = q?.sign, old = q?.main.kind === 'live' && drawn?.i !== i && former(i);
+  if (old) { const o = { i, main: old, old: null, sign: old.key }; load(o).then(() => { if (s && !playing && at === i && drawn?.i !== i) put(o); }, () => {}); }
   if (q && drawn?.sign !== sign && !(drawn?.main.large && drawn.i === at && coming === l.sign)) {
     if (ready(q)) put(q); else load(q).then(() => { if (s && !playing && !unsaved && !(drawn?.i === at && drawn.main.large && ready(layer(at, true))) && layer(at, false)?.sign === sign) put(q); }, () => {});
   }
@@ -177,7 +181,7 @@ const nudge = latest(async () => {
   if (s && unsaved && !playing && i === at && !pressed) enlarge(layer(at, true), 220); // not while the slider is held: it would only wait for this
 });
 /** Another day, or its pictures were made again. */
-function forget() { sets.clear(); asked = null; drawn = null; coming = ''; clearTimeout(still); waits = false; facts = { i: -1 }; broken.clear(); roughs.clear(); for (const c of Object.values(caches)) c.blobs.clear(); }
+function forget() { sets.clear(); asked = null; drawn = null; coming = ''; clearTimeout(still); waits = false; facts = { i: -1 }; broken.clear(); roughs.clear(); read.clear(); for (const c of Object.values(caches)) c.blobs.clear(); }
 
 // ---- drawing it ------------------------------------------------------------------------------------------------------------------
 /** What all kept frames share now, as parts of the draft's picture: left, top, right, bottom. */
@@ -243,7 +247,7 @@ function see() {
   else if (p.kind === 'recorded') [a, b] = ['As it was recorded', 'More could not be made of this frame.'];
   else if (old) [a, b] = ['As it is in the video', own ? 'Draft, small and quick.' : 'Every pixel, with the look of the video.'];
   else if (partly() && !playing) [a, b] = [shown === 'disc' ? 'Only the disc' : 'Only what is outside', 'To adjust it. The video has both.'];
-  else if (withPixInsight(look) && p.kind !== 'tried') [a, b] = ['Without the color of PixInsight', playing ? 'Shows the motion. The color comes when the video is made.' : 'Try your process on this frame in the panel.'];
+  else if (withPixInsight(look) && p.kind !== 'tried') [a, b] = [look.color.pixinsight.alone ? 'The color is a stand-in' : 'Still without PixInsight', `PixInsight ${look.color.pixinsight.alone ? 'colors it' : 'does its part'} when the video is made.${playing ? '' : ' Try it on this frame in the panel.'}`];
   else if (own && d?.running && !waits && !unsaved) [a, b] = [`Draft, ${Math.round(d.part * 100)} % ready`, 'It plays already, a little rougher.'];
   else if (own) [a, b] = rough ? ['Rough draft, a few pictures of each', 'Shows motion and bad videos. Stop to see one stacked.'] : waits ? ['Every pixel…', 'It comes in a moment.'] : ['Draft, small and quick', playing ? 'Shows motion, clouds, edges, color. Stop to see every pixel.' : 'Every pixel comes in a moment.'];
   else if (night && !isStacked(p.i)) [a, b] = [now ? 'Stacking this one video…' : rough ? 'Rough, a few pictures of this video' : 'With the stack of the video', now ? `About ${seconds(s.videos.seconds_each)}. ${rough ? 'This is the rough one.' : 'This one has the old way.'}` : rough ? 'All of it is stacked when the video is made.' : 'The new way comes when the video is made.'];

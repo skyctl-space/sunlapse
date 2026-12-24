@@ -6,20 +6,20 @@ let looks = [], tiles = '';                                // the looks to start
 const pictureOfLook = new Map();                           // by the look's id
 /** The looks to start with, each with a small picture of the typical frame of this day. */
 const loadLooks = latest(async () => {
-  const date = s?.date, frame = samples().find(x => x[0] === 'Typical')?.[1] ?? kept()[0]; if (!date || frame == null) return;
-  const sign = JSON.stringify([date, s.frames[frame].name, s.pixinsight, saved.color.pixinsight, s.subject]); if (sign === tiles) return;
+  const date = s?.date, typical = samples().find(x => x[0] === 'Typical')?.[1] ?? kept()[0]; if (!date || typical == null) return;
+  const sign = JSON.stringify([date, s.frames[typical].name, s.pixinsight, saved.color.pixinsight, s.subject]); if (sign === tiles) return;
   const list = await call('starts', { date }); if (s?.date !== date) return;
   tiles = sign; looks = plain(list); pictureOfLook.clear(); built = ''; if (tab === 'look') panel();
+  let frame = -1;                                          // while the draft is still reading, one near to it
+  while (frame < 0) { if (s?.date !== date) return; frame = read.has(typical) ? typical : nearest(present(), typical); if (frame < 0) await sleep(100); }
   for (const l of looks) {
-    while (s?.date === date && !isRead(frame)) await sleep(150);
-    if (s?.date !== date) return;
     const b = await tried(frame, 'processed', l).catch(() => null); if (s?.date !== date) return;
     if (b) pictureOfLook.set(l.id, b); paintTiles();
   }
 });
 /** A small picture of a frame with these adjustments. */
 async function tried(i, show, l, how) {
-  const v = await call('live', { date: s.date, frame: s.frames[i].name, show, sharpening: l.sharpening, color: l.color, ...(how ? { how } : isRead(i) && { small: true }) }), r = await fetch(address(i, 'live', v.id));
+  const v = await call('live', { date: s.date, frame: s.frames[i].name, show, sharpening: l.sharpening, color: l.color, ...(how ? { how } : read.has(i) && { small: true }) }), r = await fetch(address(i, 'live', v.id));
   if (!r.ok) throw await r.text(); return createImageBitmap(await r.blob());
 }
 /** Draws the picture into a tile as large as it goes, the top of a disc rather than its middle. */

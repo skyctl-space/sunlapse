@@ -133,7 +133,7 @@ function fold(id, title, cls, sum, make) {
   return el('section', { className: cls }, el('div', { className: 'name' }, el('button', { className: 'fold', data: { id: 'fold ' + id }, aria: { expanded: !shut }, onclick: turn }, icon('down'), el('span', { textContent: title }), shut && sum && el('span', { className: 'soft cut', textContent: sum }))), !shut && make());
 }
 /** Every single setting there is, for those who want it. */
-const everything = (id, title, make) => fold('all ' + id, title, 'all', '', make);
+const everything = (id, title, make) => fold('all ' + id, title, 'every', '', make);
 /** A small picture that is fetched when it comes into view, and not before the draft is read: hundreds of them would keep it waiting. */
 const eye = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) fetchThumb(e.target); }, { root: $('panel'), rootMargin: '200px' }), late = new Set();
 function fetchThumb(img) {
@@ -164,7 +164,7 @@ PANELS.frames = {
       split(check, f => f.grade).map(([grade, l]) => group(`${GRADES[grade] ?? big(grade)}, but still in, ${l.length}`, text(HINTS[grade] ?? 'They look worse than the others. Play shows whether that disturbs.', 'soft'), thumbs(grade, l),
         el('div', { className: 'pair' }, el('button', { textContent: l.length > 1 ? 'Leave them out' : 'Leave it out', data: { id: 'out ' + grade }, onclick: () => decide(l, false) }), el('button', { textContent: l.length > 1 ? 'They are fine' : 'It is fine', title: 'They stay in the video and are not marked any more', data: { id: 'fine ' + grade }, onclick: () => decide(l, true, true) })))),
       !out.length && !mine.length && !check.length && text(`Every ${w} is in the video, and none looked worse than the others.`, 'soft'),
-      group('What SunLapse worked out', workedOut(), flat('Something is wrong here…', 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.all')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
+      group('What SunLapse worked out', workedOut(), flat('Something is wrong here…', 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.every')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
       everything('frames', 'All settings for frames', frameSettings)];
   },
 };

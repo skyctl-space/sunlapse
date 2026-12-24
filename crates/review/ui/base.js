@@ -75,7 +75,7 @@ const seconds = t => t < 1.5 ? '1 s' : t < 100 ? `${Math.round(t)} s` : lasting(
 /** The length of a video. */
 const lengthOf = t => `${t < 9.95 ? +t.toFixed(1) : Math.round(t)} s`;
 const bytes = b => b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : b >= 1e11 ? `${Math.round(b / 1e9)} GB` : b >= 9.5e8 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : 'less than 1 MB';
-const pixels = z => `${Math.floor(z.w)} × ${Math.floor(z.h)}`;
+const sized = (w, h) => `${w}\u00a0×\u00a0${h}`, pixels = z => sized(Math.floor(z.w), Math.floor(z.h)); // never on two lines
 /** What one picture of the day is made from: a stack, or a video that is not stacked yet. */
 const word = () => s.videos?.new ? 'video' : 'frame';
 
