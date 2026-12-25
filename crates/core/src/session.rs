@@ -426,10 +426,10 @@ impl Session {
         self.pictures.as_ref().is_some_and(|p| !p.by.has_times())
     }
 
-    /// Whether there are files that no run has seen yet.
-    pub fn has_new_stacks(&self) -> bool {
+    /// How many files there are that no run has seen yet.
+    pub fn new_stacks(&self) -> usize {
         let (files, left_out) = crate::scan::files(&self.source, &self.stacks);
-        files.len() + left_out.len() > self.frames.len() + self.skipped.len()
+        (files.len() + left_out.len()).saturating_sub(self.frames.len() + self.skipped.len())
     }
 
     /// Follows the stacks to another data folder, when the drive they were on has them no more: the same folders and names under one of

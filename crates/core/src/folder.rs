@@ -43,6 +43,12 @@ const DAY: f64 = 86400.0;
 /// Times are only believed when hardly any two pictures have the same one.
 const DISTINCT: f64 = 0.9;
 
+/// The day in the name of a folder on the way to a file, the nearest one: "2026-11-30/saturn" or "Saturn 2026-11-30".
+pub fn day_in(p: &Path) -> Option<String> {
+    let in_name = |name: &str| name.as_bytes().windows(10).filter_map(|w| std::str::from_utf8(w).ok()).find(|w| is_day(w)).map(String::from);
+    p.ancestors().filter_map(|a| a.file_name()).find_map(|n| in_name(&n.to_string_lossy()))
+}
+
 pub fn is_day(d: &str) -> bool {
     d.len() == 10 && NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
 }
@@ -330,6 +336,14 @@ mod tests {
     /// The clock times found in these names, and whether the day is known.
     fn found(names: &[&str], folder: &str) -> Option<(Vec<String>, bool)> {
         times_in(names, Path::new(folder)).map(|(t, d)| (t.iter().map(|t| clock(*t)).collect(), d))
+    }
+
+    #[test]
+    fn a_folder_can_name_the_day() {
+        let of = |p: &str| day_in(Path::new(p));
+        assert_eq!(of("/drive/2026-11-30/saturn/take 4").as_deref(), Some("2026-11-30"));
+        assert_eq!(of("/drive/2026-11-30/Saturn 2026-12-01 été").as_deref(), Some("2026-12-01"));
+        assert_eq!((of("/drive/2026-13-30/x"), of("/drive/20261130")), (None, None));
     }
 
     #[test]

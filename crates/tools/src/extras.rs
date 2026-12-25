@@ -15,6 +15,8 @@ use sunlapse_core::session::{fingerprint, InVideo, Session, Stage};
 use sunlapse_core::space;
 
 pub const FILE: &str = "extras.json";
+/// So many copies that were taken out are remembered.
+const GONE: usize = 12;
 /// Seconds for a frame, as measured on an M-series Mac: in a copy, as a file, and as one that PixInsight colors.
 const PACE: [f64; 3] = [0.073, 0.17, 2.7];
 
@@ -38,6 +40,8 @@ pub struct Wanted<T> {
 pub struct Extras {
     pub copies: Vec<Wanted<Export>>,
     pub files: Option<Wanted<Pictures>>,
+    /// Copies that were taken out and have a file, the latest last.
+    pub gone: Vec<Wanted<Export>>,
     /// Seconds that a frame took the last time, in a copy and as a file.
     pub pace: [Option<f64>; 2],
 }
@@ -92,8 +96,22 @@ impl Extras {
         take(&|a, b| a == b, &mut new);
         take(&|a, b| (a.width, a.height) == (b.width, b.height), &mut new);
         self.copies = new;
+        self.gone.extend(old.into_iter().flatten().filter(|o| o.made.is_some()));
+        let many = self.gone.len().saturating_sub(GONE);
+        self.gone.drain(..many);
         let made = self.files.take().and_then(|f| f.made);
         self.files = files.map(|how| Wanted { how, made });
+    }
+
+    /// Gives a copy that is wanted again the file it had, as long as nothing would be another picture in it. An older file stays nobody's.
+    pub fn find_again(&mut self, s: &Session) {
+        for c in self.copies.iter_mut().filter(|c| c.made.is_none()) {
+            let key = copy_key(s, &c.how);
+            let fits = |g: &Wanted<Export>| g.how == c.how && g.made.as_ref().is_some_and(|m| m.key == key && s.dir.join(&m.file).is_file());
+            if let Some(i) = self.gone.iter().rposition(fits) {
+                c.made = self.gone.remove(i).made;
+            }
+        }
     }
 
     pub fn copy_is_current(&self, s: &Session, n: usize) -> bool {
@@ -222,6 +240,33 @@ mod tests {
         assert_eq!(files(&e), [None, Some("b".into()), None]);
         e.want(vec![of(1080, 3.0), of(640, 1.0)], None);
         assert_eq!((files(&e), e.files.is_none()), (vec![Some("b".into()), None], true));
+    }
+
+    #[test]
+    fn a_copy_that_was_taken_out_gets_its_file_back_while_it_fits() {
+        let d = std::env::temp_dir().join(format!("sunlapse-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut s = Session::new(&d, "2026-01-01", &d, &d, Default::default(), Default::default());
+        s.in_video = Some(InVideo { at: 5, ..InVideo::default() });
+        std::fs::write(d.join("a.mp4"), "").unwrap();
+        let mut e = Extras::default();
+        e.want(vec![of(1920, 1.0), of(1080, 1.0)], None);
+        e.copies[0].made = Some(Made { file: "a.mp4".into(), key: copy_key(&s, &of(1920, 1.0)) });
+        e.want(vec![of(1080, 1.0)], None);
+        e.want(vec![of(1080, 1.0), of(1920, 2.0)], None);
+        e.find_again(&s);
+        // another part of the picture is another copy
+        assert!(e.copies[1].made.is_none() && e.gone.len() == 1);
+        e.want(vec![of(1080, 1.0), of(1920, 1.0)], None);
+        e.find_again(&s);
+        assert!(e.copy_is_current(&s, 1) && e.gone.is_empty());
+        // there is a new video since: the file is the user's
+        e.want(vec![], None);
+        s.in_video.as_mut().unwrap().at = 6;
+        e.want(vec![of(1920, 1.0)], None);
+        e.find_again(&s);
+        assert!(e.copies[0].made.is_none());
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
