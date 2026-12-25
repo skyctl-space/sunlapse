@@ -84,6 +84,6 @@ async function begin() {
   refresh();
 }
 addEventListener('DOMContentLoaded', begin);
-// a drive may have been connected meanwhile
+// a drive may have been connected meanwhile, and SkyCtl may have recorded more
 const look4 = () => { if (!s && !opening && days && !document.hidden) loadDays(); };
-addEventListener('focus', look4); setInterval(() => { if (document.hasFocus()) look4(); }, 15000);
+addEventListener('focus', () => { look4(); if (s && !isBusy() && !playing) lookFor().catch(() => {}); }); setInterval(() => { if (document.hasFocus()) look4(); }, 15000);

@@ -12,13 +12,17 @@ const loadDays = latest(async () => {
   if (!s && !opening) { home(); guide(); }
 });
 const pictureCount = d => `${count(d.stacks, d.kind === 'videos' ? 'video' : 'picture')}${d.kind === 'skyctl' ? ' from SkyCtl' : d.from ? '' : ' without times'}${d.exposures > 1 ? `, ${d.exposures === 2 ? 'two' : d.exposures} exposures each` : ''}`;
+/** The pictures that came since a day was read. */
+const newOnes = d => count(d.new, d.videos || d.kind === 'videos' ? 'new video' : 'new picture');
+const thereAre = d => `There ${d.new === 1 ? 'is' : 'are'} ${newOnes(d)}`;
 const madeNow = d => isBusy() && !work.trying && !work.export && !work.opening && work.date === d.date;
 function stateOf(d) {
   if (madeNow(d)) { const sum = work.plan.reduce((a, x) => a + x.seconds, 0), part = sum ? work.plan.reduce((a, x) => a + x.seconds * x.part, 0) / sum : 0; return `Being made, ${Math.round(part * 100)} %`; }
+  if (d.new) return newOnes(d);
   return { new: 'New', draft: 'Draft, no video yet', changed: 'Changed, not in the video yet', done: `Video, ${lengthOf(d.seconds ?? 0)}` }[d.state] ?? '';
 }
 function home() {
-  const c = conf, fresh = days?.find(d => d.state === 'new'), busy = isBusy(), box = $('list');
+  const c = conf, fresh = days?.find(d => d.state === 'new' || d.new), busy = isBusy(), box = $('list');
   if (days) fillIn(box, JSON.stringify([days, busy, trouble, c?.sessions, c?.ffmpeg.state, c?.usual]), () => {
     const more = el('button', { textContent: 'Settings…', data: { id: 'to settings' }, onclick: () => settings() });
     if (c?.sessions.state === 'offline') return el('div', { className: 'hello' }, el('h2', { textContent: 'Connect the drive with your videos' }), el('p', { className: 'path', textContent: `${c.sessions.path} is not there now. The videos, and everything that they are made of, are on it.` }), el('div', { className: 'pair' }, el('button', { className: 'pri', textContent: 'Look again', data: { id: 'again' }, onclick: () => loadDays() }), more));
@@ -28,7 +32,7 @@ function home() {
     return el('div', { className: 'days' }, lack && el('div', { className: 'lack' }, text(lack, 'amber'), more),
       el('ul', {}, days.map(d => el('li', { data: { day: d.date } }, el('span', { className: 'cover' }, d.cover && el('img', { src: `${pictures}${encodeURIComponent(d.date)}/-/cover/-?${d.video ?? ''}`, alt: '', decoding: 'async', draggable: false, onerror: e => e.target.remove() })),
         el('div', {}, el('b', { textContent: d.title }), el('span', { textContent: d.from || isDate(d.date) ? [called(d.day), span(d)].filter(Boolean).join(', ') : d.date }), el('span', { className: 'soft cut', textContent: `${pictureCount(d)}${!isDate(d.date) && d.from ? `, ${d.date}` : ''}`, title: d.folder ?? '' })),
-        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${d.title}, ${called(d.date)}` }, disabled: !d.session && busy, title: !d.session && busy ? 'It can be opened when the present work is done' : '', data: { id: 'open ' + d.date }, onclick: () => pick(d) })))),
+        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' || d.new ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${d.title}, ${called(d.date)}` }, disabled: !d.session && busy, title: !d.session && busy ? 'It can be opened when the present work is done' : '', data: { id: 'open ' + d.date }, onclick: () => pick(d) })))),
       el('div', { className: 'under' }, el('button', { disabled: busy, title: busy ? 'One at a time: wait until the present work is done' : OPENS, data: { id: 'folder' }, onclick: () => openFolder() }, icon('folder'), WIN ? 'Open a folder of pictures…' : 'Open a folder of pictures or videos…'), text('What SkyCtl records appears here by itself, when its drive is connected.', 'soft')), c?.sessions.state === 'unset' && whereTo());
   });
   homeMoves();
@@ -39,9 +43,9 @@ function homeMoves() {
   for (const li of $('list').querySelectorAll('li[data-day]')) { const d = days.find(d => d.date === li.dataset.day), e = li.querySelector('.state'), t = d ? stateOf(d) : ''; if (e.textContent !== t) e.textContent = t; }
 }
 function homeSays() {
-  const [n, changed] = ['new', 'changed'].map(x => days?.filter(d => d.state === x).length);
+  const [n, changed] = ['new', 'changed'].map(x => days?.filter(d => d.state === x).length), more = days?.filter(d => d.new) ?? [];
   return !days || conf?.sessions.state === 'offline' || trouble ? '' : !days.length ? 'SunLapse needs one thing from you: where your pictures are.' : isBusy() && work.plan?.length ? `A video is being made.${n ? ' New days can be opened when it is ready.' : ''}${days.some(d => d.session && d.date !== work.date) ? ' You can look at the others meanwhile.' : ''}`
-    : n ? `${n === 1 ? 'One new day. Open it' : `${n} new days. Open one`}, and after a few seconds you see a draft of it, moving.` : `Nothing new. ${changed ? `${changed === 1 ? 'One day has' : `${changed} days have`} changes that are not in the video yet.` : 'Open a day to watch its video, or to change something in it.'}`;
+    : n ? `${n === 1 ? 'One new day. Open it' : `${n} new days. Open one`}, and after a few seconds you see a draft of it, moving.` : more.length ? `${more.length === 1 ? `${thereAre(more[0])} of ${called(more[0].day)}` : `${more.length} days have new pictures`}. Open the day, and they are taken in.` : `Nothing new. ${changed ? `${changed === 1 ? 'One day has' : `${changed} days have`} changes that are not in the video yet.` : 'Open a day to watch its video, or to change something in it.'}`;
 }
 
 // ---- the first start ----------------------------------------------------------------------------------------------------------------
@@ -99,7 +103,12 @@ const open = attempt(async (date, launch) => {
   roll = !p && !s.video && tab === 'frames'; if (roll) rolled.add(date);
   keep('day', date); refresh(); if (!launch) land($('time'));
   if (tab === 'done' && !launch && !calm.matches) play(true);
+  if (s.new && !isBusy()) takeIn();
 });
+/** Reads and judges the pictures that came since the day was read. One can go on meanwhile. */
+const takeIn = attempt(() => start('prepare', { date: s.date }));
+/** SkyCtl may have recorded more of the day that is open. */
+const lookFor = async () => { const old = s.new; await reload(); if (s?.new > old) { refresh(); toast(thereAre(s), [s.new === 1 ? 'Take it in' : 'Take them in', takeIn]); } };
 /** Back to the list. What is being made goes on. */
 const toDays = attempt(async () => {
   const last = s?.date; if (playing) play(false);
