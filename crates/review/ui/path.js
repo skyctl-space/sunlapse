@@ -7,8 +7,8 @@ const stations = () => [...(s ? s.videos?.new : opening?.videos) ? ['stacks'] : 
 const isBusy = () => work.running && !(work.trying && work.doing);
 const runsHere = () => isBusy() && !work.trying && !work.export && !work.opening && s?.date === work.date;
 const stepOf = id => s.plan.steps.find(x => x.id === id) ?? {};
-/** The copies and files that are not made yet, or not as they are wanted now. */
-const lacking = () => [s.extras.copies.filter(c => !c.current).length, !!s.extras.files && !s.extras.files.current];
+/** The copies and files that a start makes: those that lack, or with another video all copies, and the files if their pictures are others. */
+const lacking = () => { const x = s.extras.copies, c = stepOf('video').todo ? x.length : x.filter(c => !c.current).length; return [c, stepOf('more').frames > c]; };
 const copiesAndFiles = () => { const [c, f] = lacking(); return c && f ? `${c === 1 ? 'copy' : 'copies'} and files` : f ? 'files' : c === 1 ? 'copy' : 'copies'; };
 
 /** The video itself has not all that was decided since; a copy that lacks is another thing. Without any frame there is nothing to make of it. */
@@ -24,7 +24,9 @@ function news() {
   const came = since().length, other = s.frames.filter(f => f.in_video !== f.verdict.keep).length > came;
   if (came || other) n.frames = listed([came && count(came, s.videos?.new ? 'new video' : 'new picture'), other && 'other frames'].filter(Boolean));
   if (differs()) n.look = 'another look';
-  const v = [s.video.fps != null && Math.abs(s.video.fps - s.fps) > .001 && 'another speed', ...more].filter(Boolean); if (v.length) n.video = listed(v);
+  // the video of an earlier version does not tell its speed; when nothing but the video has to be made, it is that
+  const pace = s.video.fps != null ? Math.abs(s.video.fps - s.fps) > .001 : stepOf('video').todo && !stepOf('color').todo && !came && !other;
+  const v = [pace && 'another speed', ...more].filter(Boolean); if (v.length) n.video = listed(v);
   if (s.plan.todo && !Object.keys(n).length) n.frames = 'other settings for the frames';
   return n;
 }
@@ -85,7 +87,7 @@ function station(id) {
 /** What a start makes again of a finished day. */
 function again() {
   const todo = ['stack', 'align', 'sharpen', 'color'].map(stepOf).filter(x => x.todo), [first, ...rest] = todo, all = x => x.frames >= x.of, z = s.size.aligned, w = word(), n = first?.frames;
-  if (!first) return stepOf('video').todo ? 'Only the video is made again.' : `Only the ${copiesAndFiles()} ${copiesAndFiles() === 'copy' ? 'is' : 'are'} made. The video stays.`;
+  if (!first) return stepOf('video').todo ? `Only the video ${stepOf('more').todo ? `and the ${copiesAndFiles()} are` : 'is'} made again.` : `Only the ${copiesAndFiles()} ${copiesAndFiles() === 'copy' ? 'is' : 'are'} made. The video stays.`;
   if (all(first)) return { stack: 'With new stacks everything is made again.', align: `${z && (Math.abs(z.w - s.size.now.w) > 2 || Math.abs(z.h - s.size.now.h) > 2) ? 'The picture gets another size, so everything' : 'Everything'} is made again.`, sharpen: 'All but the alignment is made again.', color: 'Only color and video are made again.' }[first.id];
   if (rest.some(all)) return `${count(n, w)} ${n === 1 ? 'has' : 'have'} to be ${{ stack: 'stacked', align: 'aligned', sharpen: 'sharpened' }[first.id]}, then ${first.id === 'sharpen' ? 'color and video are' : 'the rest is'} made again.`;
   return `Only ${n === 1 ? `this ${w}` : `these ${n} ${w}s`} and the video are made.`;
