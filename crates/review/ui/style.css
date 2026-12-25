@@ -174,7 +174,7 @@ table{width:100%;margin-top:10px;border-collapse:collapse;font-size:12.5px}th{fo
 .inside{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-top:2px}.inside .pair{margin-top:0}.inside .backs{margin-top:0}
 .wh{display:flex;align-items:center;gap:8px}.wh input{width:70px}
 .markplace{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px}.markplace .knob{grid-template-columns:70px minmax(0,1fr) 52px;gap:8px}
-.spots{display:grid;grid-template-columns:repeat(3,24px);gap:3px;padding:5px;border:1px solid var(--edge);border-radius:6px}.spots button{width:24px;min-height:22px;padding:0;border:0;border-radius:3px;background:#333}.spots button:hover{background:#4a4a4a}.spots [aria-pressed=true]{background:var(--text)}
+.spots{display:grid;grid-template-columns:repeat(3,24px);gap:3px;padding:5px;border:1px solid var(--edge);border-radius:6px}.spots button{width:24px;min-height:24px;padding:0;border:0;border-radius:3px;background:#333}.spots button:hover{background:#4a4a4a}.spots [aria-pressed=true]{background:var(--text)}
 .file{display:grid;gap:2px;padding:11px 0;border-top:1px solid #303030;overflow-wrap:anywhere}.h+.file{border:0;padding-top:0}.file .pair{margin-top:8px}
 .where{margin-top:4px;overflow-wrap:anywhere}
 
