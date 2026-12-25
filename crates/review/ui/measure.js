@@ -102,7 +102,7 @@ function wantedLayer() {
 /** Keeps it on the picture when that moves, and asks for another one as soon as it does not fit any more. */
 function lay() {
   const on = isLaid(), nothing = isBlank(laid) && !north; if (on && fresh) { fresh = false; return dress(); }
-  for (const [c, is] of [['timed', on && !!laid?.contents.time], ['measuring', measuring], ['arrows', on && !!laid?.contents.north]]) stage.classList.toggle(c, is);
+  for (const [c, is] of [['timed', on && !!laid?.contents.time], ['measuring', measuring], ['arrows', on && !!laid?.contents.north], ['laid', on && !nothing && !measuring]]) stage.classList.toggle(c, is);
   if (spots.length && spotted !== here()) spots = [];      // another frame
   if (on && nothing) { glass.replaceChildren(); glassed = null; said = []; } else if (on) {
     if (glassed) { const [x, y, w, h] = place(drawn), [l, t, r, b] = glassed.view; Object.assign(glass.style, { left: x + l * w + 'px', top: y + t * h + 'px', width: (r - l) * w + 'px', height: (b - t) * h + 'px' }); }

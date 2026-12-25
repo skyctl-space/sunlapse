@@ -105,6 +105,7 @@ body:not([data-screen=day]) #day,body:not([data-screen=list]) #list,body[data-sc
 .dot circle{fill:var(--mark)}.grip{pointer-events:all;cursor:grab;outline:none}.grip:active{cursor:grabbing}.grip circle{fill:transparent;stroke:none}#stage:hover .grip :last-child,.grip:focus-visible :last-child{fill:#7dd7ff1f;stroke:var(--mark);stroke-width:1.5}.grip:focus-visible .room{stroke:var(--focus);stroke-width:2}
 #tag{left:0;top:0;bottom:auto;color:#a8e4ff;font-weight:600;white-space:pre;pointer-events:none}#tag.no{max-width:270px;white-space:normal;color:var(--amber);font-weight:400}
 #stage.timed #see{left:50%;transform:translateX(-50%)}#stage.measuring #see{display:flex;gap:9px;width:max-content;padding-block:5px}#stage:is(.measuring,.arrows) #tools{top:auto;bottom:10px}
+#stage.laid #see{width:max-content;padding-block:4px 5px}#stage.laid #see span,#stage.laid #see[data-kind=full]{display:none}
 #tools .both{display:flex;gap:6px}#tools .both button{background-color:#1c1c1ce6}#tools .both button:hover{background-color:#363636}#tools .both button:first-child{flex:1;justify-content:flex-start}#tools .both button+button{padding:4px 8px}
 
 /* ---- the line of the day ---- */
