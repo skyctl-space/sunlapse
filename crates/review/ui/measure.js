@@ -109,7 +109,7 @@ function lay() {
     if (glassed) { const [x, y, w, h] = place(drawn), [l, t, r, b] = glassed.view; Object.assign(glass.style, { left: x + l * w + 'px', top: y + t * h + 'px', width: (r - l) * w + 'px', height: (b - t) * h + 'px' }); }
     if (glassed?.sign !== JSON.stringify(wantedLayer())) layAgain();
   }
-  glass.hidden = !on || !glassed; pins();
+  glass.hidden = !on || !glassed; if (tool && tool !== 'north' && mouseAt && !drag && lies()) aim(mouseAt); else pins(); // the picture moved under the pointer
 }
 const layAgain = latest(async () => {
   if (!isLaid() || isBlank(laid) && !north) return;
@@ -226,7 +226,7 @@ function press(first) {
   aim(first); see(); sync();
   return {
     move(v) { if (many && farFrom(v, last) > 5) { byHand ||= farFrom(v, first) > 12; last = v; addSpot(toDisc(v)); } aim(v); },
-    end(v) { if (many) { if (byHand) finish(); } else if (tool !== 'distance') finish([toDisc(v)]); else if (second || farFrom(v, first) > 6) finish([spots[0], toDisc(v)]); },
+    end(v) { if (many) { if (byHand) finish(); } else if (tool !== 'distance') finish([toDisc(v)]); else if (farFrom(v, second ? toView(spots[0]) : first) > (second ? 2 : 6)) finish([spots[0], toDisc(v)]); },
     cancel() { spots = before; pins(); },
   };
 }
@@ -307,7 +307,7 @@ function measureRows() {
   const needs = (key, name, tip, put) => { const row = tick(name, `the ${name.toLowerCase()}`, c => !!laid?.north && !!c[key], put, tip), box = row.firstChild, turn = box.onchange; box.onchange = () => { if (laid?.north) return turn(); box.checked = false; useTool('north', key); }; return row; };
   return [el('div', { className: 'h' }, el('h2', { textContent: 'Measure' }), el('span', { className: 'gap' }), el('button', { className: 'pri', textContent: 'Done', title: 'M', data: { id: 'measured' }, onclick: () => measure(false) })), bad && text(bad, 'amber'),
     sun && tick('Earth for scale', 'the Earth', c => !!c.earth, (c, on) => { c.earth = on ? { at: last?.earth && isInView(last.earth.at) ? last.earth.at : freePlace(), moon: last?.earth?.moon ?? 'no' } : null; }, 'As large as it would be there'),
-    sun && c.earth && el('div', { className: 'below' }, choices('The Moon', 'moon', [['no', 'Alone'], ['beside', 'With the Moon', 'Beside it, for its size'], ['away', 'At its distance', 'The Moon as far away as it is']], () => { const m = laid?.contents.earth?.moon; return m?.away != null ? 'away' : m ?? 'no'; }, v => relay('the Moon', l => { const e = l.contents.earth; e.moon = v === 'away' ? { away: awayTo(e.at) } : v; })), text('Drag it on the picture to where you need it.', 'soft')),
+    sun && c.earth && el('div', { className: 'below' }, choices('The Moon', 'moon', [['no', 'Alone'], ['beside', 'With the Moon', 'Beside it, for its size'], ['away', 'At its distance', 'The Moon as far away as it is']], () => { const m = laid?.contents.earth?.moon; return m?.away != null ? 'away' : m ?? 'no'; }, v => relay('the Moon', l => { const e = l.contents.earth; e.moon = v === 'away' ? { away: awayTo(e.at) } : v; })), !bad && text('Drag it on the picture to where you need it.', 'soft')),
     el('div', { className: 'ticks' }, tick('Heights', 'the heights', c => !!c.heights, (c, on) => { c.heights = on ? { step_km: last?.heights?.step_km ?? null, numbers: null } : null; }, 'Circles above the edge, and ticks along it'), tick('Scale', 'the scale', c => c.scale, (c, on) => { c.scale = on; }, 'A bar with its length'), s.overlay.utc && tick('Time', 'the time', c => c.time, (c, on) => { c.time = on; }, 'When it was recorded, in UT'), tick('Edge', 'the edge', c => c.edge, (c, on) => { c.edge = on; }, 'Where the edge of the disc is')),
     c.heights && el('label', { className: 'row' }, el('span', { textContent: 'Circles every' }), step),
     group('Measure on the picture', el('div', { className: 'seg wide', role: 'group', aria: { label: 'What to measure' } }, Object.entries(TOOLS).map(([t, [name, tip]]) => el('button', { textContent: name, title: tip, disabled: !!bad || t === 'place' && !s.overlay.utc, aria: { pressed: tool === t }, data: { id: 'tool ' + t }, onclick: () => takeTool(t) }))), hint,

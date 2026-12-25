@@ -235,14 +235,14 @@ function paint() {
 /** Tells what one sees, and what it is good for. */
 function see() {
   if (!s) return;
-  const box = $('see'), d = present(), f = s.frames[at], p = drawn?.main; box.hidden = !p || cropping() || measuring && (!tool || tool === 'north'); $('wait').hidden = !!p;
+  const box = $('see'), d = present(), f = s.frames[at], p = drawn?.main, points = measuring && !cannot(); box.hidden = !p || cropping() || points && (!tool || tool === 'north'); $('wait').hidden = !!p;
   if (!p) return waiting('Making a small draft', d?.part);
   if (box.hidden) return;
   const night = s.videos?.new, own = p.kind === 'draft' || p.kind === 'live' && !p.large, old = mode(at) === 'old';
   // of a video there may be a few pictures laid on each other, a stack made in another way for the video that is there, or one made for trying
   const rough = night && (own ? s.frames[p.i].rough && !s.frames[p.i].in_video : roughs.has(p.key)), now = trialNow()?.frame === f.name;
   let kind = own || waits ? 'draft' : 'full', a, b;
-  if (tool) [kind, a, b] = ['full', ...toolSays()];
+  if (points) [kind, a, b] = ['full', ...toolSays()];
   else if (tab === 'done') [a, b] = ['The finished video', behind() ? 'Your latest changes are not in it.' : 'Every frame, as it is in the file.'];
   else if (rejected(f) && !playing) [kind, a, b] = ['out', `Left out: ${lower(cause(f))}`, showing === 'faint' ? 'As it was recorded, with more contrast.' : 'As it was recorded.'];
   else if (!f.verdict.keep && !playing) [kind, a, b] = ['out', 'Left out by you', 'The video goes on without it.'];
