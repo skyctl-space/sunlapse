@@ -69,5 +69,5 @@ pub fn measure(s: &Session, canvas: Option<Canvas>, f: &Frame, laid: &Laid, what
 /// What the window has to know to begin with.
 pub fn about(s: &Session, canvas: Option<Canvas>) -> Value {
     let Some((body, c)) = s.body().zip(canvas) else { return Value::Null };
-    json!({ "body": body, "disc": disc(&c), "utc": s.knows_utc(), "laid": s.laid() })
+    json!({ "body": body, "disc": disc(&c), "utc": s.knows_utc(), "video": s.is_video_aligned(), "laid": s.laid() })
 }

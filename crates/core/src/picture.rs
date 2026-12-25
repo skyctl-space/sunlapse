@@ -50,14 +50,15 @@ pub fn read_all(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     Ok((w, h, d))
 }
 
-/// Writes a layer with transparency as a PNG, for ffmpeg to lay over a video: quickly, because it is deleted again.
-pub fn write_png(to: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+/// Writes a PNG with 8 bits: colors, or with transparency as well when there are four values for each pixel.
+pub fn write_png(to: &Path, w: u32, h: u32, d: &[u8]) -> Result<()> {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::ImageEncoder;
     let failed = || format!("cannot write {}", to.display());
     let mut f = std::io::BufWriter::new(std::fs::File::create(to).with_context(failed)?);
     let e = PngEncoder::new_with_quality(&mut f, CompressionType::Fast, FilterType::Adaptive);
-    e.write_image(rgba, w, h, image::ExtendedColorType::Rgba8).with_context(failed)?;
+    let kind = if d.len() == 4 * w as usize * h as usize { image::ExtendedColorType::Rgba8 } else { image::ExtendedColorType::Rgb8 };
+    e.write_image(d, w, h, kind).with_context(failed)?;
     std::io::Write::flush(&mut f).with_context(failed)
 }
 

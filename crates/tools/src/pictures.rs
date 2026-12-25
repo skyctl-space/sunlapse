@@ -40,6 +40,14 @@ impl std::fmt::Display for Far {
     }
 }
 
+/// A kind of file for showing a picture, with 8 bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shown {
+    Png,
+    Jpeg,
+}
+
 /// What is written of each frame.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +55,9 @@ pub struct Pictures {
     pub stage: Far,
     /// TIFF with 16 bits instead of FITS with 32. Finished pictures are always TIFF.
     pub tiff: bool,
+    /// Finished pictures for showing them instead of going on with them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown: Option<Shown>,
     /// Only what the frame of an exported video has, pixel for pixel. Without it the whole picture.
     pub part: Option<Export>,
     /// Only on finished pictures.
@@ -63,21 +74,33 @@ impl Pictures {
     pub fn check(&self) -> Result<()> {
         ensure!(self.mark.is_none() || self.stage == Far::Finished, "a logo goes only on finished pictures");
         ensure!(!self.overlay || self.stage == Far::Finished, "measurements go only on finished pictures");
+        ensure!(self.shown.is_none() || self.stage == Far::Finished, "PNG and JPEG are for finished pictures");
         // the zoom of a video with bars is not one for a picture: see `cut`
         let part = self.part.clone().unwrap_or_default();
         Export { mark: self.mark.clone(), fps: None, ..part }.check()
     }
 
     pub fn is_tiff(&self) -> bool {
-        self.tiff || self.stage == Far::Finished
+        self.shown.is_none() && (self.tiff || self.stage == Far::Finished)
+    }
+
+    /// What the kind of file is called.
+    pub fn kind(&self) -> &'static str {
+        match self.shown {
+            Some(Shown::Png) => "PNG",
+            Some(Shown::Jpeg) => "JPEG",
+            None if self.is_tiff() => "TIFF",
+            None => "FITS",
+        }
     }
 
     /// The ends of file names that fit, the usual one first.
     pub fn ends(&self) -> &'static [&'static str] {
-        if self.is_tiff() {
-            &["tif", "tiff"]
-        } else {
-            &["fits", "fit", "fts"]
+        match self.shown {
+            Some(Shown::Png) => &["png"],
+            Some(Shown::Jpeg) => &["jpg", "jpeg"],
+            None if self.is_tiff() => &["tif", "tiff"],
+            None => &["fits", "fit", "fts"],
         }
     }
 
@@ -99,7 +122,12 @@ impl Pictures {
         let size = s.aligned.unwrap_or_else(|| s.crop().0);
         let [_, _, w, h] = self.cut((size.w as usize).max(1), (size.h as usize).max(1));
         let planes = if s.colored || self.stage == Far::Finished { 3 } else { 1 };
-        (w * h * planes * if self.is_tiff() { 2 } else { 4 }) as u64 + 8000
+        let each = match self.shown {
+            Some(_) => 1,
+            None if self.is_tiff() => 2,
+            None => 4,
+        };
+        (w * h * planes * each) as u64 + 8000
     }
 }
 
@@ -269,7 +297,13 @@ impl Maker<'_> {
         if let Some(l) = &self.logo {
             l.put(&mut rgb, part[2], part[3]);
         }
-        picture::write_tiff(to, part[2], part[3], &rgb, &self.about(from, f))
+        let (w, h) = (part[2], part[3]);
+        let Some(kind) = self.how.shown else { return picture::write_tiff(to, w, h, &rgb, &self.about(from, f)) };
+        let rgb: Vec<u8> = rgb.iter().map(|v| ((*v as u32 * 255 + 32767) / 65535) as u8).collect();
+        match kind {
+            Shown::Png => picture::write_png(to, w as u32, h as u32, &rgb),
+            Shown::Jpeg => develop::write_jpeg(to, w, h, &rgb),
+        }
     }
 }
 

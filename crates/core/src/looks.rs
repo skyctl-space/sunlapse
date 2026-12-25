@@ -195,7 +195,9 @@ impl Settings {
     }
 
     pub fn read(p: &Path, icon: Option<&str>) -> Result<Read<Settings>> {
-        let text = std::fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?;
+        let bytes = std::fs::read(p).with_context(|| format!("cannot read {}", p.display()))?;
+        // a picture or another file that is no text has no adjustments either
+        let text = String::from_utf8(bytes).unwrap_or_default();
         match sunlapse_develop::kind(&text) {
             Some(Kind::Sharpening) => Sharpening::read(p).map(|r| Read { settings: Settings::Sharpening(r.settings), left_out: r.left_out }),
             Some(Kind::Color) => Color::read(p, icon).map(|r| Read { settings: Settings::Color(r.settings), left_out: r.left_out }),

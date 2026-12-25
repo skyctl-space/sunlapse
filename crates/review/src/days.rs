@@ -142,11 +142,16 @@ impl Review {
                 let name = p?.file_stem()?.to_string_lossy().to_string();
                 name.split('_').find(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_digit())).map(String::from)
             };
+            // the lanes of a round are beside each other
+            let lanes = files.first().and_then(|f| f.parent()).filter(|p| file_name(p).starts_with("lane-")).and_then(Path::parent);
+            let lanes = lanes
+                .and_then(|p| std::fs::read_dir(p).ok())
+                .map_or(1, |d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("lane-")).count());
             days.insert(
                 d.clone(),
                 json!({
                     "session": false, "stacks": n, "video": null, "folder": null, "day": d, "title": "Sun", "from": clock(files.first()), "to": clock(files.last()),
-                    "kind": "skyctl", "exposures": 1, "kept": n, "new": 0, "state": "new", "seconds": null, "cover": !files.is_empty(),
+                    "kind": "skyctl", "exposures": lanes, "kept": n, "new": 0, "state": "new", "seconds": null, "cover": !files.is_empty(),
                 }),
             );
         }
@@ -167,8 +172,8 @@ impl Review {
 
     /// A small picture that stands for the day: from its video, else with its adjustments, else the stack from its middle in grey.
     pub(crate) fn cover(&self, date: &str) -> Result<Vec<u8>> {
-        let dir = self.dir(date)?;
-        if Session::exists(&dir) {
+        // before a folder for the days is chosen there are none
+        if let Some(dir) = self.dir(date).ok().filter(|d| Session::exists(d)) {
             return make(&self.config().session(&dir)?);
         }
         ensure!(is_day(date), "there is no picture of this day");

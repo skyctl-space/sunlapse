@@ -94,11 +94,14 @@ pub struct Scene {
     pub disc: Disc,
     pub sky: Option<Sky>,
     pub north: Option<North>,
+    /// The radius of the disc in the pixels that were recorded. A picture of another size knows nothing better, so errors, and with them the
+    /// digits of a value, come from these.
+    pub recorded: f64,
 }
 
 impl Scene {
     pub fn new(body: Body, disc: Disc) -> Scene {
-        Scene { body, disc, sky: None, north: None }
+        Scene { body, disc, sky: None, north: None, recorded: disc.r }
     }
 
     pub fn at(mut self, time: crate::Time) -> Scene {

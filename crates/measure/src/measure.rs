@@ -135,7 +135,7 @@ impl Scene {
                 if h <= 0.0 {
                     return Err(Refusal::OnDisc);
                 }
-                Value::Height { km: h * km, error: km / self.disc.r }
+                Value::Height { km: h * km, error: km / self.recorded }
             }
             What::Area { points } => {
                 let seen = area(points, &|_| 0.5)?;
@@ -153,7 +153,7 @@ impl Scene {
                 let mid = points.iter().fold([0.0; 2], |m, p| [m[0] + p[0] / all, m[1] + p[1] / all]);
                 let less = |p: &At| {
                     let far = (p[0] - mid[0]).hypot(p[1] - mid[1]);
-                    let k = (1.0 - 1.0 / self.disc.r / far.max(1e-12)).max(0.0);
+                    let k = (1.0 - 1.0 / self.recorded / far.max(1e-12)).max(0.0);
                     [mid[0] + (p[0] - mid[0]) * k, mid[1] + (p[1] - mid[1]) * k]
                 };
                 let less: Vec<At> = points.iter().map(less).collect();
@@ -176,7 +176,7 @@ impl Scene {
                     Body::Moon => (half(lon + l0), None),
                 };
                 // a pixel towards the edge is more degrees than one across
-                let error = (1.0 / self.disc.r / s[2]).to_degrees();
+                let error = (1.0 / self.recorded / s[2]).to_degrees();
                 Value::Place { lat, lon, carrington, from_middle: s[2].clamp(-1.0, 1.0).acos().to_degrees(), error }
             }
         })
@@ -201,7 +201,7 @@ impl Scene {
                 let keep = p[i][k];
                 // half a pixel to both sides, or a whole one to the side that can be measured
                 let mut to = |by: f64| {
-                    p[i][k] = keep + by / self.disc.r;
+                    p[i][k] = keep + by / self.recorded;
                     f(&p)
                 };
                 let change = match (to(0.5), to(-0.5)) {
@@ -375,6 +375,17 @@ mod tests {
         match v {
             Value::Length { km, .. } | Value::Height { km, .. } => km,
             v => panic!("{v:?}"),
+        }
+    }
+
+    #[test]
+    fn a_value_reads_the_same_at_every_size() {
+        let s = sun();
+        for what in [What::Height { top: [-0.8, -0.8] }, What::Surface { from: [0.1, 0.1], to: [0.3, 0.2] }, What::Place { at: [0.2, 0.3] }] {
+            let v = s.measure(&what).unwrap();
+            for times in [0.2, 0.5, 7.0] {
+                assert_eq!(s.cut(300.0, 200.0, times).measure(&what).unwrap().label(Body::Sun), v.label(Body::Sun), "{what:?} {times}");
+            }
         }
     }
 
