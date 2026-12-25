@@ -6,7 +6,7 @@ You need SunLapse ([install it](install.md)) and a day of stacks: from [SkyCtl](
 
 ## 1. Open the day
 
-Connect the drive and open SunLapse. The days that SkyCtl recorded are in the list. For all others, press **Open a folder of pictures or videos…**.
+Connect the drive and open SunLapse. The days that SkyCtl recorded are in the list, each target by itself: the Sun in the morning and Jupiter in the night are two. For all others, press **Open a folder of pictures or videos…**.
 
 SunLapse tells where the videos and working files will go. A day of 400 pictures takes about 10 GB, so choose a folder on an external drive if you have one.
 

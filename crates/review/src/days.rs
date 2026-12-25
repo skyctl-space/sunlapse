@@ -3,7 +3,7 @@
 use crate::draft::{develop, Far, Wanted};
 use crate::picture::{encode, narrow, FOLDER};
 use crate::Review;
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 use image::{ImageReader, RgbImage};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -124,20 +124,21 @@ impl Review {
     /// The days that have a session or stacks on a connected drive, the latest first.
     pub(crate) fn days(&self) -> Result<Value> {
         let mut days: BTreeMap<String, Value> = BTreeMap::new();
-        for s in self.made_days()? {
-            let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::video(&s).is_file());
+        let made = self.config().made()?;
+        for s in &made {
+            let video = s.in_video.as_ref().map(|v| v.at).filter(|_| Pipeline::video(s).is_file());
             let folder = s.pictures.as_ref().map(|_| &s.stacks);
-            let mut day = about(&s);
-            let more = json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "cover": has_cover(&s) });
+            let mut day = about(s);
+            let more = json!({ "session": true, "stacks": s.frames.len(), "video": video, "folder": folder, "cover": has_cover(s) });
             day.as_object_mut().into_iter().for_each(|d| d.extend(more.as_object().cloned().unwrap_or_default()));
             days.insert(s.date.clone(), day);
         }
-        for (d, n) in self.config().recorded_days() {
-            if let Some(known) = days.get_mut(&d) {
-                known["stacks"] = json!(n);
+        for r in self.config().recorded(&made) {
+            if let Some(known) = days.get_mut(&r.day) {
+                known["stacks"] = json!(r.count);
                 continue;
             }
-            let files = self.recorded(&d).unwrap_or_default();
+            let files = scan::stacks_in(&r.stacks);
             let clock = |p: Option<&PathBuf>| {
                 let name = p?.file_stem()?.to_string_lossy().to_string();
                 name.split('_').find(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_digit())).map(String::from)
@@ -148,10 +149,10 @@ impl Review {
                 .and_then(|p| std::fs::read_dir(p).ok())
                 .map_or(1, |d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("lane-")).count());
             days.insert(
-                d.clone(),
+                r.day,
                 json!({
-                    "session": false, "stacks": n, "video": null, "folder": null, "day": d, "title": "Sun", "from": clock(files.first()), "to": clock(files.last()),
-                    "kind": "skyctl", "exposures": lanes, "kept": n, "new": 0, "state": "new", "seconds": null, "cover": !files.is_empty(),
+                    "session": false, "stacks": r.count, "video": null, "folder": null, "day": r.date, "title": r.title, "from": clock(files.first()), "to": clock(files.last()),
+                    "kind": "skyctl", "exposures": lanes, "kept": r.count, "new": 0, "state": "new", "seconds": null, "cover": !files.is_empty(),
                 }),
             );
         }
@@ -164,20 +165,13 @@ impl Review {
         Ok(days.into_iter().rev().map(named).collect())
     }
 
-    /// The stacks of a day that is not opened yet.
-    fn recorded(&self, date: &str) -> Result<Vec<PathBuf>> {
-        let dir = scan::find_target(&self.config().source_for(date)?, date, None)?;
-        Ok(scan::stacks_in(&dir))
-    }
-
     /// A small picture that stands for the day: from its video, else with its adjustments, else the stack from its middle in grey.
     pub(crate) fn cover(&self, date: &str) -> Result<Vec<u8>> {
         // before a folder for the days is chosen there are none
         if let Some(dir) = self.dir(date).ok().filter(|d| Session::exists(d)) {
             return make(&self.config().session(&dir)?);
         }
-        ensure!(is_day(date), "there is no picture of this day");
-        let all = self.recorded(date)?;
+        let all = scan::stacks_in(&self.config().recorded_as(None, date)?.stacks);
         let file = all.get(all.len() / 2).context("there are no stacks")?;
         let known = crate::lock(&self.covers.0).get(file).cloned();
         if let Some(b) = known {

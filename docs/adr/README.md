@@ -35,3 +35,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0029](0029-copies-in-the-run.md) | Copies and files are made in the same run as the video | Accepted |
 | [0030](0030-measurements-and-the-earth-for-scale.md) | Measurements and the Earth for scale are a layer over the picture | Accepted |
 | [0031](0031-a-program-for-single-pictures.md) | Pictures are opened with the program one likes, and FITS files begin at the bottom | Accepted |
+| [0032](0032-every-target-is-a-day.md) | Everything recorded on a date is a day of its own | Accepted |

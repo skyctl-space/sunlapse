@@ -20,7 +20,7 @@ SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-spac
 
 ## Your stacks
 
-The days that SkyCtl recorded are found by themselves. For any other program, **open the folder with its stacks**: FITS, TIFF or PNG, monochrome or in color, with the edge of the Sun or the Moon in the picture, or a whole planet. They are sorted by the time in the file or in its name, or else by name.
+The days that SkyCtl recorded are found by themselves, the Sun, the Moon and planets each on their own. For any other program, **open the folder with its stacks**: FITS, TIFF or PNG, monochrome or in color, with the edge of the Sun or the Moon in the picture, or a whole planet. They are sorted by the time in the file or in its name, or else by name.
 
 **Not only the Sun:** Jupiter, Saturn and other planets are aligned by their outline, and the Moon and eclipses by the edge that is left. On a Mac, SunLapse also makes the stacks, if you open a folder of SER videos. You look through the night first, and only the videos you keep are stacked.
 
@@ -28,7 +28,7 @@ The days that SkyCtl recorded are found by themselves. For any other program, **
 
 *One of 400 frames, the stack of the sharpest 80, and the finished picture from the [timelapse of that night](https://skyctl.space/sunlapse/#planets), 24 December 2026.*
 
-Planets are new. They were tried on Jupiter and Saturn, and the Moon and eclipses mostly on drawn pictures, so please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.
+Planets are new. They were tried on Jupiter and Saturn, the Moon on one evening, and eclipses only on drawn pictures, so please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.
 
 ## Look first
 

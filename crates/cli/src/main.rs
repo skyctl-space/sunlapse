@@ -369,10 +369,10 @@ fn main() {
 
 fn session_dir(c: &Config, d: &Day) -> Result<(String, PathBuf)> {
     let date = d.date.clone().unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
-    let wrong = || format!("\"{date}\" is not a day like 2026-12-22, and no folder of pictures was opened under this name");
+    let wrong = || format!("\"{date}\" is not a day like 2026-12-22, and nothing was recorded or opened under this name");
     anyhow::ensure!(is_day(&date) || is_name(&date), wrong());
     let dir = d.session.clone().map_or_else(|| c.session_dir(&date), Ok)?;
-    anyhow::ensure!(is_day(&date) || Session::exists(&dir), wrong());
+    anyhow::ensure!(is_day(&date) || Session::exists(&dir) || c.recorded_as(None, &date).is_ok(), wrong());
     Ok((date, dir))
 }
 
@@ -521,7 +521,18 @@ fn real_main() -> Result<()> {
                     let dir = day.session.clone().map_or_else(|| config.session_dir(&name), Ok)?;
                     (name, dir)
                 }
-                None => session_dir(&config, &day)?,
+                None => {
+                    let (date, dir) = session_dir(&config, &day)?;
+                    match &target {
+                        // each target of a day has a session of its own
+                        Some(t) if day.session.is_none() && is_day(&date) => {
+                            let name = config.recorded_target(source.as_deref(), &date, t)?.day;
+                            let dir = config.session_dir(&name)?;
+                            (name, dir)
+                        }
+                        _ => (date, dir),
+                    }
+                }
             };
             let mut with = config.clone();
             let orient = orient.map(|o| match o {

@@ -44,13 +44,13 @@ SkyCtl does this by itself. If you copy its stacks to another drive, keep the fo
 
 ```
 skyctl/                                       the data folder
-  stacks/2026-12-22/sun_ha/                   for each day, a target whose name begins with "sun"
+  stacks/2026-12-22/sun_ha/                   for each day, what was recorded: sun, moon, jupiter …
     stack_burst_101206_Sun-9-12_b103.fits     the stacks: 16 bit or 32 bit float
   2026-12-22/sun_ha/
     burst_101206_Sun-9-12_b103.json           SkyCtl's notes about each burst; it also works without them
 ```
 
-Test pictures and other targets in the same folder are ignored.
+Every target is a day of its own in the list. Folders with other names, such as darks, are ignored, and so are test pictures.
 
 ## Building SunLapse yourself
 
