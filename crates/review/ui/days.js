@@ -60,7 +60,8 @@ function homeSays() {
     : n ? n === 1 ? `${big(theDay(days.find(d => d.state === 'new').date))} is new. Open it, ${draft}` : `${n} new days. Open one, ${draft}` : more.length ? `${more.length === 1 ? `${thereAre(more[0])} of ${theDay(more[0].date)}` : `${more.length} days have new pictures`}. Open the day, and they are taken in.` : `Nothing new. ${changed ? `${changed === 1 ? 'One day has' : `${changed} days have`} changes that are not in the video yet.` : 'Open a day to watch its video, or to change something in it.'}`;
 }
 
-const wholeRow = e => e.closest('li')?.scrollIntoView({ block: 'nearest' });
+/** Scrolls until the whole row is seen above the line with the folder. */
+const wholeRow = e => { const box = $('list'); box.style.scrollPaddingBottom = `${box.querySelector('.under')?.offsetHeight ?? 0}px`; e.closest('li')?.scrollIntoView({ block: 'nearest' }); };
 $('list').addEventListener('focusin', e => { if (!mouse) wholeRow(e.target); }); // a click must not move what is clicked
 /** The arrows go from day to day, beginning with the first one that is seen. Return opens it. */
 function dayKeys(key) {
