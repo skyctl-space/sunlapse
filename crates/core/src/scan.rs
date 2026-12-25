@@ -10,8 +10,11 @@ use anyhow::{ensure, Result};
 use limb_align::{Circle, Outline};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 use sunlapse_stacks::measure::{self, GradeInput, Measure};
 
 /// Which orientation the whole day gets.
@@ -212,6 +215,7 @@ fn longer(stack: &Path) -> Vec<Exposure> {
 }
 
 /// What is read from one stack and its notes, before anything is decided.
+#[derive(Clone)]
 struct Read {
     frame: Frame,
     /// When it was recorded, by its header.
@@ -225,7 +229,7 @@ struct Read {
     near: Option<Circle>,
     free_radius: Option<f64>,
     /// A small copy when the Sun is in the picture, to see how the field turns.
-    small: Option<Reduced>,
+    small: Option<Arc<Reduced>>,
     colored: bool,
     /// Made of a handful of frames: a rough picture of a video that is not stacked yet.
     rough: bool,
@@ -241,31 +245,38 @@ struct Read {
     rim: Option<(f64, usize)>,
 }
 
-/// A picture made smaller by averaging `k` x `k` pixels.
+/// A picture made smaller by averaging `k` x `k` pixels. Hundreds of them are kept, so each value has 16 bits, in parts of `most`.
 struct Reduced {
     k: usize,
     w: usize,
     h: usize,
-    data: Vec<f32>,
+    most: f32,
+    data: Vec<u16>,
 }
 
 impl Reduced {
     fn new(w: usize, h: usize, d: &[f32], k: usize) -> Reduced {
         let (sw, sh) = (w / k, h / k);
         let mean = |i: usize| (0..k).map(|y| d[(i / sw * k + y) * w + i % sw * k..][..k].iter().sum::<f32>()).sum::<f32>() / (k * k) as f32;
-        Reduced { k, w: sw, h: sh, data: (0..sw * sh).map(mean).collect() }
+        let data: Vec<f32> = (0..sw * sh).map(mean).collect();
+        let most = data.iter().copied().filter(|v| v.is_finite()).fold(f32::MIN_POSITIVE, f32::max);
+        Reduced { k, w: sw, h: sh, most, data: data.into_iter().map(|v| (v / most * 65535.0).round() as u16).collect() }
+    }
+
+    fn data(&self) -> Vec<f32> {
+        self.data.iter().map(|v| *v as f32 / 65535.0 * self.most).collect()
     }
 
     /// The features of the disc at this place of the large picture.
     fn disc(&self, d: Disc) -> disc_roll::Disc {
         let at = |v: f64| (v - (self.k - 1) as f64 / 2.0) / self.k as f64;
-        disc_roll::Disc::new(self.w, self.h, &self.data, at(d.x), at(d.y), d.r / self.k as f64)
+        disc_roll::Disc::new(self.w, self.h, &self.data(), at(d.x), at(d.y), d.r / self.k as f64)
     }
 
     /// The same for a disc that is not in the picture as a whole.
     fn part(&self, d: Disc, turned: bool) -> Option<disc_roll::part::Part> {
         let at = |v: f64| (v - (self.k - 1) as f64 / 2.0) / self.k as f64;
-        disc_roll::part::Part::new((self.w, self.h), &self.data, (at(d.x), at(d.y), d.r / self.k as f64), turned)
+        disc_roll::part::Part::new((self.w, self.h), &self.data(), (at(d.x), at(d.y), d.r / self.k as f64), turned)
     }
 }
 
@@ -276,11 +287,17 @@ struct Notes {
     turned: bool,
 }
 
+/// Where the recorder's notes about a stack are: the stacks are in "stacks" in its folder, and else where the recordings are.
+fn notes_file(source: &Path, stack: &Path) -> Option<PathBuf> {
+    let folder = stack.strip_prefix(source.join("stacks")).ok()?.parent()?;
+    Some(source.join(folder).join(name_of(stack).trim_start_matches("stack_")).with_extension("json"))
+}
+
 fn notes(source: &Path, stack: &Path) -> Notes {
-    // the stacks are in "stacks" in the recorder's folder, and else where the recordings are
-    let Some(rest) = stack.strip_prefix(source.join("stacks")).ok().and_then(|p| p.parent().map(Path::to_path_buf)) else { return Notes::default() };
-    let file = source.join(rest).join(name_of(stack).trim_start_matches("stack_")).with_extension("json");
-    let Some(v) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return Notes::default() };
+    let Some(v) = notes_file(source, stack).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    else {
+        return Notes::default();
+    };
     let t = &v["tracking"];
     let disc = match (t["x"].as_f64(), t["y"].as_f64(), t["radius"].as_f64(), t["lost"].as_bool()) {
         (Some(x), Some(y), Some(r), Some(false)) => Some(Disc { x, y, r, fitted: false }),
@@ -445,7 +462,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
     if let Some(m) = measure.as_mut().filter(|_| guess) {
         (m.border_img, m.quilt_img) = (None, None);
     }
-    let small = near.filter(|_| subject == Subject::Sun).map(|c| Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1)));
+    let small = near.filter(|_| subject == Subject::Sun).map(|c| Arc::new(Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1))));
     let more = if loose { vec![] } else { longer(path) };
     let lane = path.parent().filter(|p| name_of(p).starts_with("lane-"));
     let mut name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -501,6 +518,41 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
 }
 
 /// Whether the whole disc is in the picture.
+/// The size of a file and when it was changed.
+type Stamp = Option<(u64, SystemTime)>;
+/// By their files: the stamps of the file and of the notes about it, and what was read.
+type Reads = HashMap<PathBuf, (Stamp, Stamp, Read)>;
+
+/// What was read from the stacks of one day. While a day is still being recorded
+/// it is judged again every time somebody looks at it, but only what is new has to be read, which is what takes long. In memory only, and
+/// only for the last day.
+struct Before {
+    source: PathBuf,
+    dir: PathBuf,
+    subject: Subject,
+    reads: Reads,
+}
+
+static BEFORE: Mutex<Option<Before>> = Mutex::new(None);
+
+fn stamp(p: &Path) -> Stamp {
+    let m = p.metadata().ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+/// A stack as `read_one` reads it, or as it was read before when nothing has changed since.
+fn read_again(source: &Path, path: &Path, loose: bool, subject: Subject, before: &Reads) -> Result<(Stamp, Stamp, Read)> {
+    // from before the reading, so that a file that is still being written is read again
+    let now = (stamp(path), notes_file(source, path).filter(|_| !loose).and_then(|f| stamp(&f)));
+    if let Some((_, _, r)) = before.get(path).filter(|b| now.0.is_some() && (b.0, b.1) == now) {
+        let mut r = r.clone();
+        // the longer exposures of a round are stacked later
+        r.frame.more = if loose { vec![] } else { longer(path) };
+        return Ok((now.0, now.1, r));
+    }
+    Ok((now.0, now.1, read_one(source, path, loose, subject)?))
+}
+
 fn is_within(w: usize, h: usize, c: Circle) -> bool {
     crop::room(Size { w: w as u32, h: h as u32 }, c.x, c.y) > c.r * 0.99
 }
@@ -588,6 +640,8 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     let (files, left_out) = files(source, dir);
     ensure!(!files.is_empty(), "no stacks in {}", dir.display());
     let subject = rules.subject.unwrap_or_else(|| guess(source, dir, &files));
+    let lock = || BEFORE.lock().unwrap_or_else(|e| e.into_inner());
+    let before = lock().take().filter(|b| (&*b.source, &*b.dir, b.subject) == (source, dir, subject)).map(|b| b.reads).unwrap_or_default();
     let (done, stopped) = (AtomicUsize::new(0), AtomicBool::new(false));
     let results: Vec<_> = files
         .par_iter()
@@ -595,18 +649,20 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
             if stopped.load(Ordering::Relaxed) {
                 return Err((String::new(), String::new()));
             }
-            let r = read_one(source, p, loose, subject);
+            let r = read_again(source, p, loose, subject, &before).map(|r| (p.clone(), r));
             if !progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len()) {
                 stopped.store(true, Ordering::Relaxed);
             }
             r.map_err(|e| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), format!("{e:#}")))
         })
         .collect();
+    let reads = results.iter().flatten().cloned().collect();
+    *lock() = Some(Before { source: source.into(), dir: dir.into(), subject, reads });
     ensure!(!stopped.load(Ordering::Relaxed), "stopped");
     let (mut reads, mut skipped) = (vec![], left_out);
     for r in results {
         match r {
-            Ok(r) => reads.push(r),
+            Ok((_, (_, _, r))) => reads.push(r),
             Err(e) => skipped.push(e),
         }
     }
