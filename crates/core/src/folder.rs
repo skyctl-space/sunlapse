@@ -50,7 +50,9 @@ pub fn day_in(p: &Path) -> Option<String> {
 }
 
 pub fn is_day(d: &str) -> bool {
-    d.len() == 10 && NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
+    // the check for a date takes " 2026-1-2" for one, too
+    let shape = |(i, b): (usize, u8)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() };
+    d.len() == 10 && d.bytes().enumerate().all(shape) && NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
 }
 
 /// Whether this can be the name of a day that comes from a folder. It is also that of the session's own folder and of the videos.
@@ -343,6 +345,7 @@ mod tests {
         let of = |p: &str| day_in(Path::new(p));
         assert_eq!(of("/drive/2026-11-30/saturn/take 4").as_deref(), Some("2026-11-30"));
         assert_eq!(of("/drive/2026-11-30/Saturn 2026-12-01 été").as_deref(), Some("2026-12-01"));
+        assert_eq!(of("/drive/Jupiter 2026-12-24").as_deref(), Some("2026-12-24"));
         assert_eq!((of("/drive/2026-13-30/x"), of("/drive/20261130")), (None, None));
     }
 

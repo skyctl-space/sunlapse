@@ -443,7 +443,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
     let more = if loose { vec![] } else { longer(path) };
     let lane = path.parent().filter(|p| name_of(p).starts_with("lane-"));
     let mut name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-    let mut clock = name.split('_').find(|p| p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit())).unwrap_or("").to_string();
+    let mut clock = clock_in(&name).unwrap_or("").to_string();
     if let Some(session) = lane.and_then(Path::parent) {
         // every session has a first round
         name = format!("{}_c{:03}", name_of(session), cycle(path).unwrap_or(0));
@@ -976,6 +976,18 @@ fn orientation(reads: &mut [Read], rules: &Rules) -> Result<Vec<Cut>> {
 }
 
 /// Whether a frame is at or after a time, or a number when the frames have those.
+/// The time of day in the name of a stack of SkyCtl's.
+fn clock_in(name: &str) -> Option<&str> {
+    name.split('_').find(|p| p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The time of day of a stack, HHMMSS, without looking at its picture.
+pub fn clock_of(p: &Path) -> Option<String> {
+    let name = p.file_stem()?.to_string_lossy().to_string();
+    let told = || folder::header_time(&picture::cards(p)).map(folder::local_clock).filter(|c| !c.is_empty());
+    clock_in(&name).map(String::from).or_else(told)
+}
+
 fn is_from(clock: &str, at: &str) -> bool {
     match (clock.len() == 6, clock.parse::<u32>(), at.parse::<u32>()) {
         (false, Ok(c), Ok(a)) => c >= a,
