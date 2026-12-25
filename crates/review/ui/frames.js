@@ -121,8 +121,8 @@ let syncs = [], editors = [], built = '', pressed = false;
 const sync = () => syncs.forEach(f => f());
 /** The panel is built again only when its parts are others; a value moves in the slider that is there. */
 function panel() {
-  const none = !kept().length && tab !== 'frames' && tab !== 'done', sign = JSON.stringify([s.date, tab, none || PANELS[tab].sign()]);
-  if (sign !== built && !pressed) { built = sign; syncs = []; editors = []; refill($('panel'), none ? [head(STATION[tab]), text(`All ${word()}s are left out. Take back those that are good first.`), el('div', { className: 'pair' }, el('button', { textContent: 'Go to Frames', data: { id: 'to frames' }, onclick: () => station('frames') }))] : PANELS[tab].make()); }
+  const own = PANELS[measuring ? 'measure' : tab], none = !kept().length && !measuring && tab !== 'frames' && tab !== 'done', sign = JSON.stringify([s.date, tab, measuring, none || own.sign()]);
+  if (sign !== built && !pressed) { built = sign; syncs = []; editors = []; refill($('panel'), none ? [head(STATION[tab]), text(`All ${word()}s are left out. Take back those that are good first.`), el('div', { className: 'pair' }, el('button', { textContent: 'Go to Frames', data: { id: 'to frames' }, onclick: () => station('frames') }))] : own.make()); }
   sync();
 }
 const head = (title, note) => el('div', { className: 'h' }, el('h2', { textContent: title }), note && el('span', { className: 'soft', textContent: note }));

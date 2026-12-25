@@ -218,7 +218,7 @@ function paint() {
   const l = drawn, a = l && there(l.main), b = l?.old && there(l.old), cut = !!a && cropping();
   $('split').hidden = !b; $('crop').hidden = !cut; c.classList.toggle('zoom', !!zoom && !cut);
   if (l && !a && !playing) { coming = ''; drawn = null; show(); } // it was let go to make room
-  if (!a) return;
+  if (!a) return lay();
   g.imageSmoothingQuality = 'high';
   const p = place(l), [x, y, iw, ih] = inner(p, l);
   if (cut) { const [fx, fy, fw, fh] = cropOf(iw, ih); g.fillStyle = '#000'; g.fillRect(x + fx, y + fy, fw, fh); frame(x + fx, y + fy, fw, fh); }
@@ -228,19 +228,22 @@ function paint() {
     g.beginPath(); g.rect(0, 0, W, H); g.rect(x, y, iw, ih); g.fillStyle = '#000000a0'; g.fill('evenodd');
     if (!cut) { g.strokeStyle = '#f0c04a'; g.lineWidth = 1.5; g.strokeRect(x, y, iw, ih); }
   }
+  lay();
 }
 
 // ---- what lies on it ---------------------------------------------------------------------------------------------------------------
 /** Tells what one sees, and what it is good for. */
 function see() {
   if (!s) return;
-  const box = $('see'), d = present(), f = s.frames[at], p = drawn?.main; box.hidden = !p || cropping(); $('wait').hidden = !!p;
+  const box = $('see'), d = present(), f = s.frames[at], p = drawn?.main; box.hidden = !p || cropping() || measuring && (!tool || tool === 'north'); $('wait').hidden = !!p;
   if (!p) return waiting('Making a small draft', d?.part);
+  if (box.hidden) return;
   const night = s.videos?.new, own = p.kind === 'draft' || p.kind === 'live' && !p.large, old = mode(at) === 'old';
   // of a video there may be a few pictures laid on each other, a stack made in another way for the video that is there, or one made for trying
   const rough = night && (own ? s.frames[p.i].rough && !s.frames[p.i].in_video : roughs.has(p.key)), now = trialNow()?.frame === f.name;
   let kind = own || waits ? 'draft' : 'full', a, b;
-  if (tab === 'done') [a, b] = ['The finished video', behind() ? 'Your latest changes are not in it.' : 'Every frame, as it is in the file.'];
+  if (tool) [kind, a, b] = ['full', ...toolSays()];
+  else if (tab === 'done') [a, b] = ['The finished video', behind() ? 'Your latest changes are not in it.' : 'Every frame, as it is in the file.'];
   else if (rejected(f) && !playing) [kind, a, b] = ['out', `Left out: ${lower(cause(f))}`, showing === 'faint' ? 'As it was recorded, with more contrast.' : 'As it was recorded.'];
   else if (!f.verdict.keep && !playing) [kind, a, b] = ['out', 'Left out by you', 'The video goes on without it.'];
   else if (showing === 'faint') [a, b] = ['Faint tiles and smudges', 'As it was recorded, with much more contrast.'];
@@ -266,14 +269,16 @@ function waiting(t, part, note) {
 }
 const nowAt = () => drawn && ready(drawn) ? place(drawn)[2] / widthOf(drawn) : 1;
 function tools() {
-  const box = $('tools'), cut = cropping(), done = tab === 'done', two = comparable(at), f = s.frames[at], can = !done || f.in_video;
-  fillIn(box, JSON.stringify([two, cut, done, !!zoom, can]), () => cut ? [] : [
+  const box = $('tools'), cut = cropping(), done = tab === 'done', two = comparable(at) && !measuring, f = s.frames[at], can = !measuring && (!done || f.in_video), ruler = !measuring && !!s.overlay && (done || tab === 'look'), has = ruler && !isBlank(laid), hides = mem.glass === false;
+  fillIn(box, JSON.stringify([two, cut, done, !!zoom, can, measuring, ruler, has, hides]), () => cut ? [] : [
     two && el('div', { id: 'compare', className: 'seg', role: 'group', aria: { label: 'Compare with the video' } }, [['old', 'Old', 'As it is in the video (hold B)'], ['split', 'Split', 'Old on the left, new on the right, with a line to drag'], ['new', 'New', 'With your changes']]
       .map(([v, textContent, title]) => el('button', { textContent, title, data: { v, id: 'compare ' + v }, onclick: () => { compare = v; tools(); show(); draft(); } }))),
     zoom && el('div', { id: 'size', className: 'seg', role: 'group', aria: { label: 'Size' } }, el('button', { title: 'Smaller (−)', aria: { label: 'Smaller' }, data: { id: 'smaller' }, onclick: () => closer(.8) }, icon('minus')), el('button', { id: 'zoom-now', className: 'num', title: 'Every pixel', data: { id: 'pixels' }, onclick: () => zoomTo(1) }), el('button', { title: 'Larger (+)', aria: { label: 'Larger' }, data: { id: 'larger' }, onclick: () => closer(1.25) }, icon('plus'))),
     el('button', { title: zoom ? 'Z, or double-click the picture' : 'Every pixel, at the same place in all frames (Z, or double-click the picture)', data: { id: 'zoom' }, onclick: () => zoomTo(zoom ? 0 : 1) }, icon('zoom'), zoom ? 'Whole picture' : 'Closer'),
-    !done && el('select', { id: 'show-as', aria: { label: 'What the picture shows' }, data: { id: 'show' }, onchange: e => showAs(e.target.value) }, Object.entries(SHOWS).map(([value, t]) => el('option', { value, textContent: 'Show ' + t }))),
+    !done && !measuring && el('select', { id: 'show-as', aria: { label: 'What the picture shows' }, data: { id: 'show' }, onchange: e => showAs(e.target.value) }, Object.entries(SHOWS).map(([value, t]) => el('option', { value, textContent: 'Show ' + t }))),
     can && el('button', { title: 'This frame as a file with its full depth. It needs no video', data: { id: 'one' }, onclick: () => oneFrame() }, icon('out'), 'Frame to PixInsight…'),
+    ruler && el('div', { className: 'both' }, el('button', { title: 'The Earth for scale, heights, distances and places (M)', data: { id: 'measure' }, onclick: () => measure(true) }, icon('ruler'), 'Measure'),
+      has && el('button', { title: hides ? 'Show the measurements' : 'Hide the measurements', aria: { label: hides ? 'Show the measurements' : 'Hide the measurements' }, data: { id: 'glass' }, onclick: () => { keep('glass', hides); tools(); paint(); } }, icon(hides ? 'closed' : 'eye'))),
   ]);
   for (const b of all('#compare button')) b.setAttribute('aria-pressed', b.dataset.v === mode(at));
   if ($('show-as')) $('show-as').value = showing;

@@ -72,8 +72,9 @@ const openFolder = attempt(async () => {
 });
 /** The videos of a day that has stacks of them already make another day. */
 const restack = attempt(async () => { const { date } = s; await flush(); await call('restack', { date }); await reads({ date, videos: true, back: date }); });
+const closeDay = () => { s = null; forget(); layDown(); };
 /** A day is read for the first time. When that is done it opens. */
-async function reads(o) { if (playing) play(false); opening = { ...o, reads: true }; s = null; forget(); refresh(); reading(); startedAt = 0; stopping = false; await poll(); }
+async function reads(o) { if (playing) play(false); opening = { ...o, reads: true }; closeDay(); refresh(); reading(); startedAt = 0; stopping = false; await poll(); }
 function reading() {
   const w = work, mine = opening.reads && w.running && w.opening; if (!mine) return waiting(opening.reads ? 'Reading the pictures' : 'Opening');
   if (w.doing) opening.videos = true;
@@ -84,7 +85,7 @@ const stay = d => mem.places?.[d];
 /** Opens a day that was read before. A finished one shows its video; every other one is as it was left. */
 const open = attempt(async (date, launch) => {
   if (playing) play(false);
-  await flush(); opening = { date }; s = null; forget(); refresh(); setTimeout(() => opening?.date === date && !opening.reads && reading(), 300);
+  await flush(); opening = { date }; closeDay(); refresh(); setTimeout(() => opening?.date === date && !opening.reads && reading(), 300);
   let v; try { v = await call('session', { date }); } catch (e) { if (opening?.date === date) { opening = null; refresh(); loadDays(); } throw e; }
   if (opening?.date !== date) return;                      // another one was chosen meanwhile, or the list
   opening = null; turn++; edition++; undo = []; from = null; holding = unsaved = loose = false; compare = 'new'; showing = 'processed'; shown = 'both'; zoom = 0; active = null; wish = ''; howTo = null; built = ''; at = 0;
@@ -96,12 +97,12 @@ const open = attempt(async (date, launch) => {
   at = tab === 'done' && !launch ? reel()[0] ?? 0 : i >= 0 ? i : tab === 'stacks' || calm.matches ? samples()[1]?.[1] ?? 0 : kept()[0] ?? 0;
   if (tab === 'video') active = wants.copies.length ? 0 : wants.files ? 'files' : null;
   roll = !p && !s.video && tab === 'frames'; if (roll) rolled.add(date);
-  keep('day', date); refresh();
+  keep('day', date); refresh(); if (!launch) land($('time'));
   if (tab === 'done' && !launch && !calm.matches) play(true);
 });
 /** Back to the list. What is being made goes on. */
 const toDays = attempt(async () => {
-  if (playing) play(false);
+  const last = s?.date; if (playing) play(false);
   if (opening?.reads && work.opening) call('stop').catch(() => {});
-  await flush(); opening = s = null; undo = []; forget(); toast(); keep('day', null); refresh(); await loadDays();
+  await flush(); opening = null; closeDay(); undo = []; toast(); keep('day', null); refresh(); await loadDays(); land(named('open ' + last));
 });

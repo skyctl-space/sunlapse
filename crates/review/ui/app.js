@@ -7,6 +7,7 @@ function take(v) {
   const here = s?.date === v.date ? s.frames[at]?.name : null, other = here && v.frames[at]?.name !== here ? v.frames.findIndex(f => f.name === here) : -1;
   if (other >= 0) { at = other; from = null; }             // in another order, it is still the same frame
   s = v; saved = lookOf(v); if (!unsaved) look = exact(saved); if (!loose) wants = wantsOf(v);
+  if (!laying) laid = copyOf(v.overlay?.laid); disc = v.overlay?.disc ?? null;
   film = exact({ sharpening: v.looks.sharpening.of_video ?? v.looks.sharpening.settings, color: v.looks.color.of_video ?? v.looks.color.settings });
   also = new Map(Object.entries(v.also).map(([k, l]) => [k, new Set(l)])); broken.clear();
   const last = s.frames.length - 1; at = Math.min(at, last); if (from !== null) from = Math.min(from, last);
@@ -42,10 +43,10 @@ $('day').addEventListener('change', e => { if (mouse && (e.target.type === 'chec
 addEventListener('blur', () => hold(false));
 addEventListener('keyup', e => { if (e.key.toLowerCase() === 'b') hold(false); });
 addEventListener('keydown', e => {
-  const key = e.key.toLowerCase(), on = e.target, typing = on.tagName === 'SELECT' || on.tagName === 'INPUT' && on.type === 'number', mod = e.metaKey || e.ctrlKey, did = f => { e.preventDefault(); f(); };
+  const key = e.key.toLowerCase(), on = e.target, typing = on.tagName === 'SELECT' || on.tagName === 'INPUT' && ['number', 'text'].includes(on.type), mod = e.metaKey || e.ctrlKey, did = f => { e.preventDefault(); f(); };
   if (isOpen()) return;
   if (mod && key === ',') return did(settings);
-  if (key === 'escape') { if (typing) on.blur(); if (!$('error').hidden) $('error').hidden = true; else if (s) { from = null; toast(); refresh(); } return; }
+  if (key === 'escape') { if (typing) on.blur(); if (!$('error').hidden) $('error').hidden = true; else if (measuring) typing || stepOut(); else if (s) { from = null; toast(); refresh(); } return; }
   if (!s) return;
   if (mod && key === 'enter') return did(() => { if (typing) on.blur(); run(); });
   if (mod && key === 'z') return did(() => { if (typing) on.blur(); back(); });
@@ -59,7 +60,10 @@ addEventListener('keydown', e => {
   if (key === 'z') return did(() => zoomTo(zoom ? 0 : 1, pic.last));
   if ('+=-_'.includes(key)) return did(() => closer(key === '-' || key === '_' ? .8 : 1.25, pic.last));
   if (key === '0') return did(() => cropping() ? cropBy(0) : zoomTo(0));
-  if (tab === 'done') return;
+  if (key === 'm' && (measuring || s.overlay && (tab === 'look' || tab === 'done'))) return did(() => measure(!measuring));
+  if (measuring && (key === 'delete' || key === 'backspace')) return did(() => tool && lastSpot());
+  if (measuring && tool && key === 'enter' && on.tagName !== 'BUTTON') return did(() => finish());
+  if (tab === 'done' || measuring) return;
   if (key === 'x' || key === 'delete' || key === 'backspace') return did(() => { if (!e.repeat) leave(); });
   if (key === 'n') return did(() => nextOf(problems(), e.shiftKey));
   if (key === 's') return did(() => { const l = samples().map(x => x[1]), n = l.length, k = l.indexOf(at); if (n) go(l[k < 0 ? 0 : (k + (e.shiftKey ? n - 1 : 1)) % n]); });

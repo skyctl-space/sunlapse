@@ -99,6 +99,9 @@ function refill(box, ...kids) {
   box.replaceChildren(...kids.flat(9).filter(Boolean)); box.scrollTop = y;
   if (id) [...box.querySelectorAll('[data-id]')].find(b => b.dataset.id === id)?.focus({ preventScroll: true });
 }
+/** Gives the keyboard a place, when the one it had is gone. After a click it is only where the Tab key goes on from. */
+function land(e) { e?.focus({ preventScroll: true }); if (mouse) e?.blur(); }
+const named = id => all('[data-id]').find(e => e.dataset.id === id);
 /** The same, but only if what it shows is other than before. */
 function fillIn(box, sign, make) { if (box.dataset.sign === sign) return; box.dataset.sign = sign; refill(box, make()); }
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));

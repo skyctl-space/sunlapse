@@ -3,7 +3,7 @@
 const openPage = attempt(page => shell('open_page', { page }));
 for (const b of all('[data-page]')) b.onclick = () => openPage(b.dataset.page);
 const KEYS = [['Space', 'play, or stop'], ['← →', 'one frame back or on; with Shift they select'], ['Page keys', 'ten frames back or on'], ['X', 'leave the frame out, or take it back'], ['N', 'the next problem; with Shift the one before'], ['S', 'the sharpest, a typical and the poorest frame'], ['1 to 5', 'the stations of the path'],
-  ['Z', 'every pixel, or the whole picture'], ['+ − 0', 'closer, away, whole'], ['B', 'hold it to see the look of the video'], ['C', 'faint tiles and smudges'], ['Esc', 'clears the selection'], [`${CMD}+Z`, 'undo'], [`${CMD}+Return`, 'make the video'], [`${CMD}+,`, 'settings']];
+  ['Z', 'every pixel, or the whole picture'], ['+ − 0', 'closer, away, whole'], ['B', 'hold it to see the look of the video'], ['M', 'measure, with the Earth for scale'], ['C', 'faint tiles and smudges'], ['Esc', 'clears the selection'], [`${CMD}+Z`, 'undo'], [`${CMD}+Return`, 'make the video'], [`${CMD}+,`, 'settings']];
 const help = () => {
   if (isOpen()) return; if (playing) play(false);
   const page = (t, p) => el('button', { textContent: t, onclick: () => openPage(p) });

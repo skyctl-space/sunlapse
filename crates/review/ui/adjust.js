@@ -7,13 +7,14 @@ const MIDDLE = { detail: 0, grain: 0, bright: 0, prom: 0, sat: 100 };
 /** The adjustments of a day: with the look they began with and its sliders, if they did. */
 const lookOf = v => exact({ sharpening: v.looks.sharpening.settings, color: v.looks.color.settings, start: v.start && { id: v.start.id, base: v.start.base, dials: v.start.dials } });
 const lookArgs = l => exact({ sharpening: l.sharpening, color: l.color, ...(l.start && { start: l.start }) });
-/** What a control changes: one half of the look, the copy that is open, or the files. */
+/** What a control changes: one half of the look, the copy that is open, the files, or what is laid over the pictures. */
 let target = 'sharpening';
 const within = (t, make) => { const was = target; target = t; try { return make(); } finally { target = was; } };
-const state = t => t === 'copy' ? copyNow() : t === 'files' ? wants.files : look[t];
+const state = t => t === 'copy' ? copyNow() : t === 'files' ? wants.files : t === 'laid' ? laid?.contents ?? NOTHING : look[t];
 /** Changes it. It is seen at once, and saved when the hand is still. */
 function edit(t, what, f) {
   if (t === 'copy' || t === 'files') return editCopy(f);
+  if (t === 'laid') return relay(what, l => f(l.contents));
   f(look[t]); look.start = null; touched(what);
 }
 function touched(what) {
@@ -43,7 +44,7 @@ const save = attempt(() => (saving = saving.catch(() => {}).then(async () => {
   try { await change('adjust', now); } catch (e) { look = exact(saved); refresh(); throw e; }
   did(what, () => change('adjust', old)); refresh();
 })));
-const flush = async () => { await save(); await saveCopies(); };
+const flush = async () => { await save(); await saveCopies(); await saveLaid(); };
 /** Takes another look as a whole. */
 const newLook = attempt(async (name, args, what) => {
   if (playing) play(false);
@@ -319,4 +320,4 @@ function versions(k) {
 }
 // a slider is saved when it is let go
 $('panel').addEventListener('pointerdown', () => (pressed = true));
-for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => { if (!pressed) return; pressed = false; if (s && unsaved) nudge(); later(); laterCopies(); setTimeout(() => { if (s && !pressed) panel(); }, 60); }); // the click comes after it
+for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => { if (!pressed) return; pressed = false; if (s && unsaved) nudge(); later(); laterCopies(); laterLaid(); setTimeout(() => { if (s && !pressed) panel(); }, 60); }); // the click comes after it

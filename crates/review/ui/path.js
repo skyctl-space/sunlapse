@@ -64,7 +64,8 @@ function path() {
 /** Goes to another station. */
 const rolled = new Set();
 function station(id) {
-  if (!s || id === tab || !stations().includes(id) || id === 'done' && !s.video) return;
+  if (!s || !stations().includes(id) || id === 'done' && !s.video) return;
+  carry = false; if (measuring) measure(false); if (id === tab) return;
   const was = tab; if (playing && (was === 'done' || id === 'done')) play(false);
   tab = id; compare = 'new'; holding = false; shown = 'both'; from = null; toast(); built = ''; $('panel').scrollTop = 0;
   if (id === 'video' && cutNow() == null) active = wants.copies.length ? 0 : wants.files ? 'files' : null;
@@ -87,6 +88,8 @@ function again() {
 }
 function sentence() {
   if (!s) return opening ? ['SunLapse reads everything and makes a small draft. There is nothing to do yet.'] : [homeSays()];
+  if (measuring) return [tool === 'north' ? 'Turn the grid until it fits. This is needed only once for each day.' : 'What you lay over the picture stays with this day. The video itself never shows it, but a copy or a single picture can.'];
+  if (carry && tab === 'video') return ['Choose the size of the copy. It gets the measurements.'];
   const p = s.plan, night = s.videos?.new, w = word(), bad = those(rejected).length, out = s.frames.length - kept().length, copies = wants.copies.length;
   if (work.running && work.opening && work.date === s.date) return ['The pictures are read again. Then the draft is made anew.'];
   if (runsHere()) return [begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'Everything is being made now, without more questions. You can look around meanwhile.'];
@@ -121,7 +124,7 @@ function guide() {
 const STOPPED = 'Stopped. What is finished is kept, and the next start goes on from there.';
 let begun = null, stopping = false, timer = 0, startedAt = 0; // begun: which day, what was decided for it then, where the user was, and how many frames it had
 /** All that the user decided for the video. A start takes in the pictures that came since, which is no decision. */
-const decided = () => JSON.stringify([s.frames.flatMap(f => f.verdict.by_user ? [f.name, f.verdict.keep] : []), saved.sharpening, saved.color, s.fps, wantsOf(s), s.videos?.how, s.field?.back, s.colors?.joined, s.average?.minutes, s.subject]);
+const decided = () => JSON.stringify([[...s.extras.copies, s.extras.files].some(x => x?.how.overlay) && s.overlay?.laid, s.frames.flatMap(f => f.verdict.by_user ? [f.name, f.verdict.keep] : []), saved.sharpening, saved.color, s.fps, wantsOf(s), s.videos?.how, s.field?.back, s.colors?.joined, s.average?.minutes, s.subject]);
 /** Begins something long, once what was changed is saved. */
 async function start(name, args) { if (playing) play(false); await flush(); await call(name, args); startedAt = performance.now(); stopping = false; await poll(); if (s) refresh(); }
 const run = attempt(async from => {
