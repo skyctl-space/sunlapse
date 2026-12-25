@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use sunlapse_core::canvas::shrink;
-use sunlapse_core::folder::is_day;
+use sunlapse_core::folder::{self, is_day};
 use sunlapse_core::session::{self, fingerprint, Session, Stage};
 use sunlapse_core::subject::{self, Subject};
 use sunlapse_core::{fits, looks, scan};
@@ -24,14 +24,15 @@ const WIDTH: usize = 480;
 #[derive(Default)]
 pub struct Covers(Mutex<HashMap<PathBuf, Vec<u8>>>);
 
-/// The day that a session is listed under: that of its first picture, or the one when it was last changed.
+/// The day that a session is listed under: that of its first picture, or the one in the name of a folder, or the one when it was last changed.
 pub fn day_of(s: &Session) -> String {
     if is_day(&s.date) {
         return s.date.clone();
     }
     let changed = || s.dir.join(session::FILE).metadata().and_then(|m| m.modified()).ok();
     let day = s.pictures.as_ref().and_then(|p| p.day.clone());
-    day.or_else(|| changed().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string())).unwrap_or_default()
+    let named = || folder::day_in(&videos::videos_of(&s.stacks).unwrap_or_else(|| s.stacks.clone()));
+    day.or_else(named).or_else(|| changed().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string())).unwrap_or_default()
 }
 
 fn file_name(p: &Path) -> String {
@@ -62,6 +63,7 @@ pub fn about(s: &Session) -> Value {
     let same = || s.first_stale().is_none() && videos::to_stack(s).0.is_empty();
     json!({
         "day": day_of(s), "title": title(s.subject, &names), "from": clock(s.kept().next()), "to": clock(s.kept().last()), "kind": kind,
+        "new": s.new_stacks(),
         "exposures": s.frames.iter().map(|f| 1 + f.more.len()).max(), "kept": s.kept().count(),
         "state": match video { None => "draft", Some(_) if same() => "done", _ => "changed" },
         "seconds": video.map(|v| v.frames.len() as f64 / v.fps.unwrap_or(s.video.fps)),
@@ -144,7 +146,7 @@ impl Review {
                 d.clone(),
                 json!({
                     "session": false, "stacks": n, "video": null, "folder": null, "day": d, "title": "Sun", "from": clock(files.first()), "to": clock(files.last()),
-                    "kind": "skyctl", "exposures": 1, "kept": n, "state": "new", "seconds": null, "cover": !files.is_empty(),
+                    "kind": "skyctl", "exposures": 1, "kept": n, "new": 0, "state": "new", "seconds": null, "cover": !files.is_empty(),
                 }),
             );
         }

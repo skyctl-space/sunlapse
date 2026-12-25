@@ -100,7 +100,7 @@ impl Pipeline<'_> {
         if Session::exists(dir) {
             let mut s = self.config.session(dir)?;
             // the drive with the stacks may be away: everything after the first stage works without it
-            if s.has_new_stacks() {
+            if s.new_stacks() > 0 {
                 self.note("there are new stacks since the last run");
                 self.rescan(&mut s)?;
             }

@@ -232,7 +232,10 @@ impl Review {
                 copies.iter().try_for_each(Export::check)?;
                 files.as_ref().map_or(Ok(()), Pictures::check)?;
                 let s = self.session(date()?)?;
-                Extras::update(&s.dir, |e| e.want(copies, files))?;
+                Extras::update(&s.dir, |e| {
+                    e.want(copies, files);
+                    e.find_again(&s);
+                })?;
                 self.view(&s)
             }
             // a version that is there
