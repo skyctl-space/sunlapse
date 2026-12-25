@@ -139,10 +139,7 @@ impl Review {
                 continue;
             }
             let files = scan::stacks_in(&r.stacks);
-            let clock = |p: Option<&PathBuf>| {
-                let name = p?.file_stem()?.to_string_lossy().to_string();
-                name.split('_').find(|x| x.len() == 6 && x.bytes().all(|b| b.is_ascii_digit())).map(String::from)
-            };
+            let clock = |p: Option<&PathBuf>| p.and_then(|p| scan::clock_of(p));
             // the lanes of a round are beside each other
             let lanes = files.first().and_then(|f| f.parent()).filter(|p| file_name(p).starts_with("lane-")).and_then(Path::parent);
             let lanes = lanes
@@ -157,7 +154,9 @@ impl Review {
             );
         }
         let mut days: Vec<(String, Value)> = days.into_iter().collect();
-        days.sort_by_key(|(name, v)| (v["day"].as_str().unwrap_or("").to_string(), name.clone()));
+        // of one date the latest first, too
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        days.sort_by_key(|(name, v)| (text(&v["day"]), text(&v["from"]), name.clone()));
         let named = |(d, mut v): (String, Value)| {
             v["date"] = json!(d);
             v

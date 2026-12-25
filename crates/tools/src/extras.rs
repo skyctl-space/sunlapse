@@ -42,6 +42,8 @@ pub struct Extras {
     pub files: Option<Wanted<Pictures>>,
     /// Copies that were taken out and have a file, the latest last.
     pub gone: Vec<Wanted<Export>>,
+    /// The files that were taken out last, if they were made.
+    pub gone_files: Option<Wanted<Pictures>>,
     /// Seconds that a frame took the last time, in a copy and as a file.
     pub pace: [Option<f64>; 2],
 }
@@ -99,17 +101,31 @@ impl Extras {
         self.gone.extend(old.into_iter().flatten().filter(|o| o.made.is_some()));
         let many = self.gone.len().saturating_sub(GONE);
         self.gone.drain(..many);
-        let made = self.files.take().and_then(|f| f.made);
-        self.files = files.map(|how| Wanted { how, made });
+        let old = self.files.take().filter(|f| f.made.is_some());
+        self.files = match files {
+            Some(how) => Some(Wanted { how, made: old.and_then(|f| f.made) }),
+            None => {
+                self.gone_files = old.or(self.gone_files.take());
+                None
+            }
+        };
     }
 
-    /// Gives a copy that is wanted again the file it had, as long as nothing would be another picture in it. An older file stays nobody's.
+    /// Gives a copy that is wanted again the file it had, and the files their folder, as long as nothing would be another picture in it. An older
+    /// one stays nobody's.
     pub fn find_again(&mut self, s: &Session) {
         for c in self.copies.iter_mut().filter(|c| c.made.is_none()) {
             let key = copy_key(s, &c.how);
             let fits = |g: &Wanted<Export>| g.how == c.how && g.made.as_ref().is_some_and(|m| m.key == key && s.dir.join(&m.file).is_file());
             if let Some(i) = self.gone.iter().rposition(fits) {
                 c.made = self.gone.remove(i).made;
+            }
+        }
+        if let Some(f) = self.files.as_mut().filter(|f| f.made.is_none()) {
+            let key = files_key(s, &f.how);
+            let fits = |g: &Wanted<Pictures>| g.how == f.how && g.made.as_ref().is_some_and(|m| m.key == key && s.dir.join(&m.file).is_dir());
+            if self.gone_files.as_ref().is_some_and(fits) {
+                f.made = self.gone_files.take().and_then(|g| g.made);
             }
         }
     }
@@ -266,6 +282,31 @@ mod tests {
         e.want(vec![of(1920, 1.0)], None);
         e.find_again(&s);
         assert!(e.copies[0].made.is_none());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn files_that_were_taken_out_get_their_folder_back_while_it_fits() {
+        let d = std::env::temp_dir().join(format!("sunlapse-files-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("files")).unwrap();
+        let mut s = Session::new(&d, "2026-01-01", &d, &d, Default::default(), Default::default());
+        s.in_video = Some(InVideo { at: 5, ..InVideo::default() });
+        let (how, mut e) = (Pictures::default(), Extras::default());
+        e.want(vec![], Some(how.clone()));
+        e.files.as_mut().unwrap().made = Some(Made { file: "files".into(), key: files_key(&s, &how) });
+        // off, then something else is changed, and on again
+        e.want(vec![], None);
+        e.want(vec![of(640, 1.0)], None);
+        assert!(!e.files_are_current(&s));
+        e.want(vec![], Some(how.clone()));
+        e.find_again(&s);
+        assert!(e.files_are_current(&s) && e.gone_files.is_none());
+        // the video has other frames since
+        e.want(vec![], None);
+        s.in_video.as_mut().unwrap().frames.insert("x".into());
+        e.want(vec![], Some(how));
+        e.find_again(&s);
+        assert!(e.files.unwrap().made.is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
 
