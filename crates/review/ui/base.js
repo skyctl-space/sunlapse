@@ -72,7 +72,8 @@ function lasting(t) {
   const half = Math.round(t / 30), whole = half >> 1; return `${whole || ''}${half & 1 ? '½' : ''} min`;
 }
 const about = t => t < 8 ? 'a few seconds' : `about ${lasting(t)}`;
-const seconds = t => t < 1.5 ? '1 s' : t < 100 ? `${Math.round(t)} s` : lasting(t);
+/** The same where there is less room. */
+const seconds = t => t < 1.5 ? '1 s' : t < 8 ? `${Math.round(t)} s` : lasting(t);
 /** The length of a video. */
 const lengthOf = t => `${t < 9.95 ? +t.toFixed(1) : Math.round(t)} s`;
 // a number and its unit are never on two lines
