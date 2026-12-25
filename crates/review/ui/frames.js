@@ -20,6 +20,8 @@ const isMarked = f => f.verdict.keep && !f.verdict.by_user && !!f.grade && f.gra
 const those = test => s.frames.flatMap((f, i) => test(f) ? [i] : []);
 const problems = () => those(f => isMarked(f) || rejected(f));
 const why = f => rejected(f) ? `${lower(cause(f))}, ${brief(f.verdict.reason)}` : !f.verdict.keep ? 'left out by you' : isMarked(f) ? `${lower(GRADES[f.grade] ?? f.grade)}, ${brief(f.note)}` : '';
+/** By how much the picture could be larger without the frames that were left out since it was aligned, in percent. */
+const gain = () => s.size.aligned && !s.next.field ? Math.max(0, Math.round(s.realign_gain * 100)) : 0;
 const selected = () => { const a = Math.min(at, from ?? at), b = Math.max(at, from ?? at); return Array.from({ length: b - a + 1 }, (_, k) => a + k); };
 /** Three frames to check a look on: of the sharpest, one in the middle, and the poorest that is kept. */
 function samples() {
@@ -33,12 +35,12 @@ const decide = attempt(async (frames, keep, fine) => {
   if (playing) play(false);
   const list = frames.filter(i => fine ? isMarked(s.frames[i]) : s.frames[i].verdict.keep !== keep);
   if (!list.length) return;
-  const old = list.map(i => ({ frame: s.frames[i].name, verdict: s.frames[i].verdict })), first = s.frames[list[0]], before = s.size.now;
+  const old = list.map(i => ({ frame: s.frames[i].name, verdict: s.frames[i].verdict })), first = s.frames[list[0]], before = sizeNow(), could = gain();
   await change('decide', { frames: old.map(o => o.frame), keep, ...(fine && { reason: 'fine' }) });
-  const what = `${list.length === 1 ? time(first.clock) : count(list.length, word())} ${fine ? 'marked as fine' : keep ? 'taken back' : 'left out'}`, now = s.size.now, k = now.w && before.w ? now.w * now.h / before.w / before.h : 1;
+  const what = `${list.length === 1 ? time(first.clock) : count(list.length, word())} ${fine ? 'marked as fine' : keep ? 'taken back' : 'left out'}`, now = sizeNow(), k = now.w && before.w ? now.w * now.h / before.w / before.h : 1;
   did(what, async () => { await change('restore_verdicts', { verdicts: old }); at = Math.max(0, s.frames.findIndex(f => f.name === old[0].frame)); from = null; });
   if (list.length > 1) from = null;
-  toast(what + (k < .995 ? `. The whole picture gets smaller, ${pixels(now)}` : k > 1.005 ? `. The whole picture gets larger, ${pixels(now)}` : ''), true);
+  toast(what + (k < .995 ? `. The whole picture gets smaller, ${pixels(now)}` : k > 1.005 ? `. The whole picture gets larger, ${pixels(now)}` : gain() > could ? `. Aligned again, the picture would be ${gain()} % larger` : ''), true);
   refresh();
 });
 function leave() {
@@ -167,7 +169,9 @@ PANELS.frames = {
       split(check, f => f.grade).map(([grade, l]) => group(`${GRADES[grade] ?? big(grade)}, but still in, ${l.length}`, text(HINTS[grade] ?? 'They look worse than the others. Play shows whether that disturbs.', 'soft'), thumbs(grade, l),
         el('div', { className: 'pair' }, el('button', { textContent: l.length > 1 ? 'Leave them out' : 'Leave it out', data: { id: 'out ' + grade }, onclick: () => decide(l, false) }), el('button', { textContent: l.length > 1 ? 'They are fine' : 'It is fine', title: 'They stay in the video and are not marked any more', data: { id: 'fine ' + grade }, onclick: () => decide(l, true, true) })))),
       !out.length && !mine.length && !check.length && text(`Every ${w} is in the video, and none looked worse than the others.`, 'soft'),
-      group('What SunLapse worked out', workedOut(), flat('Something is wrong here…', 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.every')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
+      group('What SunLapse worked out', workedOut(),
+        gain() > 0 && [text(`Without the frames that are left out now, the picture could be ${gain()} % larger.`), el('div', { className: 'pair' }, el('button', { textContent: `Align again for ${gain()} % more picture`, title: `Makes every frame again, ${about(s.disk.again)}`, disabled: isBusy(), data: { id: 'realign' }, onclick: () => run('align') }))],
+        flat('Something is wrong here…', 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.every')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
       everything('frames', 'All settings for frames', frameSettings)];
   },
 };
@@ -196,7 +200,7 @@ const reorder = attempt(async () => {
   await start('order', { date: s.date, by: by === p?.can[0] ? null : by, minutes, ...(of !== s.subject && { subject: of }) });
 });
 function frameSettings() {
-  const p = s.pictures, busy = isBusy(), m = s.average, c = s.colors, far = c && Math.max(c.red, c.blue) >= .1, gain = Math.round(s.realign_gain * 100), wide = p?.whole && s.subject === 'sun', v = s.videos;
+  const p = s.pictures, busy = isBusy(), m = s.average, c = s.colors, far = c && Math.max(c.red, c.blue) >= .1, wide = p?.whole && s.subject === 'sun', v = s.videos;
   const pick = (id, label, list, value, onchange) => el('label', { className: 'row' }, el('span', { textContent: label }), el('select', { id, disabled: busy, value, data: { id }, onchange }, list.map(([value, textContent]) => el('option', { value, textContent }))));
   const chosen = (row, value) => { row.lastElementChild.value = value; return row; }, minutes = [...new Set([0, 1, 2, 3, 5, m?.minutes ?? 0])].sort((a, b) => a - b);
   return [busy && text('While something is being made, this stays as it is.', 'soft'),
@@ -208,7 +212,6 @@ function frameSettings() {
     m && [chosen(pick('average', 'Average with neighbors', minutes.map(n => [n, n ? `up to ${count(n, 'minute')} away` : 'no']), String(m.minutes), e => setAverage(+e.target.value)), String(m.minutes)), text('Averaged pictures have less noise, so they can be sharpened more. What changes within these minutes gets softer.', 'soft')],
     (s.field.turned >= 1 || s.field.back) && [text(`The camera’s view turned by ${s.field.turned}° over the day, as with a mount that stays level. ${s.field.back ? 'Every frame is turned back.' : 'The frames stay as recorded.'}`), el('button', { textContent: s.field.back ? 'Let it turn, as recorded' : 'Turn every frame back', disabled: busy, data: { id: 'derotate' }, onclick: () => derotate() })],
     far && [text(`The air pulled the colors apart: red lies ${c.red.toFixed(1)} and blue ${c.blue.toFixed(1)} pixels beside green. ${c.joined ? 'They are laid on each other in every frame.' : 'They stay as recorded.'}`), el('button', { textContent: c.joined ? 'Leave them as recorded' : 'Lay them on each other', disabled: busy, data: { id: 'join' }, onclick: () => joinColors() })],
-    !s.next.field && gain >= 1 && s.size.aligned && [text(`With the frames that are left out now, the picture could be ${gain} % larger.`), el('button', { textContent: `Align again for ${gain} % more picture`, title: `Makes every frame again, ${about(s.disk.again)}`, disabled: busy, data: { id: 'realign' }, onclick: () => run('align') })],
     v && !v.new && restacking(v, busy),
     !s.video && freeable() > 1e6 && [text(`What was made of this day so far takes ${bytes(freeable())} on the disk.`), el('button', { textContent: `Free ${bytes(freeable())}…`, disabled: busy, data: { id: 'free' }, onclick: freeSpace })],
     s.skipped.length > 0 && el('div', { className: 'unused' }, el('h3', { textContent: `Files not used, ${s.skipped.length}` }), s.skipped.slice(0, 200).map(([name, reason]) => el('p', { title: `${name}: ${reason}` }, el('span', { className: 'cut', textContent: name }), el('span', { className: 'soft', textContent: reason }))))];
