@@ -4,7 +4,7 @@ Everything in detail. To install it, see [Installing SunLapse](install.md); to g
 
 ## Settings
 
-The gear at the top right (Cmd + , or Ctrl + ,) has the folders: what was found by itself, and *Choose…* for anything else.
+*Settings* at the top right (Cmd + , or Ctrl + ,) has the folders: what was found by itself, and *Choose…* for anything else. You do not have to go there first. Without a choice of yours, the videos and working files go to the folder that the list of days names, and an external drive is better for them: a day of 400 pictures takes about 10 GB.
 
 **Which drive the stacks come from:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If a day is on two of them, the one with more stacks of that day is taken. A folder that you choose is used instead of the drives.
 
@@ -29,15 +29,37 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 # fps = 30.0
 ```
 
-**New versions:** SunLapse asks GitHub when it starts, and once a day. If there is one, a button *Get …* appears at the top. Nothing is loaded or installed before you press it and say so. You can switch this off, and look yourself in *Help*, *About SunLapse*. *Also test versions* offers what comes next, earlier and less tried; it is off unless you switch it on.
+**New versions:** SunLapse asks GitHub when it starts, and once a day. If there is one, a button *Get …* appears at the top. Nothing is loaded or installed before you press it and say so. You can switch this off, and look yourself in *Help and keys*, *About SunLapse*. *Also test versions* offers what comes next, earlier and less tried; it is off unless you switch it on.
 
 ## A day
 
-Choose it from the button with the date. The first time, its stacks are read, which can take a few minutes from a slow drive, and the day opens on one of its sharpest frames. Nothing is made yet: [adjust](#adjusting) the sharpening and the color, look at a few other frames, and press *Make video*. 400 frames take about five minutes on a recent Mac.
+You look first, then SunLapse works. Choose a day from the list and press *Open*. After some seconds you see a small, moving draft of the whole day, aligned and in color. On it you decide everything. Then one button makes the video, which takes about five minutes for 400 frames on a recent Mac and asks nothing more.
 
-On the command line, `sunlapse run 2026-12-22` does it at once, with the adjustments of the day you worked on last.
+**The path** at the top has a station for each decision. Go to them in any order, and back again whenever you like. None of them has to be visited.
 
-The session's folder then holds:
+| Station | What you decide there |
+|---|---|
+| Stacks | only for [days from videos](#stacks-from-videos): how the videos are stacked |
+| Frames | which frames go into the video |
+| Look | sharpening and color |
+| Video | its speed, copies in other sizes, and the frames as files |
+| Finished | the finished video, and what was made with it |
+
+**The line below it** says what comes next. *Settings* has a switch for it.
+
+**The bright button** makes everything that is missing: *Make the video*, and later *Update the video*. Beside the line you see what that is, and how long each part takes. After a change of a finished day, a blue dot marks the station where something is not in the video yet, and only what depends on it is made again.
+
+**While it works** you can go on looking around, or open another day. What you change meanwhile goes into the next video. *Stop* keeps what is finished, and the next start goes on from there.
+
+**New pictures** that were recorded since are told in the list of days. They are taken in when you open the day, or with *Take them in* while it is open.
+
+### Draft and frame
+
+While the day plays, you see the draft: small pictures, made in memory in about a minute for a long day. It plays roughly from the first seconds on. When you stop, the frame on the screen is made with every pixel, as it will be in the video. Judge motion, clouds and color on the draft, and detail and grain on the frame. The box at the top left of the picture says which one you see.
+
+### What is on the disk
+
+Opening a day makes no pictures. After the video was made, the folder of the day holds:
 
 | Folder or file | What is in it |
 |---|---|
@@ -46,23 +68,26 @@ The session's folder then holds:
 | `calibrated` | sharpened |
 | `processed` | the final pictures, as JPEG |
 | `SunLapse DATE full.mov` | the video, with every pixel of the pictures, HEVC |
+| `SunLapse DATE 1080x1920.mp4` and the like | the copies that you wanted |
 | `looks` | the versions of your adjustments |
 | `session.json` | every decision and its reason |
 
-If it is interrupted, it goes on with the first frame that is not finished.
+If the work is interrupted, it goes on with the first frame that is not finished.
+
+On the command line, `sunlapse run 2026-12-22` makes a day at once, with the adjustments of the day you worked on last.
 
 ### Stacks of other programs
 
-*Open a folder of stacks…*, in the list of days, takes a folder with the stacks of one day. It then stands in the list with the others, under the folder's name.
+*Open a folder of pictures or videos…*, in the list of days, takes a folder with the stacks of one day. It then stands in the list with the others, under the folder's name.
 
 - **Files:** FITS, TIFF or PNG with 8, 16 or 32 bits, all in the folder itself. Folders inside it are not looked at.
 - **Monochrome or in color.** A picture with three equal color planes counts as monochrome.
 - **The edge of the Sun or the Moon has to be in the picture,** because the frames are aligned on it; a planet has to be there as a whole. Close-ups of the surface do not work yet.
 - **Not sharpened,** if you have the choice, because that is done here. AutoStakkert's `_conv` copies are passed over when the plain ones are there too.
 
-At the bottom of the *Frames* tab, *Files not used* lists what was passed over, and why.
+In *Frames*, *All settings for frames*, *Files not used* lists what was passed over, and why.
 
-**The order** is above the list, and can be changed there:
+**The order** can be changed there, too, with *Sorted by*:
 
 | Sorted by | |
 |---|---|
@@ -86,9 +111,15 @@ sunlapse discard "Sun" --frame 12-20                                            
 
 ### Stacks from videos
 
-If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac for now. Open their folder as you would open a folder of stacks. SunLapse tries on five of the videos how many frames to keep, and whether to align the whole picture or many small patches. Then it takes the fewest frames that are good enough, because the best frames are the crispest, stacks every video, and opens the day. For 100 videos this can take half an hour. If you stop it, the stacks made so far are kept.
+If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac for now. Open their folder as you would open a folder of stacks. Every video gets a rough picture from a few of its frames, which takes seconds and not half an hour. With these you look through the night, leave out the bad videos and choose a look. Only the videos that you keep are stacked, when you make the video.
 
-At the bottom of the *Frames* tab you see what was taken. *Stack again with* has the other settings. More frames are softer and have less noise, so they need more sharpening. It makes another day, so you can compare. Days that SkyCtl recorded have this too, if their videos are still there. If SkyCtl kept only its stacks for a part of the day, these fill the gaps.
+**How they are stacked** is chosen in *Stacks*. The sharpest pictures of a video are put together, as a whole or in small patches that are aligned on their own. Fewer pictures are crisper, more of them have less grain. Choose a way, and the video on the screen is stacked with it, in some seconds. *Sharpest*, *Typical* and *Poorest* lead to other videos.
+
+If you want to know it better, let SunLapse find the best way: it tries twelve on five of the videos, in some minutes, and suggests the one with the fewest pictures that are good enough. You can go on meanwhile.
+
+**Look at a stacked video before you sharpen.** The rough pictures are softer and have more grain. The box on the picture says which of them you see.
+
+If SkyCtl kept only its stacks for a part of the day, these fill the gaps. If the videos of a day are still there, *Stack the videos again…* at the bottom of *Frames* opens another day from them, so you can compare.
 
 On the command line:
 
@@ -98,11 +129,11 @@ sunlapse stack "/Volumes/My Drive/Jupiter" --try                 # only tells wh
 sunlapse stack "/Volumes/My Drive/Jupiter" --keep 30 --patches false
 ```
 
-The videos are only read. The stacks go to the folder `stacks` beside your days, and other settings get another folder, so you can compare. If SkyCtl's folder has a dark that fits a video, it is used. It has to be taken with the same settings, on the same part of the sensor, and with at least as many frames as are kept of a video. Take 200 or more.
+The videos are only read. The stacks go to the folder `stacks` beside your days. If SkyCtl's folder has a dark that fits a video, it is used. It has to be taken with the same settings, on the same part of the sensor, and with at least as many frames as are kept of a video. Take 200 or more.
 
 ### The Moon, planets and eclipses
 
-What the pictures show is guessed from the names of the folder and the files, such as `Jup` or `moon`. If it is wrong, change *Pictures of* at the bottom of the *Frames* tab. The pictures are then read again.
+What the pictures show is guessed from the names of the folder and the files, such as `Jup` or `moon`. If it is wrong, change *Pictures of* in *Frames*, *All settings for frames*. The pictures are then read again.
 
 | Pictures of | Aligned on | |
 |---|---|---|
@@ -112,11 +143,10 @@ What the pictures show is guessed from the names of the folder and the files, su
 
 A new day of the Sun or the Moon starts with the settings of the last one of the same kind, or else with mild sharpening. So does a planet, if the one before was about as large in the picture. Otherwise a planet starts with settings made for its size:
 
-- **The colors are laid on each other.** The air makes a small spectrum of a low planet, with a red rim on one side and a blue one on the other. Red and blue are moved onto green in every frame. The *Frames* tab says by how much, with a button to leave them as recorded; on the command line it is `--join-colors false`.
+- **The colors are laid on each other.** The air makes a small spectrum of a low planet, with a red rim on one side and a blue one on the other. Red and blue are moved onto green in every frame. *All settings for frames* says by how much, with a button to leave them as recorded; on the command line it is `--join-colors false`.
 - **The planet gets the color it has,** if its name is in the folder, the file names or the header, such as `Jupiter` or `Sat`. The white balance is then worked out from its published color.
-- **Each picture is averaged with its neighbors,** up to a minute before and after it, if they are at most 50 seconds apart. This takes out noise, so you can sharpen more. Longer times take out more, but small spots and the shadow of a moon fade. The rotation of Jupiter and Mars is taken out first. *Average with neighbors* at the bottom of *Frames* has other times and *not at all*. Before the first video, the picture in the window is a single stack and has more noise than the video will have: look at the sharpening again afterwards.
+- **Each picture is averaged with its neighbors,** up to a minute before and after it, if they are at most 50 seconds apart. This takes out noise, so you can sharpen more. Longer times take out more, but small spots and the shadow of a moon fade. The rotation of Jupiter and Mars is taken out first. *Average with neighbors* in *All settings for frames* has other times and *no*. The draft and the frame on the screen are averaged as well.
 - **It is sharpened more than the Sun.** The tools are the same, but the blur of a planet is often several pixels wide, so the settings of a solar day do little. Noise is taken out first, then deconvolution, then wavelets.
-
 
 - **Planets turn quickly.** Each stack has to be short enough not to blur by itself: SunLapse does not take the rotation out.
 - **Exposures:** keep one exposure for as long as you can. In a lunar eclipse a longer one is needed in the shadow; the video then jumps in brightness there.
@@ -134,15 +164,15 @@ A long exposure shows what is faint, a short one what is bright. SkyCtl records 
 | Sun | *+ Prominence* | the disc as always, and the prominences about 8 times longer. Leave *Black disc on prominence stacks* off, and let it save the disc's position |
 | Moon, eclipses | *HDR lanes* | for example three exposures, each 4 times longer than the one before. The shortest must not be overexposed anywhere |
 
-Keep the gain and the field the same for the whole recording. Nothing has to be set in SunLapse: it finds the exposures that belong together, moves them onto each other and adds them. The line under the picture then says *2 exposures*. A round that lacks a long exposure is still a frame, only with more noise in the faint parts.
+Keep the gain and the field the same for the whole recording. Nothing has to be set in SunLapse: it finds the exposures that belong together, moves them onto each other and adds them. The line under the picture then says *2 exposures*, and *Look* has the slider *Prominences* at the top. A round that lacks a long exposure is still a frame, only with more noise in the faint parts.
 
-For the Sun, *Outside the disc* in [Sharpening](#sharpening) is then on from the start. For the Moon and planets there is *Lift the dark* under *Tone curve*.
+For the Sun, *Outside the disc* in [all settings](#sharpening) is then on from the start. For the Moon and planets there is *Lift the dark* under *Tone curve*.
 
 ### What is decided for you
 
 - Dark, dim and patchy frames are left out. Soft and noisy ones are kept, and marked. (Patchy ones are only looked for in SkyCtl's stacks.)
 - A few frames are left out when the mount was bumped and keeping them would make the common picture much smaller.
-- Frames may have different sizes, for example after you changed the camera's region. The picture is what the frames of the most common size share. A larger frame is used, and one that is too small for that is left out. *Take back all* in the *Frames* tab uses those too, and the whole video gets as small as they are.
+- Frames may have different sizes, for example after you changed the camera's region. The picture is what the frames of the most common size share. A larger frame is used, and one that is too small for that is left out. *Take back* in *Frames* uses those too, and the whole video gets as small as they are.
 - Frames after the meridian flip are turned by 180 degrees.
 - If the whole Sun is in the picture and it turns over the day, every frame is [turned back](#alt-azimuth-mounts).
 
@@ -152,47 +182,51 @@ For the Sun, *Outside the disc* in [Sharpening](#sharpening) is then on from the
 
 On such a mount the camera stays level while the sky turns, so the Sun turns in the picture, by 100 degrees and more over a long summer day. SunLapse measures this in the pictures, without knowing your place or your mount, and turns every frame back to how the first one stands. The Sun's own rotation is told apart from it and stays in the video.
 
-It is done by itself when the whole disc is in the picture and the field turned by a degree or more. The *Frames* tab then says by how much, with a button to leave the frames as recorded. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
+It is done by itself when the whole disc is in the picture and the field turned by a degree or more. *Frames* then says by how much, and *All settings for frames* has a button to leave them as recorded. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
 
 It needs something to go by: spots, filaments or other structure. A disc without any is left as it is. If only a part of the Sun is in the picture, nothing is measured either.
 
 > This was only tried on artificial pictures, because there was no recording from such a mount. There the angle was right to 0.15 degrees. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
 
-## Reviewing in the window
+## Frames
 
-The app opens the day you had open last, at the same frame and with the same tab. It plays the draft from the finished pictures, so the frame you see is the frame you act on.
+*Frames* lists what was left out for you, by its reason, and what looks worse than the others but is still in. Click on a small picture to go there. *Take back* does it for a whole group. For the doubtful ones there are *Leave them out* and *They are fine*.
 
-**At the top** is what you have decided but the video does not have yet, and how long making it will take. *Update video* makes only what your changes need. You can go on working meanwhile: what you change then goes into the next video. *Stop* ends it; the frames that are finished are kept, and *Update video* goes on from there.
+**Play the day** and stop when something disturbs you. Then leave the frame out with *Leave out* or `X`. Drag with Shift over the time line to select a stretch, and leave it out as a whole.
 
-**Above the picture** are the four steps of a frame: the stack, aligned, sharpened, finished. Each says how it stands for the frame you see: *as in the video*, *new* (with adjustments that the video does not have), *preview* (nothing is made of this frame yet), or how far a run is.
+**The time line** shows how sharp each frame is. A yellow dot is one to check, a red mark one that is left out.
 
-**On the right**, *Frames* lists what was left out, what you should check, and why. *Sharpening* and *Color* have the adjustments, and *Export* makes a copy of the video, or files of its pictures (all below).
+**What SunLapse worked out** about the day is below the list, such as the meridian flip and the size of the picture. *All settings for frames* has what can be corrected.
 
-**To look closer,** pinch on the trackpad, turn the wheel with Cmd (Ctrl on Windows), or press + and −. Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
+Taking back a frame in which the mount had moved makes the whole picture smaller, because all frames share it. The window tells how much. If the frames that are left out now would allow a larger picture, *All settings for frames* offers to align again.
 
-**The time line** shows sharpness. Drag to move through the day, Shift+drag to select a stretch. A blue line marks the frames that have the new settings.
+**To look closer,** press *Closer*, pinch on the trackpad, or turn the wheel with Cmd (Ctrl on Windows). Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
+
+**What the picture shows** can be changed at its top right: the finished frame, or an earlier step of it, also as it was recorded. *Faint tiles and smudges* shows these with much more contrast.
 
 | Key | What it does |
 |---|---|
-| Space | play or pause |
-| Left, Right | the frame before or after, including those left out; with Shift, select |
-| X | while playing: pause. Otherwise: leave the frame or the selection out, or take it back |
-| N, Shift + N | the next frame with a problem, the one before |
-| S | the next sharp frame to adjust on |
-| 1 to 4 | stack, aligned, sharpened, finished |
-| C | local contrast, in the first two steps: faint tiles and smudges become obvious |
-| + and − | zoom |
-| Z, or a double click | every pixel, or the whole picture again |
+| Space | play, or stop |
+| Left, Right | one frame back or on; with Shift, select |
+| Page keys | ten frames back or on |
+| X | leave the frame or the selection out, or take it back |
+| N, Shift + N | the next problem, the one before |
+| S | the sharpest, a typical and the poorest frame |
+| 1 to 5 | the stations of the path |
+| Z, or a double click | every pixel, or the whole picture |
+| + and − | closer, away |
 | 0 | the whole picture |
-| B | hold to see what the video has |
+| B | hold it to see the look of the video |
+| M | [measure](#measuring), with the Earth for scale |
+| C | faint tiles and smudges |
+| Esc | clears the selection |
 | Cmd + Z | undo |
+| Cmd + Return | make the video |
 | Cmd + , | the settings |
 
 On Windows it is Ctrl instead of Cmd.
 
-Taking back a frame in which the mount had moved makes the whole picture smaller, because all frames share it. The window tells how much.
-
-## Reviewing on the command line
+### On the command line
 
 Look at the video, then change what you do not like and run the same command again. Only the stages that depend on the change are redone.
 
@@ -205,13 +239,27 @@ sunlapse run 2026-12-22
 
 Discarding only makes the video again, and so does restoring a frame that you discarded. Restoring one that was left out from the start begins at the alignment, because the crop depends on all frames. Your own verdicts are kept when the automatic ones are worked out again.
 
-Smudges and dust are not recognised, so those frames are yours to discard.
+Smudges and dust are not recognized, so those frames are yours to discard.
 
-## Adjusting
+## Look
 
-*Sharpening* and *Color* change the frame you see while you move a slider or a point. The other frames follow when you look at them, and all of them when you press *Update video*. Everything is saved by itself, and Cmd + Z takes back one change at a time.
+**Start with a look:** the small pictures show your own day with each of them. *As last time* has the settings of the last day [of the same kind](#the-moon-planets-and-eclipses).
 
-**Sharp frames** at the top of the panel are good ones to adjust on. Look at every pixel (Z) for the sharpening, and at a soft frame too: what is right for the sharpest may be too much for the others.
+**Then move the sliders** until you like it. In their middle they leave the look as it is, and a double click brings them back there. A slider that would do nothing on this day is not shown.
+
+| Slider | |
+|---|---|
+| Prominences | what is outside the disc, on its own. With one exposure they get grainy when they are made much brighter |
+| Detail | how much is sharpened |
+| Less grain | averages places that look the same, before anything is sharpened |
+| Brightness | of the finished picture |
+| Color | how strong the colors are |
+
+**Check it on** has the sharpest frame, a typical one and the poorest (`S` goes through them). What is right for the sharpest may be too much for the others. Look at every pixel (`Z`) for the detail, and press play to see the whole day with it.
+
+Everything is saved by itself, and Cmd + Z takes back one change at a time.
+
+**Every single setting** is in *All settings for the look*, at the bottom of the panel. The rest of this chapter is about those. If you change one of them, your look is called *Own settings*, and the sliders begin at their middle again.
 
 ### Sharpening
 
@@ -224,7 +272,7 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 | Tone curve | what brightness becomes which. If it falls on the right, the disc is shown inverted |
 | Brightness before sharpening | gives the darkest and the brightest pixel of every frame the same values. Usually not needed, because the frames have an even brightness already |
 
-**Outside the disc** (Sun) gives the prominences and the sky their own sharpening and brightness; everything else in the panel then changes only the disc. It works for every day, also with a single exposure. *Show* has only the disc or only the outside on the screen while you adjust. The video always has both.
+**Outside the disc** (Sun) gives the prominences and the sky their own sharpening and brightness; everything else then changes only the disc. It works for every day, also with a single exposure. *Show* has only the disc or only the outside on the screen while you adjust. The video always has both.
 
 | | |
 |---|---|
@@ -246,7 +294,7 @@ Smudges and dust are not recognised, so those frames are yours to discard.
 
 ### Color with PixInsight
 
-If you have [PixInsight](https://pixinsight.com), a process icon of yours can run on every frame. *Color with* at the top of the panel has the choice:
+If you have [PixInsight](https://pixinsight.com), a process icon of yours can run on every frame. Press *Color it with your own PixInsight process…* in *Look*. *Color with* has the choice:
 
 | | |
 |---|---|
@@ -262,7 +310,7 @@ To make a process icon from what you did to one frame:
 4. In the menu, *Process*, *Process Icons*, *Save Process Icons*.
 5. *Choose…* that file in SunLapse. If it has several icons, a menu lets you pick one. An icon called `sunlapse` is taken first.
 
-PixInsight is too slow to follow your hand, so the frame is shown without it. *Try on this frame* runs the icon on that one, in about 15 seconds. *Update video* runs it on all, at about two seconds a frame. SunLapse starts a PixInsight of its own for this and ends it afterwards; the one you have open is left alone.
+PixInsight is too slow to follow your hand, so the frame is shown without it. *Try on this frame* runs the icon on that one, in about 15 seconds. The run for the video uses it on all, at about two seconds a frame. SunLapse starts a PixInsight of its own for this and ends it afterwards; the one you have open is left alone.
 
 An icon made on a gray frame is for *PixInsight*, one made on a frame in color for *Both*.
 
@@ -274,34 +322,34 @@ Drag a point, or click on a free place to add one. A double click or Delete remo
 
 ### Comparing, and going back
 
-*In the video*, *Split* with a line to drag, and *New* compare the frame with the video's. Hold B to see the video's for a moment.
+When a day has a video and you changed the look, the picture has the buttons *Old*, *Split* with a line to drag, and *New*. Hold B to see the look of the video for a moment.
 
-The settings of each video are kept with a number; click on it to use them again. *Go back to the video's settings* undoes all that is new. A new day starts with the settings of the last day [of the same kind](#the-moon-planets-and-eclipses).
+*Earlier looks* lists those that a video of this day was made with. *Take it* uses one again. *Back to the start of this look* puts the sliders to their middle, and *Back to the look of the video* undoes all that is new.
 
 ### Bringing settings along
 
-*Show file* shows the settings in use, to give them to somebody or to keep them. *Import…* reads such a file.
+In *All settings for the look*, *Show the file* shows the settings in use, to give them to somebody or to keep them. *Import…* reads such a file.
 
-In *Sharpening*, *Import…* also takes a settings file of ImPPG (`.xml`). What cannot be taken over is listed.
+For the sharpening, *Import…* also takes a settings file of ImPPG (`.xml`). What cannot be taken over is listed.
 
 On the command line it is `sunlapse look 2026-12-22 --file settings.xml`, and `sunlapse look 2026-12-22` tells what is in use.
 
-## Exporting a copy
+## Video and copies
 
-A run makes one video, with every pixel. *Export* makes a copy of it for a certain place. It is optional, and it changes nothing in the day.
+The full video is always made, with every frame and every pixel. *Speed* says how many frames are shown in one second. For another speed no picture has to be made again.
+
+**Copies** are for showing the video somewhere. Tick the ones you want, such as *For a phone* or *Square*, or *Another size…*. They are made in the same run as the video, and again when the video changes. *As last time* takes those that you chose last.
 
 | | |
 |---|---|
-| Size | the usual ones, or any width and height. *Turn* makes it upright instead of wide |
-| Part of the picture | drag the bright frame, or its corners, or pinch. *Fill* shows as much as possible without bars, *Whole picture* everything, with black bars where it does not reach |
-| Speed | how many frames of the day are shown in one second, 1 to 60. It begins with the speed of the full video, 24. The panel tells how long the copy will be |
-| Logo | a PNG, JPEG or WebP file; transparent parts stay transparent. Drag it anywhere, or choose one of the nine places. The blue dot, a pinch on it, or *Size* makes it larger or smaller. *Opacity* below 100 % makes it a faint watermark. *Size* and *Margin* are parts of the video's width |
+| The part | drag the bright frame on the picture, or its corners, or pinch. *Fill* takes as much of the picture as possible without bars, *Whole picture* everything, with black bars where it does not reach |
+| The size | any width and height. *Turn* makes it upright instead of wide |
+| Another speed than the video | 1 to 60 frames a second. Below 24, each frame is in the file more than once, because some players and web sites refuse such a video |
+| My logo on it | a PNG, JPEG or WebP file; transparent parts stay transparent. Drag it anywhere, or choose one of the nine places. The blue dot, a pinch on it, or *Size* makes it larger or smaller. *Opacity* below 100 % makes it a faint watermark. *Size* and *Margin* are parts of the video's width |
+| With the measurements | the Earth for scale, rulers and marks, if you [laid them over the picture](#measuring) |
+| One more in this size | for example two prominences of the same day |
 
-The buttons 3, 6, 12 and 24 beside *Play* set the speed of the copy while *Export* is open, and *Play* shows it that fast. In the other tabs they only change how fast you look through the day. No picture and no video of the day has to be made again for another speed. A copy with fewer than 24 frames per second shows each of them more than once, because some players and web sites refuse such a video.
-
-This is with *Video* chosen at the top. *Pictures* and *One still* are in the [next section](#pictures-for-pixinsight-and-other-programs).
-
-*Export…* asks where the file goes. It is H.264 in MP4, which plays everywhere. The choices are kept for the next time. If the video is not up to date, update it first: the copy has what the video has.
+A copy is H.264 in MP4, which plays everywhere. It is in the folder of the day, and *Finished* has a button to show it. If you take a copy out again, its file stays. *Save this copy somewhere else…* makes one from the finished video in a place of your choice; SunLapse does not follow what becomes of that file.
 
 On the command line:
 
@@ -311,10 +359,10 @@ sunlapse export 2026-12-22 --help
 
 ## Pictures for PixInsight and other programs
 
-To go on with the pictures yourself, choose at the top of *Export*:
+To go on with the pictures yourself, there are two ways:
 
-- **Pictures** makes a new folder with one file for each frame of the video, in order. Frames that you left out are not in it.
-- **One still** makes one file, of the frame on the screen.
+- **One frame:** *Frame to PixInsight…* on the picture (*Save this frame…* without PixInsight). It opens the frame there, or saves it as a file. No video is needed for that.
+- **All frames as files,** in *Video*: a folder with one file for each frame of the video, in order. Frames that you left out are not in it. It is made in the same run as the video.
 
 Then choose how far they are made:
 
@@ -324,15 +372,13 @@ Then choose how far they are made:
 | Sharpened | also with your sharpening and its tone curve, before the color. This is the usual choice for PixInsight: only the color is left to do |
 | Finished | with the color, as in the video |
 
-Finished pictures are TIFF files with 16 bits for each color. The others are FITS files with 32 bits, with the time, the exposure and the other headers of your stacks, or TIFF with 16 bits if your program does not read FITS. All of them are deeper than the pictures in the folder `processed`, which are only for the video.
+The first two are FITS files with 32 bits, with the time, the exposure and the other headers of your stacks, or TIFF with 16 bits if your program does not read FITS. Finished pictures are TIFF files with 16 bits for each color, or PNG or JPEG for showing them.
 
-You get the whole picture, or with *A part* what is in the bright frame. It is never resized. The frame has the shape of the size that is chosen under *Video*. On finished pictures you can put your logo.
+You get the whole picture, or a part of it that you choose with the bright frame. It is never resized. On finished pictures you can put your logo and your [measurements](#measuring).
 
-The panel tells how much space it takes. *Export…* asks for a place. For *Pictures*, SunLapse makes a new folder there, such as `SunLapse 2026-12-22 sharpened`, and never writes into one that is there already. The files in it are named like `SunLapse_0001_093015_sharpened.fits`: the number in the video, the time, the step. If you press *Stop*, nothing is left.
+The panel tells how much space the files take. They are named like `SunLapse_0001_093015_sharpened.fits`: the number in the video, the time, the step. When they are made again, the old folder goes to the Trash. *Save them somewhere else…* makes a new folder in a place of your choice, and never writes into one that is there already.
 
-Afterwards *Show in Finder* shows what was made. *Open in PixInsight* opens a still, if you have PixInsight. To work on a whole folder there, set up your process on one picture and run it on the others with an ImageContainer.
-
-The pictures have the adjustments of the video, like a copy of it. If you changed something since, update the video first.
+To work on a whole folder in PixInsight, set up your process on one picture and run it on the others with an ImageContainer.
 
 On the command line:
 
@@ -343,7 +389,49 @@ sunlapse export 2026-12-22 --as still --frame 093015
 
 Without `--stage` and `--format` it is as the last time. Without `--frame` it is the sharpest frame.
 
+## Measuring
+
+On the Sun and the Moon you can measure, and show how large things are. Press *Measure* on the picture, or `M`, in *Look* or *Finished*.
+
+![Measuring: the Earth beside a prominence, whose height is 161 300 km, and a scale at the bottom](images/measure.jpg)
+
+**Laid over the picture:**
+
+| | |
+|---|---|
+| Earth for scale | as large as it would be there. Drag it to where you need it. *With the Moon* puts the Moon beside it, *At its distance* as far away as it is |
+| Heights | circles above the edge, with their height |
+| Scale | a bar with its length |
+| Time | when the frame was recorded, in universal time |
+| Edge | where the edge of the disc is |
+
+**Measured by clicking:**
+
+| | |
+|---|---|
+| Height | of a prominence above the edge: click on its top |
+| Distance | between two points, along the curved surface or straight across: click on the words beside the value to change that |
+| Path | along a filament: click on several points, or draw with the button held |
+| Area | of a spot or a region, in millionths of the visible half of the Sun, and in Earths |
+| Place | latitude and longitude of a point |
+
+The value stands beside the pointer before you click. The list below has everything that you measured, with a name if you give it one. The points can be dragged afterwards.
+
+**North** has to be set once for each day, for the grid, the arrows and *Place*. Press *Set north…* and turn the grid until it fits. A link opens a map of the Sun of that day in your browser, to compare the spots. If the picture is mirrored, as with a star diagonal, say so there.
+
+**What moves:** if north is set, marks on the Sun move with it through the day. Otherwise they are shown only close to the time when they were measured, and so are heights, because a prominence changes. A mark that is not on the present frame is gray in the list; click on its time to go there.
+
+**What you laid over the picture stays with the day.** The video never shows it. Copies, finished pictures and a single frame can have it: tick *With the measurements*. The eye beside *Measure* hides it for a while.
+
+**How exact is it?** Values are rounded to what one recorded pixel is worth. Near the edge that is a lot, so farther than 80 degrees from the middle nothing is measured on the surface. In H-alpha the edge lies a little higher than the Sun's official one, so lengths may be too small by up to half a percent. With an equatorial mount that is not aligned well the picture turns a little over the day, and a mark can then be some pixels beside its spot after hours.
+
+Planets cannot be measured yet.
+
 ## Freeing disk space
+
+*Finished* has *Free … on the disk…*. It moves the working files to the Trash and keeps the videos and the finished pictures. If you change something later, they are made again from your stacks.
+
+On the command line:
 
 ```
 sunlapse drop 2026-12-22 --dry-run      # how much it would free

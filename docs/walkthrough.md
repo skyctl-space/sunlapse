@@ -1,72 +1,72 @@
 # Your first timelapse
 
-From a day of stacks to a video you can send to somebody, in about twenty minutes. The app has a short tour of its window as well: *Help*, *Show me around*.
+From a day of stacks to a video you can send to somebody, in about ten minutes. You look at everything first, on a small draft. The slow work comes at the end, in one go.
 
-You need SunLapse ([install it](install.md)) and a day of stacks: from [SkyCtl](https://github.com/skyctl-space/skyctl), or a folder of FITS, TIFF or PNG files from any other program.
+You need SunLapse ([install it](install.md)) and a day of stacks: from [SkyCtl](https://github.com/skyctl-space/skyctl), or a folder of FITS, TIFF or PNG files from any other program. On a Mac, a folder of SER videos will do, too.
 
-## 1. Choose the day
+## 1. Open the day
 
-Connect the drive and open SunLapse. The first time, it asks where the videos and working files should go. Choose a folder with room for about 10 GB a day.
+Connect the drive and open SunLapse. The days that SkyCtl recorded are in the list. For all others, press **Open a folder of pictures or videos…**.
 
-Then choose the day. If your stacks are not from SkyCtl, press **Open a folder of stacks…** and choose the folder they are in; [more about that](guide.md#stacks-of-other-programs). The stacks are read, which can take a few minutes from a slow drive. Nothing is made yet, and your stacks are never changed.
+SunLapse tells where the videos and working files will go. A day of 400 pictures takes about 10 GB, so choose a folder on an external drive if you have one.
 
-When it is done, SunLapse has already decided a few things: dark, cloudy and patchy frames are out, and the frames after the meridian flip are the same way up as the others. If you have an alt-azimuth mount and the whole Sun in the picture, the turning over the day is taken back too.
+Press **Open**. Your stacks are only read, never changed.
 
-## 2. Sharpen one frame
+## 2. Leave out what disturbs you
 
-The day opens on one of its sharpest frames. Go to **Sharpening**.
+After some seconds the day plays: a small draft of it, aligned and in color. It gets finer while you watch.
 
-![The Sharpening tab: the frame split by a line, sliders for the deconvolution, and the tone curve](images/look.jpg)
+![Frames: a frame of the Sun with a prominence, the path with its stations above, what was left out on the right, and the day as a time line below](images/frames.jpg)
 
-1. Zoom in: pinch, or double-click the picture to see every pixel.
-2. Move *Sigma* and *Iterations* until fine structure is crisp but not wormy. The frame follows as you go.
-3. Shape the *Tone curve*. A curve that falls on the right shows the disc inverted, with bright filaments, as here.
-4. Press `S` to go to the next sharp frame, and look at a poor one too. What looks right on both is right for the day.
+Dark, cloudy and patchy frames are already out, and the frames after the meridian flip are the same way up as the others. **Frames** lists them with the reason. If one was left out by mistake, take it back.
 
-Cmd + Z (Ctrl + Z on Windows) takes back one change at a time.
+If something else disturbs you, press Space to stop, find the frame with the arrow keys, and press `X`.
 
-## 3. Give it a color
+The line at the top always says what comes next. Press **Next: Look**.
 
-Go to **Color**. *Start from…* has a few colors to begin with. Then drag the curves for red, green and blue, or leave them.
+## 3. Choose a look
 
-![The Color tab: the finished frame, and the curves for red, green and blue](images/color.jpg)
+![Look: pictures of the day in several colors to start with, and the sliders below them](images/look.jpg)
 
-*Local contrast* brings out faint structure. A little is usually enough.
+1. Click on the small picture that you like best.
+2. Move the sliders. *Prominences* brings up what is outside the disc, *Detail* makes the structure crisper.
+3. Double-click the picture to see every pixel, and again to see the whole.
+4. Press `S` to see the sharpest, a typical and the poorest frame. If your look is right on all three, it is right for the day.
 
-## 4. Make the video
+Cmd + Z (Ctrl + Z on Windows) takes back one change at a time. If you know your way around deconvolution and curves, all of it is in **All settings for the look**.
 
-Press **Make video**. 400 frames take about five minutes on a recent Mac. You can go on looking around meanwhile.
+## 4. Do you want copies?
 
-## 5. Throw out what you do not like
+The full video is always made. If you also want one for your phone or for a post, tick it in **Video**.
 
-Press Space to play the day. When something looks wrong, press `X` to stop, find the frame with the arrow keys, and press `X` again to leave it out.
+![Video: a tall frame over the picture shows the part that goes into the copy for a phone, with a logo in its corner](images/video.jpg)
 
-![The Frames tab: the finished video of the day, with the frames to check listed on the right](images/review.jpg)
+Drag the bright frame to the part you want, and drag its corners to zoom. You can add your logo: a PNG with a transparent background is best.
 
-**Frames** lists what was left out and what you should check, with the reason. `N` jumps to the next one. If a frame was left out by mistake, take it back.
+*Speed* sets how fast the day goes by. Press play to see it.
 
-Then press **Update video**. Only what your changes need is made again, so leaving out a few frames takes seconds.
+## 5. Make the video
 
-This is your timelapse, with every pixel. *Video*, *Show in Finder* takes you to the file.
+Press **Make the video**. 400 frames take about five minutes on a recent Mac. It asks nothing more, and you can go on looking around, or have a coffee.
 
-## 6. Export a copy, if you want one
+## 6. Finished
 
-For a phone, a web page or a television, go to **Export**.
+![Finished: the video with buttons to show and play it, and what one can do from here](images/finished.jpg)
 
-![The Export tab: a tall frame over the picture shows the part that is exported, with a logo in its corner](images/export.jpg)
+**Show in Finder** takes you to the files.
 
-1. Choose the size, such as *Upright, for a phone*.
-2. Drag the bright frame to the part you want. Drag its corners, or pinch, to zoom.
-3. Choose the speed, and press play to see it. Slower lets one follow a prominence, faster suits a long day.
-4. Add your logo if you like: a PNG with a transparent background is best. Drag it to its place, and drag its blue dot to change its size.
-5. Press **Export…** and say where the file goes.
+You can still change everything: leave out another frame, or try another look. Nothing is made until you press **Update the video**, and then only what your change needs.
 
-The full video stays as it is. You can export as many copies as you want.
+## How large was that prominence?
 
-At the top of **Export** you can also choose **Pictures** or **One still**, to go on with the pictures in PixInsight or another program. [The guide](guide.md#pictures-for-pixinsight-and-other-programs) tells what you get.
+Press **Measure**, or `M`. Tick **Earth for scale** and drag the Earth beside the prominence. Then choose *Height* and click on its top.
+
+![Measuring: the Earth beside a prominence, whose height is 161 300 km](images/measure.jpg)
+
+The video itself never shows this. *Take it with you* puts it on a copy or on a single picture.
 
 ## The next day
 
-SunLapse remembers where you were. A new day starts with the settings of the last one, so it is often only: choose the day, look at a frame, *Make video*.
+SunLapse remembers your look as *As last time*. So it is often only: open the day, watch it once, *Make the video*.
 
-The [guide](guide.md) has everything else: all keys, what each setting does, the command line, and how to free the disk space again.
+The [guide](guide.md) has everything else: all keys, what each setting does, planets, days from videos, pictures for PixInsight, the command line, and how to free the disk space again.

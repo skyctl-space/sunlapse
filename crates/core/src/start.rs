@@ -54,7 +54,7 @@ pub fn name_of(id: &str) -> &'static str {
         "red" => "H-alpha red",
         "gold" => "Gold",
         "blue" => "Calcium blue",
-        "grey" => "Grey",
+        "grey" => "Gray",
         "natural" => "Natural",
         "soft" => "Softer",
         "crisp" => "Crisper",
