@@ -7,7 +7,7 @@
   <a href="https://github.com/sponsors/ddompe"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor"></a>
 </p>
 
-![The review window: a finished frame of the Sun, the steps it went through, the frames to check, and the day as a time line](docs/images/review.jpg)
+![The window: a frame of the Sun with a prominence, the path from the frames to the finished video, what was left out, and the day as a time line](docs/images/frames.jpg)
 
 SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-space/skyctl) or any other stacking program, and
 
@@ -16,13 +16,13 @@ SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-spac
 3. sharpens them and gives them their color, the way you adjusted it,
 4. and makes the video.
 
-**It does all of this itself.** You do not need any other program. You adjust one frame, press *Make video*, throw out what you do not like, and update the video: only what depends on the change is made again. Your stacks are only read, and nothing you leave out is deleted.
+**It does all of this itself.** You do not need any other program. **You look first:** a small draft of the whole day plays after a few seconds. On it you leave out what disturbs you and choose a look. Then one button makes the video, without more questions. Your stacks are only read, and nothing you leave out is deleted.
 
 ## Your stacks
 
 The days that SkyCtl recorded are found by themselves. For any other program, **open the folder with its stacks**: FITS, TIFF or PNG, monochrome or in color, with the edge of the Sun or the Moon in the picture, or a whole planet. They are sorted by the time in the file or in its name, or else by name.
 
-**Not only the Sun:** Jupiter, Saturn and other planets are aligned by their outline, and the Moon and eclipses by the edge that is left. On a Mac, SunLapse also makes the stacks, if you open a folder of SER videos.
+**Not only the Sun:** Jupiter, Saturn and other planets are aligned by their outline, and the Moon and eclipses by the edge that is left. On a Mac, SunLapse also makes the stacks, if you open a folder of SER videos. You look through the night first, and only the videos you keep are stacked.
 
 ![Jupiter three times: one blurred and grainy frame of a video, the soft stack of the sharpest 80 frames, and the finished picture with two shadows of moons, belts and small ovals](docs/images/jupiter.jpg)
 
@@ -30,38 +30,44 @@ The days that SkyCtl recorded are found by themselves. For any other program, **
 
 Planets are new. They were tried on Jupiter and Saturn, and the Moon and eclipses mostly on drawn pictures, so please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.
 
-## Review
+## Look first
 
-- **Play the day** and press `X` on a bad frame. Frames that were left out, or look worse than the others, are listed with the reason.
-- **See where each frame stands.** Its four steps, stack, aligned, sharpened and finished, say whether they are as in the video, new, or still to be made.
-- **Zoom into it** by pinching. The place stays the same in every frame.
+- **Play the day** and press `X` on a frame that disturbs you. Frames that were left out, or look worse than the others, are listed with the reason.
+- **Always know what comes next.** A path leads from the frames over the look to the finished video, and a line says what to do. You can go back to each step at any time.
+- **See every pixel** of any frame, as it will be in the video, before anything is made.
+- **Change your mind.** After a change, SunLapse shows what will be made again and how long it takes. The rest stays.
 - **Alt-azimuth mount?** With the whole Sun in the picture, the turning of the field over the day is measured and taken back. *This is new, and was only tried on artificial pictures; if you have such a day, please [tell](https://github.com/skyctl-space/sunlapse/issues) how it went.*
-- **Stop at any time.** The finished frames are kept, and you can go on reviewing while the video is made.
 
-## Adjust
+## Choose a look
 
-![Adjusting the sharpening: the frame split by a line, as in the video on the left and with the new settings on the right, next to the sliders and the tone curve](docs/images/look.jpg)
+![Look: pictures of the day in several colors to start with, and sliders for prominences, detail, grain, brightness and color](docs/images/look.jpg)
 
-- **Sharpening:** deconvolution, unsharp masks and a tone curve. **Color:** curves for red, green and blue, saturation, and local contrast; for stacks in color also the white balance, by itself or by hand. The frame follows your hand.
+- **Start with a picture of your own day** in one of several colors, or with the look of the last day. Five sliders do the rest.
+- **Every setting is there, if you want it:** deconvolution, wavelets, unsharp masks, noise reduction, tone and color curves, local contrast, white balance. The frame follows your hand.
 - **Prominences** and the sky around the Sun can have their own sharpening and brightness. Days that SkyCtl recorded with several exposures are put together to one picture for each frame.
-- **Compare with the video** before all frames are made again, whole or split by a line.
-- **Go back and forth.** The settings of every video are kept with the day, and the next day starts with your last ones.
+- **Compare with the video,** split by a line, and go back to the look of any earlier one.
 - **Bring what you have.** Settings files of [ImPPG](https://github.com/GreatAttractor/imppg) can be imported, and give practically the same picture. If you have PixInsight, one of your process icons can make the color, or go on from it. The window shows how to make one.
 
-## Export
+## Show it
 
-![Exporting: a tall frame over the picture shows the part that goes into the copy, with a logo in its corner](docs/images/export.jpg)
+![Video: a tall frame over the picture shows the part that goes into the copy for a phone, with a logo in its corner](docs/images/video.jpg)
 
-The video of a day has every pixel. When you want to show it somewhere, export a copy: choose the size, such as upright for a phone, drag a frame over the part you want, set how fast the day goes by, and add your logo. This is optional, and the full video stays as it is.
+The video of a day has every pixel. **Copies** for a phone, a post or a television are made in the same go: drag a frame over the part you want, set how fast the day goes by, and add your logo.
 
-To go on in PixInsight or another program, export the pictures themselves: a folder with every frame of the video, or one still. Take them aligned, sharpened or finished, as FITS with 32 bits or TIFF with 16.
+**To go on in PixInsight** or another program, take one frame, or a folder with all of them: aligned, sharpened or finished, as FITS with 32 bits or TIFF with 16.
+
+## Measure it
+
+![Measuring: the Earth beside a prominence, whose height is 161 300 km, and a scale](docs/images/measure.jpg)
+
+Put the **Earth for scale** beside a prominence, measure its height, the length of a filament or the area of a spot, and lay a grid over the Sun or the Moon. Copies of the video and single pictures can show it.
 
 ## Install
 
 1. Download SunLapse for Mac (Apple silicon) or Windows from the [releases](https://github.com/skyctl-space/sunlapse/releases).
 2. Open it, choose a folder for the videos, and choose a day.
 
-[Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. The [guide](docs/guide.md) has the rest: the keys, the adjustments, the command line, and freeing disk space.
+[Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. The [guide](docs/guide.md) has the rest: the keys, every setting, measuring, the command line, and freeing disk space.
 
 SunLapse is in beta. It has been used on a Mac, with one telescope and one camera. The Windows version is built and tested automatically, but nobody has made a whole video with it yet.
 
@@ -93,7 +99,7 @@ Why it works this way is written down in the [decisions](docs/adr/README.md). Ho
 
 ## Thanks
 
-SunLapse was inspired by [ImPPG](https://github.com/GreatAttractor/imppg) by Filip Szczerek. The steps it taught us, aligning on the limb, deconvolution, unsharp masks and a tone curve, are the ones SunLapse takes, and its first version ran ImPPG for them. The code here was written anew from published methods. If you work on single pictures, use ImPPG; it is excellent.
+The measuring was inspired by LuSol-3D, a program for the Sun and the Moon that is hard to find today. SunLapse was inspired by [ImPPG](https://github.com/GreatAttractor/imppg) by Filip Szczerek. The steps it taught us, aligning on the limb, deconvolution, unsharp masks and a tone curve, are the ones SunLapse takes, and its first version ran ImPPG for them. The code here was written anew from published methods. If you work on single pictures, use ImPPG; it is excellent.
 
 [SkyCtl](https://github.com/skyctl-space/skyctl) records and stacks solar days, and lends SunLapse its eye for bad frames. [ffmpeg](https://ffmpeg.org) makes the video files.
 

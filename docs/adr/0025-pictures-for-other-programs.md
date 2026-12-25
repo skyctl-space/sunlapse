@@ -1,6 +1,6 @@
 # 25. The pictures of a video can be exported with their full depth
 
-- Status: Accepted
+- Status: Accepted, extended by [0029](0029-copies-in-the-run.md): a still needs no video
 - Date: 2026-12-24
 - Extends: [0015](0015-full-video-and-export.md), which exports only a copy of the video
 

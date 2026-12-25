@@ -5,7 +5,7 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | # | Title | Status |
 |---|-------|--------|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
-| [0002](0002-automate-then-review.md) | Automate everything, then review | Accepted |
+| [0002](0002-automate-then-review.md) | Automate everything, then review | Accepted for the command line; superseded for the window by 0026 |
 | [0003](0003-nothing-on-the-internal-disk.md) | Nothing on the internal disk | Accepted |
 | [0004](0004-use-skyctl-crates.md) | Read and grade stacks with SkyCtl's own crates | Accepted |
 | [0005](0005-own-pixinsight-instance.md) | PixInsight runs in an instance of our own | Superseded by 0013 |
@@ -17,8 +17,8 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0011](0011-looks-have-versions.md) | Settings are loaded on request, kept as versions, and tried on one frame | Partly superseded by 0014 |
 | [0012](0012-releases.md) | Installers for Mac and Windows, unsigned, with ffmpeg inside | Accepted |
 | [0013](0013-own-sharpening-and-color.md) | Sharpen and color with crates of our own | Accepted, revised by 0019 |
-| [0014](0014-adjust-live-and-first.md) | Adjustments are seen live, and come first on a new day | Accepted |
-| [0015](0015-full-video-and-export.md) | A run makes the full video; a smaller copy is an extra step | Accepted, extended by 0025 |
+| [0014](0014-adjust-live-and-first.md) | Adjustments are seen live, and come first on a new day | Accepted, partly superseded by 0026 |
+| [0015](0015-full-video-and-export.md) | A run makes the full video; a smaller copy is an extra step | Accepted, extended by 0025 and 0029 |
 | [0016](0016-derotation-from-the-pictures.md) | The turning of the field is measured in the pictures | Accepted |
 | [0017](0017-updates.md) | The app updates itself when it is told to | Accepted |
 | [0018](0018-any-folder-of-pictures.md) | Any folder of pictures can be a day | Accepted, revised by 0020 |
@@ -28,5 +28,9 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0022](0022-sharper-planets.md) | Sharper planets: colors laid on each other, less noise, wavelets, and the color a planet has | Accepted |
 | [0023](0023-stacks-from-videos.md) | Stacks can be made from the videos again | Accepted |
 | [0024](0024-planets-are-averaged-with-their-neighbors.md) | A planet's pictures are averaged with their neighbors | Accepted |
-| [0025](0025-pictures-for-other-programs.md) | The pictures of a video can be exported with their full depth | Accepted |
-| [0030](0030-measurements-and-the-earth-for-scale.md) | Measurements and the Earth for scale are a layer over the picture | Proposed |
+| [0025](0025-pictures-for-other-programs.md) | The pictures of a video can be exported with their full depth | Accepted, extended by 0029 |
+| [0026](0026-look-first.md) | Look at the whole day first, then make it with one start | Accepted |
+| [0027](0027-starting-looks-and-five-sliders.md) | A look to start with, and five sliders over it | Accepted |
+| [0028](0028-videos-begin-with-rough-pictures.md) | A day from videos begins with rough pictures | Accepted |
+| [0029](0029-copies-in-the-run.md) | Copies and files are made in the same run as the video | Accepted |
+| [0030](0030-measurements-and-the-earth-for-scale.md) | Measurements and the Earth for scale are a layer over the picture | Accepted |

@@ -28,14 +28,15 @@ The first time SunLapse looks for stacks, macOS asks whether it may read files o
 
 ## 2. The first start
 
-SunLapse opens with its settings and shows for each part what it found:
+SunLapse opens with the list of days. If the drive that SkyCtl records on is connected, its days are there already. For stacks of other programs, press *Open a folder of pictures or videos…*.
+
+The page also tells **where the videos and working files will go,** and how much space is free there. A day of 400 pictures takes about 10 GB, so an external drive is better than the computer's own disk. SunLapse makes one folder for each day in it.
+
+[Your first timelapse](walkthrough.md) goes on from there. Nothing else has to be set. If you want to change something later, press *Settings* at the top right, or Cmd + , (Ctrl + , on Windows):
 
 ![The settings, with a check mark for each part that was found](images/settings.jpg)
 
-- **Stacks:** every connected drive with a folder `skyctl` or `rustflare` is looked at. If yours are somewhere else, choose the folder that has `stacks` in it. If you do not use SkyCtl, leave this as it is, and [open the folder](guide.md#stacks-of-other-programs) with your stacks later.
-- **Videos and working files:** choose a folder. SunLapse makes one folder for each day in it. It asks before it uses the computer's own disk.
-
-Press *Done* and choose a day, or *Open a folder of stacks…*. [Your first timelapse](walkthrough.md) goes on from there. Later, the settings are behind the gear, or Cmd + , (Ctrl + , on Windows).
+Every connected drive with a folder `skyctl` or `rustflare` is looked at. If your SkyCtl data are somewhere else, choose the folder that has `stacks` in it.
 
 ### How SkyCtl's stacks are laid out
 
@@ -85,7 +86,7 @@ From 1.0 beta 1 on, SunLapse tells you when there is a new version, and installs
 
 ## If you used version 0.1
 
-Your days, their settings and their videos stay as they are. The other programs that it needed are not used any more. Frames that you make again can differ from the old ones by less than you can see. A run now makes only the full video; the smaller `SunLapse DATE.mov` of earlier days stays, but is not brought up to date. [Export](guide.md#exporting-a-copy) a copy instead.
+Your days, their settings and their videos stay as they are. The other programs that it needed are not used any more. Frames that you make again can differ from the old ones by less than you can see. A run now makes only the full video; the smaller `SunLapse DATE.mov` of earlier days stays, but is not brought up to date. [Export](guide.md#video-and-copies) a copy instead.
 
 ## Removing it
 

@@ -1,6 +1,6 @@
 # 30. Measurements and the Earth for scale are a layer over the picture
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 
 ## Context
@@ -21,6 +21,16 @@ A prominence says little to people until the Earth is beside it. [LuSol-3D](http
 
 **From the middle of the Earth.** For the Sun the place of the observer does not matter. For the Moon it matters up to 1° for coordinates. That is not worth asking people where they live, and storing it. Kilometers are not affected.
 
+**It belongs to the day, and nothing becomes out of date by it.** The marks, north and what is shown are in the session, but in the key of no stage: moving the Earth must not make a video again. The video of the day never has the layer, because everything else is made from it. Copies, finished pictures and a still can have it, and only those are made again when it changes. Pictures that are aligned or sharpened never get it: they are data for other programs. How it looks is remembered for the next day, the marks are not.
+
+**Places are stored in the orientation of a frame's stack,** which never changes. The aligned pictures of a day can turn as a whole, when another frame comes first or a meridian flip is corrected by hand.
+
+**What moves is followed, or not shown.** Places, lengths and areas on the Sun move with it, if north is known. The height of a prominence, and places without north, are shown only within ten minutes of the frame they were measured on. The numbers of the heights keep their place for the whole video, so they do not jump.
+
+**North is set by hand:** one turns the grid until it fits, beside a map of that day, which a link opens in the browser. SunLapse itself asks no server.
+
+**Numbers are rounded by the pixels that were recorded,** not by those on the screen. So a value reads the same at every zoom, in a small copy and in a still.
+
 **The Earth is drawn from Natural Earth,** which is in the public domain, as outlines of 21 kB. A photo from NASA would also be free, but it is large or blurred, and shows one side only. The letters are 39 kB of Inter, whose license permits it.
 
 ## How it was checked
@@ -30,7 +40,8 @@ A prominence says little to people until the Earth is beside it. [LuSol-3D](http
 - A picture of 18 December 2026: north was found by comparing it with one that the GONG network took 18 seconds later. The two active regions in it then came out at N12.6 L288.5 and S18.5 L314.7. NOAA lists them at N14 L289 and S18 L316, in whole degrees for the middle of the group.
 - A stack of the Moon: seven craters are within 0.1° of their latitudes, and 0.3° to 0.6° beside their longitudes, which is what the place of the observer makes.
 - SVG and pixels are the same picture: WebKit's drawing differs from ours by 6 of 255 on the lines, mostly from the resampling for the comparison.
-- The layer was put over a frame with ffmpeg as the export does it with a logo, and lies on the same pixels.
+- Copies with a part of the picture and a logo, at 12 and 24 frames per second, and stills as TIFF, PNG and JPEG were looked at: the layer lies on the same pixels as in the window, to 2 pixels at most.
+- A day with a meridian flip and one with a turning field: a mark made on one frame lies on the same spot in the others.
 
 ## Alternatives considered
 
@@ -38,10 +49,13 @@ A prominence says little to people until the Earth is beside it. [LuSol-3D](http
 - **ffmpeg's `drawtext`:** it needs fonts, cannot draw circles or globes, and looks different from the window.
 - **Turning the globe in 3D, and pictures for red and cyan glasses,** as in LuSol: nice, but not a layer over a video. `Scene::above` has the useful half of it, a place seen from straight above.
 - **The height of a mountain from its shadow:** LuSol is not described as doing it. It needs the end of the shadow on level ground, and in most of our pictures the Moon is not seen that closely.
-- **Finding north from the turning of the Sun:** tried with block matching on three days, it was wrong by 2° to 13°. A better method may do. Until then north has to be told once, see [measure-integration](../measure-integration.md).
+- **Finding north from the turning of the Sun:** tried with block matching on three days, it was wrong by 2° to 13°. A better method may do. A comparison with a picture of the GONG network did work, within 2° of what NOAA lists, but it asks a server. It may become a button one day.
 
 ## Consequences
 
 - Six more crates to compile (`tiny-skia`, `ttf-parser` and what they need), all in Rust.
-- Coordinates and the grid need north and whether the picture is mirrored. SunLapse knows neither yet. The Earth, the rulers, heights, lengths and areas work without them.
+- Coordinates and the grid need north and whether the picture is mirrored, which has to be set once for each day. The Earth, the rulers, heights, lengths and areas work without them.
+- With an equatorial mount that is not aligned well, the picture turns by a degree or so over the day. That is not measured, so after hours a followed place can be some pixels beside its spot.
+- Planets cannot be measured: they are too small and too soft.
+- Pictures without true times have no time, no north and no grid.
 - In H-alpha the edge lies higher than the radius is defined for, so lengths may be too small by up to about half a percent.

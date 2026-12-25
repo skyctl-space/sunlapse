@@ -1,6 +1,6 @@
 # 14. Adjustments are seen live, and come first on a new day
 
-- Status: Accepted
+- Status: Accepted; what it says about a new day is superseded by [0026](0026-look-first.md), extended by [0027](0027-starting-looks-and-five-sliders.md)
 - Date: 2026-12-23
 
 Supersedes [0011](0011-looks-have-versions.md), except for what it says about keys and runs. Changes [0002](0002-automate-then-review.md) for a new day in the window.

@@ -1,6 +1,6 @@
 # 2. Automate everything, then review
 
-- Status: Accepted; in the window a new day waits for its adjustments first, see [0014](0014-adjust-live-and-first.md)
+- Status: Accepted for the command line; superseded for the window by [0026](0026-look-first.md)
 - Date: 2026-12-22
 
 ## Context
