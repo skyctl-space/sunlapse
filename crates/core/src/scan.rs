@@ -6,7 +6,7 @@ use crate::orient::{self, Halves, Small, Verdict as Match};
 use crate::picture;
 use crate::session::{Disc, Exposure, Frame, Quality, Verdict};
 use crate::subject::{self, Part, Subject, Turning};
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use limb_align::{Circle, Outline};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -96,25 +96,12 @@ impl Default for Rules {
     }
 }
 
-/// The folder of a day's solar stacks. With several (two cameras, the Moon in the evening), the solar one with the most stacks.
-pub fn find_target(source: &Path, date: &str, target: Option<&str>) -> Result<PathBuf> {
-    let day = source.join("stacks").join(date);
-    crate::space::check_mounted(&day)?;
-    ensure!(day.is_dir(), "no stacks for {date}: {} does not exist", day.display());
-    let mut found: Vec<(usize, PathBuf)> = std::fs::read_dir(&day)?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .filter(|p| {
-            let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-            // older versions of SkyCtl put a session with a lane for the prominences directly into the day
-            target.map_or(n.starts_with("sun") || n.starts_with("prominence_"), |t| n.contains(&t.to_lowercase()))
-        })
-        .map(|p| (stacks_in(&p).len(), p))
-        .filter(|(n, _)| *n > 0)
-        .collect();
-    found.sort();
-    found.pop().map(|(_, p)| p).with_context(|| format!("no {} stacks in {}", target.unwrap_or("solar"), day.display()))
+/// Everything that was recorded on a date and can be a day: the folders of its targets that have stacks, and how many.
+pub fn targets(source: &Path, date: &str) -> Vec<(PathBuf, usize)> {
+    let mut all = inside(&source.join("stacks").join(date));
+    all.retain(|p| p.is_dir() && subject::title_in(&name_of(p)).is_some());
+    all.sort();
+    all.into_iter().map(|p| (stacks_in(&p).len(), p)).filter(|(n, _)| *n > 0).map(|(n, p)| (p, n)).collect()
 }
 
 /// The burst stacks of a folder, by name, and those of the shortest exposure of its sessions with several (see `lanes`). Test pictures and
@@ -1157,7 +1144,8 @@ mod tests {
         }
         let stacks = d.join("stacks").join(day).join(target);
         std::fs::write(stacks.join("stack_burst_110000_Sun_b001.fits"), b"").unwrap();
-        assert_eq!(find_target(&d, day, None).unwrap(), stacks);
+        std::fs::create_dir_all(d.join("stacks").join(day).join("jupiter_camera")).unwrap();
+        assert_eq!(targets(&d, day), [(stacks.clone(), 7)]);
         let all = stacks_in(&stacks);
         assert_eq!(all.len(), 7);
         assert!(all[1..].iter().all(|p| p.to_string_lossy().contains("lane-disc")), "{all:?}");

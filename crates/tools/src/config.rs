@@ -3,10 +3,9 @@
 use anyhow::{ensure, Context, Result};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use sunlapse_core::folder::{self, is_day, is_name};
-use sunlapse_core::scan::{self, Rules};
+use sunlapse_core::scan::Rules;
 use sunlapse_core::session::{Session, Video};
 use sunlapse_core::space;
 
@@ -132,32 +131,6 @@ impl Config {
             .with_context(|| format!("{} has no folder \"stacks\" in it; choose the data folder that SkyCtl records to", chosen.display()))
     }
 
-    /// The recorder's data folder for a day: the one of the settings, or the one on the connected drives with the most stacks of it.
-    pub fn source_for(&self, date: &str) -> Result<PathBuf> {
-        if let Some(s) = self.source.as_ref().filter(|s| self.archives.is_empty() || days_of(s).iter().any(|d| d.0 == date)) {
-            space::check_mounted(s)?;
-            return Ok(s.clone());
-        }
-        richest(self.sources(), date).with_context(|| {
-            format!(
-                "no connected drive has stacks of {date}; connect it, or name SkyCtl's data folder in the settings ({})",
-                Config::path().display()
-            )
-        })
-    }
-
-    /// The days with solar stacks, and how many each has. For a day on two drives it is the larger number: that drive is the one used.
-    pub fn recorded_days(&self) -> Vec<(String, usize)> {
-        let mut days = BTreeMap::new();
-        for s in self.sources() {
-            for (d, n) in days_of(&s) {
-                let most: &mut usize = days.entry(d).or_default();
-                *most = n.max(*most);
-            }
-        }
-        days.into_iter().collect()
-    }
-
     /// The one of the settings, the one that came with the app, or an installed one.
     pub fn ffmpeg_program(&self) -> Option<PathBuf> {
         let own = Config::own_ffmpeg().filter(|_| self.ffmpeg.is_none());
@@ -252,19 +225,6 @@ impl Editor {
     }
 }
 
-fn richest(sources: Vec<PathBuf>, date: &str) -> Option<PathBuf> {
-    let there = sources.into_iter().filter(|s| s.join("stacks").join(date).is_dir());
-    let count = |s: &PathBuf| scan::find_target(s, date, None).map_or(0, |t| scan::stacks_in(&t).len());
-    // of equal ones the first
-    there.map(|s| (count(&s), s)).reduce(|a, b| if b.0 > a.0 { b } else { a }).map(|x| x.1)
-}
-
-/// The days with solar stacks in a data folder, and how many each has.
-pub fn days_of(source: &Path) -> Vec<(String, usize)> {
-    let days = std::fs::read_dir(source.join("stacks")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string());
-    days.filter(|d| is_day(d)).filter_map(|d| scan::find_target(source, &d, None).ok().map(|t| (d, scan::stacks_in(&t).len()))).collect()
-}
-
 /// Where the sessions go when nobody chose a folder: beside the films of the user.
 pub fn usual_sessions() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
@@ -349,38 +309,6 @@ mod tests {
         assert!(c.sessions.is_none() && text.contains("ffmpeg = \"/y\"") && text.contains("fps = 30.0"), "{text}");
         std::fs::write(&f, "sesions = \"/x\"\n").unwrap();
         assert!(Config::change(&f, "ffmpeg", None).is_err(), "a file with a mistake is not written over");
-        std::fs::remove_dir_all(d).unwrap();
-    }
-
-    #[test]
-    fn an_archive_is_looked_at_besides_the_chosen_folder() {
-        let d = folder("archive");
-        for (name, day) in [("drive", "2026-12-24"), ("copy", "2026-12-22")] {
-            let t = d.join(name).join("stacks").join(day).join("Sun");
-            std::fs::create_dir_all(&t).unwrap();
-            std::fs::write(t.join("stack_burst_100000_Sun_b1.fits"), "").unwrap();
-        }
-        let f = d.join("config.toml");
-        Config::change(&f, "source", Some(d.join("drive").to_string_lossy().to_string().into())).unwrap();
-        let c = Config::change(&f, "archives", Some(list(&[d.join("copy")]))).unwrap();
-        assert_eq!(c.recorded_days(), [("2026-12-22".to_string(), 1), ("2026-12-24".to_string(), 1)]);
-        assert_eq!((c.source_for("2026-12-24").unwrap(), c.source_for("2026-12-22").unwrap()), (d.join("drive"), d.join("copy")));
-        std::fs::remove_dir_all(d).unwrap();
-    }
-
-    #[test]
-    fn a_day_on_two_drives_is_taken_from_the_one_with_more_stacks() {
-        let d = folder("drives");
-        let day = "2026-12-22";
-        for (name, n) in [("a", 1), ("b", 3), ("c", 3)] {
-            let t = d.join(name).join("stacks").join(day).join("Sun");
-            std::fs::create_dir_all(&t).unwrap();
-            (0..n).for_each(|i| std::fs::write(t.join(format!("stack_burst_10000{i}_Sun_b{i}.fits")), "").unwrap());
-        }
-        let all = || ["a", "b", "c"].map(|n| d.join(n)).to_vec();
-        assert_eq!(days_of(&d.join("b")), [(day.to_string(), 3)]);
-        assert_eq!(richest(all(), day), Some(d.join("b")));
-        assert_eq!(richest(all(), "2026-12-23"), None);
         std::fs::remove_dir_all(d).unwrap();
     }
 

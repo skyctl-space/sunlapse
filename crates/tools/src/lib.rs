@@ -12,6 +12,7 @@ pub mod pictures;
 pub mod pipeline;
 pub mod pixinsight;
 pub mod process;
+pub mod recorded;
 pub mod render;
 pub mod state;
 pub mod videos;

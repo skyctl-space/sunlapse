@@ -164,6 +164,22 @@ pub fn planet_in(texts: &[String]) -> Option<String> {
     Some(name[..1].to_uppercase() + &name[1..])
 }
 
+/// What a folder of SkyCtl's shows by its name, `jupiter_ASI533MC-Pro_C11`: "Jupiter". Only its first word tells, since the rest can have the
+/// name of another session. None for darks, test pictures and the like.
+pub fn title_in(folder: &str) -> Option<String> {
+    let first = folder.split('_').next().unwrap_or_default().to_lowercase();
+    // older versions of SkyCtl put a session with a lane for the prominences directly into the day
+    if first.starts_with("sun") || first == "prominence" {
+        return Some("Sun".into());
+    }
+    let first = [first];
+    match Subject::named(&first)? {
+        Subject::Sun => Some("Sun".into()),
+        Subject::Moon => Some("Moon".into()),
+        Subject::Planet => planet_in(&first).or_else(|| Some("Planet".into())),
+    }
+}
+
 pub fn turning_of(texts: &[String]) -> Option<Turning> {
     world_of(texts)?.turning
 }

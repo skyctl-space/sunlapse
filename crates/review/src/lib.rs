@@ -437,8 +437,8 @@ impl Review {
             .sources()
             .iter()
             .map(|s| {
-                let days = config::days_of(s);
-                json!({ "path": s, "there": s.join("stacks").is_dir(), "added": c.archives.contains(s) && c.source.as_ref() != Some(s), "days": days.len(), "last": days.iter().map(|d| &d.0).max() })
+                let days = sunlapse_tools::recorded::dates(s);
+                json!({ "path": s, "there": s.join("stacks").is_dir(), "added": c.archives.contains(s) && c.source.as_ref() != Some(s), "days": days.len(), "last": days.last() })
             })
             .collect();
         let sessions = match &c.sessions {
@@ -782,23 +782,10 @@ impl Review {
         if self.config().sessions.is_none() {
             return Ok(json!({ "days": [], "today": null }));
         }
-        let mut days: Vec<(String, String)> = self.made_days()?.into_iter().map(|s| (day_of(&s), s.date)).collect();
+        let mut days: Vec<(String, String)> = self.config().made()?.into_iter().map(|s| (day_of(&s), s.date)).collect();
         days.sort();
         let days: Vec<String> = days.into_iter().rev().map(|d| d.1).collect();
         Ok(json!({ "days": days, "today": chrono::Local::now().format("%Y-%m-%d").to_string() }))
-    }
-
-    fn made_days(&self) -> Result<Vec<Session>> {
-        let Some(root) = &self.config().sessions else { return Ok(vec![]) };
-        space::check_mounted(root)?;
-        Ok(std::fs::read_dir(root)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| Session::exists(&e.path()))
-            .filter_map(|e| Session::load(&e.path()).ok())
-            .filter(|s| self.dir(&s.date).is_ok_and(|d| d == s.dir))
-            .collect())
     }
 
     fn view(&self, s: &Session) -> Result<Value> {

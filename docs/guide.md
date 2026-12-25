@@ -77,6 +77,8 @@ If the work is interrupted, it goes on with the first frame that is not finished
 
 On the command line, `sunlapse run 2026-12-22` makes a day at once, with the adjustments of the day you worked on last.
 
+**Each target of a date is a day of its own.** The Sun is called like the date. Everything else that SkyCtl recorded has its name added: `sunlapse run "2026-12-24 Jupiter"`, or `sunlapse run 2026-12-24 --target jupiter`. A second camera on the Sun is `2026-12-22 Sun ASI533MC-Pro`.
+
 ### Stacks of other programs
 
 *Open a folder of pictures or videos…*, in the list of days, takes a folder with the stacks of one day. It then stands in the list with the others, under the folder's name.
@@ -154,7 +156,7 @@ A new day of the Sun or the Moon starts with the settings of the last one of the
 
 On the command line it is `sunlapse run --folder FOLDER --subject moon` (or `sun`, or `planet`).
 
-> This was tried on real stacks of Saturn and Jupiter. Mars and Venus have a bright, hard edge that shows rings sooner: start with less deconvolution there. The Moon and eclipses were only tried on drawn pictures. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
+> This was tried on real stacks of Saturn and Jupiter. Mars and Venus have a bright, hard edge that shows rings sooner: start with less deconvolution there. The Moon was tried on 62 stacks of one evening, with a part of its edge in the picture; eclipses only on drawn pictures. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
 
 ### Several exposures
 

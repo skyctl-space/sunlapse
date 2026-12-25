@@ -107,9 +107,11 @@ impl Pipeline<'_> {
             return Ok(s);
         }
         self.check_free(dir)?;
-        let source = source.map(Path::to_path_buf).map_or_else(|| self.config.source_for(date), Ok)?;
-        let stacks = scan::find_target(&source, date, target)?;
-        self.create(date, dir, &source, &stacks)
+        let r = match target {
+            Some(t) if folder::is_day(date) => self.config.recorded_target(source, date, t)?,
+            _ => self.config.recorded_as(source, date)?,
+        };
+        self.create(date, dir, &r.source, &r.stacks)
     }
 
     /// The same for a folder with pictures of any program (ADR 0018).
