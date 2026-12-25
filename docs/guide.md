@@ -19,6 +19,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 # archives = ["/Volumes/My Drive/Astro/skyctl"]  # copies of it, looked at too
 # ffmpeg = "/path/to/ffmpeg"
 # pixinsight = "/path/to/PixInsight.app"      # only if it is not where it is usually installed
+# editor = "/Applications/Siril.app"          # what single pictures are opened with; otherwise PixInsight, or Siril
 # allow_internal_disk = true
 
 [rules]
@@ -361,7 +362,7 @@ sunlapse export 2026-12-22 --help
 
 To go on with the pictures yourself, there are two ways:
 
-- **One frame:** *Frame to PixInsight…* on the picture (*Save this frame…* without PixInsight). It opens the frame there, or saves it as a file. No video is needed for that.
+- **One frame:** *Frame to PixInsight…* or *Frame to Siril…* on the picture. It opens the frame there, or saves it as a file. No video is needed for that. *Settings* has the program that is used, which can also be another one. If you have none, the button is called *Save this frame…*.
 - **All frames as files,** in *Video*: a folder with one file for each frame of the video, in order. Frames that you left out are not in it. It is made in the same run as the video.
 
 Then choose how far they are made:
@@ -374,9 +375,13 @@ Then choose how far they are made:
 
 The first two are FITS files with 32 bits, with the time, the exposure and the other headers of your stacks, or TIFF with 16 bits if your program does not read FITS. Finished pictures are TIFF files with 16 bits for each color, or PNG or JPEG for showing them.
 
+> FITS files that beta 6 made are upside down in Siril. Make them again, or mirror them there from top to bottom.
+
 You get the whole picture, or a part of it that you choose with the bright frame. It is never resized. On finished pictures you can put your logo and your [measurements](#measuring).
 
 The panel tells how much space the files take. They are named like `SunLapse_0001_093015_sharpened.fits`: the number in the video, the time, the step. When they are made again, the old folder goes to the Trash. *Save them somewhere else…* makes a new folder in a place of your choice, and never writes into one that is there already.
+
+The FITS files begin with the bottom row, as Siril and PixInsight expect it.
 
 To work on a whole folder in PixInsight, set up your process on one picture and run it on the others with an ImageContainer.
 

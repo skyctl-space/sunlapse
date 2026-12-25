@@ -112,19 +112,19 @@ fn choose_pictures(
 #[tauri::command(async)]
 fn open_in_pixinsight(r: State<Shared>, date: &str, frame: &str, alone: bool) -> Result<(), String> {
     let (program, file) = review(&r)?.for_pixinsight(date, frame, alone).map_err(|e| format!("{e:#}"))?;
-    to_pixinsight(&program, &file)
+    open_with(&program, &file)
 }
 
-/// The same with the picture that was exported last.
+/// Opens the picture that was exported last in the program that the user chose for that.
 #[tauri::command(async)]
-fn exported_in_pixinsight(r: State<Shared>) -> Result<(), String> {
-    let (program, file) = review(&r)?.exported_for_pixinsight().map_err(|e| format!("{e:#}"))?;
-    to_pixinsight(&program, &file)
+fn exported_in_editor(r: State<Shared>) -> Result<(), String> {
+    let (program, file) = review(&r)?.exported_for_editor().map_err(|e| format!("{e:#}"))?;
+    open_with(&program, &file)
 }
 
-fn to_pixinsight(program: &Path, file: &Path) -> Result<(), String> {
+fn open_with(program: &Path, file: &Path) -> Result<(), String> {
     let failed = |why: String| format!("{} could not be opened: {why}", program.display());
-    // on a Mac it is the bundle that is opened
+    // on a Mac it is the bundle that is opened; Siril crashes when it is started with a file in another way
     if let (true, Some(app)) = (cfg!(target_os = "macos"), program.ancestors().find(|a| a.extension().is_some_and(|e| e == "app"))) {
         let o = Command::new("open").arg("-a").arg(app).arg(file).output().map_err(|e| failed(e.to_string()))?;
         return if o.status.success() { Ok(()) } else { Err(failed(String::from_utf8_lossy(&o.stderr).trim().into())) };
@@ -278,7 +278,7 @@ fn main() {
             choose_logo,
             choose_export,
             choose_pictures,
-            exported_in_pixinsight,
+            exported_in_editor,
             open_in_pixinsight,
             open_page,
             open_sun_map,

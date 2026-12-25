@@ -54,7 +54,7 @@ Planets are new. They were tried on Jupiter and Saturn, and the Moon and eclipse
 
 The video of a day has every pixel. **Copies** for a phone, a post or a television are made in the same go: drag a frame over the part you want, set how fast the day goes by, and add your logo.
 
-**To go on in PixInsight** or another program, take one frame, or a folder with all of them: aligned, sharpened or finished, as FITS with 32 bits or TIFF with 16.
+**To go on in PixInsight, Siril** or another program, take one frame, or a folder with all of them: aligned, sharpened or finished, as FITS with 32 bits or TIFF with 16.
 
 ## Measure it
 

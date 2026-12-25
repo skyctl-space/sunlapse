@@ -280,15 +280,15 @@ pub fn read_with(source: &Path, f: impl FnOnce(&[f32], usize, usize, bool) -> Ve
     Ok((w, h, if bottom_up { upside_down(&out, w, h) } else { out }))
 }
 
-/// Writes pixels for another program, with the rows from the top, under the header of the picture they were made from. The file begins with the
-/// top row and says so: this is right for programs that look for the word about it, and for those that take the first row for the top one.
+/// Writes pixels, which have their rows from the top, for another program, under the header of the picture they were made from. The file begins
+/// with the bottom row and says so (ADR 0031): Siril takes the first row for the bottom one whatever the file says, and PixInsight looks for the word.
 pub fn write_for_others(source: &Path, target: &Path, (w, h): (usize, usize), pixels: &[f32], history: &[String]) -> Result<()> {
     let bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
     let p = parse(&bytes).with_context(|| source.display().to_string())?;
     let planes = pixels.len() / (w * h).max(1);
     ensure!(planes * w * h == pixels.len() && matches!(planes, 1 | 3), "the picture has another size than it says");
-    let data = |out: &mut Vec<u8>| pixels.iter().for_each(|p| out.extend_from_slice(&p.to_be_bytes()));
-    let kind = ["BITPIX  =                  -32 / 32-bit floating point", "ROWORDER= 'TOP-DOWN'           / the first row is the top one"];
+    let data = |out: &mut Vec<u8>| upside_down(pixels, w, h).iter().for_each(|p| out.extend_from_slice(&p.to_be_bytes()));
+    let kind = ["BITPIX  =                  -32 / 32-bit floating point", "ROWORDER= 'BOTTOM-UP'          / the first row is the bottom one"];
     write_as(target, &p.cards, (w, h, planes), &kind, &data, history)
 }
 
@@ -410,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_for_others_begins_with_its_top_row_and_keeps_the_header() {
+    fn a_picture_for_others_begins_with_its_bottom_row_and_keeps_the_header() {
         let d = tmp("others");
         let (w, h) = (4, 3);
         let seen: Vec<f32> = (0..3 * w * h).map(|i| (i * i) as f32 / 1300.0).collect();
@@ -437,15 +437,15 @@ mod tests {
             .unwrap();
             assert!(v.iter().zip(seen).all(|(a, b)| *a == (b * 2.0).min(1.0)), "{order}");
             write_for_others(&one, &two, (w, h), &v, &["sharpened".into()]).unwrap();
-            // as a program reads it that knows nothing about the order: the first number in the file is the upper left corner
+            // as a program reads it that does not look for the order, like Siril: the first number in the file is the lower left corner
             let b = std::fs::read(&two).unwrap();
             let data = &b[b.len() - BLOCK..];
-            assert_eq!(data.as_chunks::<4>().0.iter().take(v.len()).map(|c| f32::from_be_bytes(*c)).collect::<Vec<_>>(), v);
+            assert_eq!(data.as_chunks::<4>().0.iter().take(v.len()).map(|c| f32::from_be_bytes(*c)).collect::<Vec<_>>(), upside_down(&v, w, h));
             assert_eq!(read(&two).unwrap(), (w, h, v));
             let text = String::from_utf8_lossy(&b[..b.len() - BLOCK]).to_string();
             let count = |t: &str| text.as_bytes().chunks(CARD).filter(|c| c.starts_with(t.as_bytes())).count();
             for t in [
-                "ROWORDER= 'TOP-DOWN'",
+                "ROWORDER= 'BOTTOM-UP'",
                 "ROWORDER",
                 "DATE-OBS= '2026-12-24T05:59:57.123'",
                 "HISTORY something else",

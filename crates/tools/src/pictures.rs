@@ -574,9 +574,13 @@ mod tests {
             assert!((0..W * H).all(|i| d[i] == seen(n, i % W, i / W)), "{file}: the very same numbers, the right way up");
             let cards = picture::cards(&to.join(file));
             let of = |k: &str| cards.iter().filter(|c| c.0 == k).map(|c| c.1.trim().to_string()).collect::<Vec<_>>();
-            assert_eq!((of("BITPIX"), of("ROWORDER"), of("EXPTIME")), (vec!["-32".into()], vec!["TOP-DOWN".into()], vec!["0.004".into()]));
+            assert_eq!((of("BITPIX"), of("ROWORDER"), of("EXPTIME")), (vec!["-32".into()], vec!["BOTTOM-UP".into()], vec!["0.004".into()]));
+            // Siril does not look for the word: the file itself has to begin with the bottom row
+            let file = std::fs::read(to.join(file)).unwrap();
+            let first = f32::from_be_bytes(file[file.len() - (W * H * 4).div_ceil(2880) * 2880..][..4].try_into().unwrap());
+            assert_eq!(first, seen(n, 0, H - 1));
             assert_eq!(of("DATE-OBS"), [format!("2026-12-24T05:0{n}:00.500")]);
-            let text = String::from_utf8_lossy(&std::fs::read(to.join(file)).unwrap()[..2880]).to_string();
+            let text = String::from_utf8_lossy(&file[..2880]).to_string();
             assert!(text.contains("HISTORY sunlapse: aligned ") && text.contains("HISTORY sunlapse: aligned, linear"), "{text}");
         }
         end(s);

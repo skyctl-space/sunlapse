@@ -69,4 +69,4 @@ The video itself never shows this. *Take it with you* puts it on a copy or on a 
 
 SunLapse remembers your look as *As last time*. So it is often only: open the day, watch it once, *Make the video*.
 
-The [guide](guide.md) has everything else: all keys, what each setting does, planets, days from videos, pictures for PixInsight, the command line, and how to free the disk space again.
+The [guide](guide.md) has everything else: all keys, what each setting does, planets, days from videos, pictures for PixInsight or Siril, the command line, and how to free the disk space again.

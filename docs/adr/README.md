@@ -28,9 +28,10 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0022](0022-sharper-planets.md) | Sharper planets: colors laid on each other, less noise, wavelets, and the color a planet has | Accepted |
 | [0023](0023-stacks-from-videos.md) | Stacks can be made from the videos again | Accepted |
 | [0024](0024-planets-are-averaged-with-their-neighbors.md) | A planet's pictures are averaged with their neighbors | Accepted |
-| [0025](0025-pictures-for-other-programs.md) | The pictures of a video can be exported with their full depth | Accepted, extended by 0029 |
+| [0025](0025-pictures-for-other-programs.md) | The pictures of a video can be exported with their full depth | Accepted, extended by 0029, changed by 0031 |
 | [0026](0026-look-first.md) | Look at the whole day first, then make it with one start | Accepted |
 | [0027](0027-starting-looks-and-five-sliders.md) | A look to start with, and five sliders over it | Accepted |
 | [0028](0028-videos-begin-with-rough-pictures.md) | A day from videos begins with rough pictures | Accepted |
 | [0029](0029-copies-in-the-run.md) | Copies and files are made in the same run as the video | Accepted |
 | [0030](0030-measurements-and-the-earth-for-scale.md) | Measurements and the Earth for scale are a layer over the picture | Accepted |
+| [0031](0031-a-program-for-single-pictures.md) | Pictures are opened with the program one likes, and FITS files begin at the bottom | Accepted |

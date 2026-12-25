@@ -393,7 +393,7 @@ impl Review {
                 let to = Path::new(a["to"].as_str().context("where should the pictures go?")?);
                 self.pictures(date()?, how, a["still"].as_str(), to, a["replace"] == true)
             }
-            // the picture of one frame as a file of our own, for PixInsight
+            // the picture of one frame as a file of our own, for the program that opens pictures
             "still" => {
                 let (how, s): (Pictures, _) = (serde_json::from_value(a["how"].clone())?, self.session(date()?)?);
                 how.check()?;
@@ -447,13 +447,17 @@ impl Review {
             Some(p) if !c.allow_internal_disk && space::on_internal_disk(p).unwrap_or(false) => "internal",
             Some(_) => "ok",
         };
-        let (ffmpeg, pixinsight) = (c.ffmpeg_program(), c.pixinsight_program());
+        let (ffmpeg, pixinsight, editor) = (c.ffmpeg_program(), c.pixinsight_program(), c.editor());
         json!({
             "file": self.file, "ready": sessions == "ok" && ffmpeg.is_some(),
             "stacks": { "chosen": c.source, "found": stacks, "archives": c.archives },
             "sessions": { "path": c.sessions, "state": sessions, "free": c.sessions.as_ref().and_then(|p| config::free(p)) },
             "usual": config::usual_sessions().map(|p| json!({ "path": p, "free": p.ancestors().find(|a| a.is_dir()).and_then(config::free) })),
             "pixinsight": { "chosen": c.pixinsight, "path": pixinsight, "state": if pixinsight.is_some() { "ok" } else { "missing" } },
+            "editor": {
+                "chosen": c.editor, "name": editor.as_ref().map(|e| &e.name), "path": editor.as_ref().map(|e| &e.program), "state": if editor.is_some() { "ok" } else { "missing" },
+                "found": c.editors().iter().map(|e| json!({ "name": e.name, "path": e.program })).collect::<Vec<_>>(),
+            },
             "ffmpeg": { "chosen": c.ffmpeg, "path": ffmpeg, "state": if ffmpeg.is_some() { "ok" } else { "missing" }, "own": ffmpeg.is_some() && ffmpeg == Config::own_ffmpeg() },
         })
     }
@@ -463,7 +467,7 @@ impl Review {
         ensure!(!self.is_busy(), "Wait until the video is made: it uses these settings");
         let path = |p: &Path| p.to_string_lossy().to_string().into();
         let new = match (key, value) {
-            ("source" | "ffmpeg" | "pixinsight", Value::Null) => None,
+            ("source" | "ffmpeg" | "pixinsight" | "editor", Value::Null) => None,
             ("allow_internal_disk", Value::Bool(b)) => Some((*b).into()),
             // adds a data folder, or takes one out that is there
             ("archives", Value::String(p)) if Path::new(p).is_absolute() => {
@@ -485,7 +489,7 @@ impl Review {
                         ensure!(p.is_dir(), "there is no folder {}", p.display());
                         Some(path(p))
                     }
-                    "ffmpeg" | "pixinsight" => {
+                    "ffmpeg" | "pixinsight" | "editor" => {
                         config::executable(p).with_context(|| format!("{} is not a program", p.display()))?;
                         Some(path(p))
                     }
@@ -554,13 +558,10 @@ impl Review {
     }
 
     /// The picture that was exported last, and the program to open it with.
-    pub fn exported_for_pixinsight(&self) -> Result<(PathBuf, PathBuf)> {
+    pub fn exported_for_editor(&self) -> Result<(PathBuf, PathBuf)> {
         let file = self.exported()?;
-        ensure!(
-            sunlapse_core::picture::rank(&file).is_some() && file.is_file(),
-            "PixInsight gets one picture at a time; open the others there yourself"
-        );
-        Ok((self.config().pixinsight_program().context("PixInsight was not found; choose it in the settings")?, file))
+        ensure!(sunlapse_core::picture::rank(&file).is_some() && file.is_file(), "only a single picture can be opened from here");
+        Ok((self.config().editor().context("The program for opening pictures was not found; choose it in the settings")?.program, file))
     }
 
     /// A copy, or the folder with the files, that a run has made: to show it, or to play it.
@@ -863,6 +864,7 @@ impl Review {
             },
             "also": also,
             "pixinsight": self.config().pixinsight_program().is_some(),
+            "editor": self.config().editor().map(|e| e.name),
             "video": made.map(|v| json!({ "at": v.at, "size": size_of(&file), "seconds": v.frames.len() as f64 / v.fps.unwrap_or(s.video.fps), "fps": v.fps })),
             "next": {
                 "stale": s.first_stale().map(|t| t.to_string()),
@@ -1253,7 +1255,7 @@ mod tests {
             ask(how.clone(), Value::Null, out.clone()).unwrap();
             assert_eq!(r.exported().unwrap(), out.join(name));
             assert_eq!(std::fs::read_dir(out.join(name)).unwrap().count(), 3);
-            assert!(r.exported_for_pixinsight().is_err());
+            assert!(r.exported_for_editor().is_err());
         }
         ask(how.clone(), first.clone(), out.join("a.b")).unwrap();
         assert_eq!(r.exported().unwrap(), out.join("a.b.fits"));
