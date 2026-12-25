@@ -146,7 +146,7 @@ fn stamp(p: &Path) -> String {
 fn key_of(s: &Session, f: &Frame) -> String {
     let more: Vec<String> = f.more.iter().map(|e| stamp(&e.source)).collect();
     // where it lies and its colors do not matter for the small stack, but for all that is made of it
-    let place = format!("{:?} {} {:.4} {:?} {:.6e}", f.disc, f.rotate, f.roll, s.apart(f), s.light.gain(&f.quality));
+    let place = format!("{:?} {} {:.4} {:?} {:.6e}", f.disc, f.rotate, if s.turns() { f.roll } else { 0.0 }, s.apart(f), s.light.gain(&f.quality));
     fingerprint([stamp(&f.source).as_bytes(), more.join(" ").as_bytes(), place.as_bytes()])
 }
 

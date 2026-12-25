@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use sunlapse_core::canvas::Canvas;
 use sunlapse_core::overlay::{Laid, Noted};
 use sunlapse_core::scan;
-use sunlapse_core::session::Session;
+use sunlapse_core::session::{Session, Stage};
 
 const N: usize = 36;
 const NORTH: f64 = 24.0;
@@ -52,7 +52,16 @@ fn a_mark_stays_on_its_spot() {
     assert!((found.axis.unwrap() - NORTH).abs() < 6.0, "{:?}", found.axis);
     assert!(!scan::turns(&found.frames, scan::Derotate::Auto) && !scan::turns(&found.frames, scan::Derotate::On));
 
-    let s = Session::new(&root, "2026-09-08", &root, &dir, scan::Rules::default(), found);
+    let s = Session::new(&root, "2026-09-08", &root, &dir, scan::Rules::default(), found.clone());
+    // a day of an earlier version takes over the angles, and nothing has to be made again
+    let mut old = s.clone();
+    old.frames.iter_mut().for_each(|f| f.roll = 0.0);
+    (old.axis, old.field_known) = (None, false);
+    let before = old.wanted(Stage::Finish);
+    old.take_field(&found);
+    assert_eq!((old.axis, old.field_known, old.wanted(Stage::Finish)), (s.axis, true, before));
+    assert!(old.frames.iter().zip(&s.frames).all(|(a, b)| a.roll == b.roll));
+
     let canvas = Canvas::of(&s).unwrap();
     let north = Some(North::of_axis(NORTH, true, &sky));
     for at in [[0.1, 0.3], [-0.5, 0.45], [0.45, 0.6]] {

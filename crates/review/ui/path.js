@@ -177,6 +177,7 @@ async function over(was) {
   await reload();
   if (was.trying) {
     if (was.doing === 'Trying settings' && s.videos?.best && well && !isHow(s.videos.best, s.videos.how)) { await chooseWay(s.videos.best); toast(`${howName(s.videos.best)} suits these videos best, so it is chosen now`, true); }
+    if (was.doing === 'Looking how the view turned') return fieldFound();
     refresh(); return tryStack();
   }
   if (w.opening) {

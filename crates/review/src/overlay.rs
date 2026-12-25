@@ -69,7 +69,7 @@ pub fn measure(s: &Session, canvas: Option<Canvas>, f: &Frame, laid: &Laid, what
 /// What the window has to know to begin with.
 pub fn about(s: &Session, canvas: Option<Canvas>) -> Value {
     let Some((body, c)) = s.body().zip(canvas) else { return Value::Null };
-    json!({ "body": body, "disc": disc(&c), "utc": s.knows_utc(), "video": s.is_video_aligned(), "laid": s.laid(), "north": north(s) })
+    json!({ "body": body, "disc": disc(&c), "utc": s.knows_utc(), "video": s.is_video_aligned(), "laid": s.laid(), "north": north(s), "lacks_field": s.lacks_field() })
 }
 
 /// Where north seems to be by how the Sun turned, to a few degrees: in a picture as in the sky, and in a mirrored one. Which of them it is

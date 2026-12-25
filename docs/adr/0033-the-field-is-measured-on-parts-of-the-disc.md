@@ -41,6 +41,6 @@ While checking, two days with thick clouds were found to be taken for eclipses o
 
 ## Consequences
 
-- Days that were opened before have no angles until their stacks are read again.
+- Days of earlier versions have no angles. The window looks for them when *Measure* is opened there, takes over nothing else, and nothing becomes out of date.
 - Days shorter than about an hour, white light with hardly any spots, and clouds all day tell nothing. There it is as before.
 - An alt-azimuth mount with only a part of the disc was not tried. It turns much faster, up to where the comparison loses its way.

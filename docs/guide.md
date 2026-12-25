@@ -431,7 +431,7 @@ The value stands beside the pointer before you click. The list below has everyth
 
 **What you laid over the picture stays with the day.** The video never shows it. Copies, finished pictures and a single frame can have it: tick *With the measurements*. The eye beside *Measure* hides it for a while.
 
-**How exact is it?** Values are rounded to what one recorded pixel is worth. Near the edge that is a lot, so farther than 80 degrees from the middle nothing is measured on the surface. In H-alpha the edge lies a little higher than the Sun's official one, so lengths may be too small by up to half a percent. With an equatorial mount that is not aligned well the picture turns a little over the day. That is measured, and a mark is within two or three recorded pixels of its spot after five hours. Days from before this version know it after their stacks were read again.
+**How exact is it?** Values are rounded to what one recorded pixel is worth. Near the edge that is a lot, so farther than 80 degrees from the middle nothing is measured on the surface. In H-alpha the edge lies a little higher than the Sun's official one, so lengths may be too small by up to half a percent. With an equatorial mount that is not aligned well the picture turns a little over the day. That is measured, and a mark is within two or three recorded pixels of its spot after five hours. On a day from an earlier version it is looked up when you open *Measure* for the first time, which takes some seconds.
 
 Planets cannot be measured yet.
 

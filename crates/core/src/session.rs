@@ -232,6 +232,9 @@ pub struct Session {
     /// Where the Sun's axis points to in the first frame (see `Scan::axis`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis: Option<f64>,
+    /// How the field turns was looked for, also on a part of the disc: versions up to 1.0 beta 6 did not (ADR 0033).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub field_known: bool,
     pub done: Vec<Done>,
     /// What is measured and laid over the pictures. No stage depends on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,6 +320,7 @@ impl Session {
             sky: scan.sky,
             turning: scan.turning,
             axis: scan.axis,
+            field_known: true,
             done: vec![],
             in_video: None,
             start: None,
@@ -405,9 +409,24 @@ impl Session {
         self.skipped = scan.skipped;
         self.pictures = scan.pictures;
         (self.subject, self.colored, self.balance, self.sky, self.turning) = (scan.subject, scan.colored, scan.balance, scan.sky, scan.turning);
-        self.axis = scan.axis;
+        (self.axis, self.field_known) = (scan.axis, true);
         let even = self.light.even;
         self.light = Light { even, ..Light::of(&self.frames, self.subject) };
+    }
+
+    /// Whether it can still be found out how the field turns on this day.
+    pub fn lacks_field(&self) -> bool {
+        !self.field_known && self.subject == Subject::Sun && self.knows_utc() && self.stacks.is_dir()
+    }
+
+    /// Takes over from a new scan only how the field turns, so that nothing that was made becomes out of date. Days with the whole disc know
+    /// their angles already, and may have been turned back with them.
+    pub fn take_field(&mut self, scan: &crate::scan::Scan) {
+        (self.axis, self.field_known) = (scan.axis, true);
+        if !crate::scan::is_whole(&self.frames) {
+            let rolls: BTreeMap<&str, f64> = scan.frames.iter().map(|f| (f.name.as_str(), f.roll)).collect();
+            self.frames.iter_mut().for_each(|f| f.roll = rolls.get(f.name.as_str()).copied().unwrap_or(0.0));
+        }
     }
 
     /// Takes over a new scan after some rough pictures were replaced by stacks, made in the `way` that is given for each. What was decided on

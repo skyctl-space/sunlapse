@@ -167,6 +167,18 @@ impl Pipeline<'_> {
         Ok(())
     }
 
+    /// Looks how the field turns on a day of an earlier version, and changes nothing else.
+    pub fn measure_field(&self, dir: &Path) -> Result<()> {
+        let s = self.config.session(dir)?;
+        let found = scan::scan(&s.source, &s.stacks, &s.rules, &|_, _| !self.stop.load(Ordering::Relaxed));
+        let found = go_on(self.stop).and(found)?;
+        Session::update(dir, |d| {
+            d.take_field(&found);
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     /// Something else in the pictures than was thought also needs other adjustments to begin with.
     fn take_in(&self, s: &mut Session, found: scan::Scan) -> Result<()> {
         let before = (s.subject, s.colored, s.is_hdr());

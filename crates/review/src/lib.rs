@@ -311,6 +311,14 @@ impl Review {
             "run" => self.run(date()?, a["from"].as_str(), false, None),
             // a new day: its stacks are read and judged, and then it waits for its adjustments
             "prepare" => self.run(date()?, None, true, None),
+            // how the view turned on a day of an earlier version, for marks that follow the Sun; it takes some seconds
+            "field" => {
+                let (dir, config) = (self.dir(date()?)?, self.config());
+                ensure!(self.session(date()?)?.lacks_field(), "there is nothing to find out");
+                self.start(trying("Looking how the view turned", date()?), move |work, stop| {
+                    Pipeline { config: &config, events: &events(work), stop }.measure_field(&dir)
+                })
+            }
             // the same for a folder of pictures; one that is known already is only named
             "folder" => {
                 let folder = PathBuf::from(a["folder"].as_str().context("which folder?")?);
