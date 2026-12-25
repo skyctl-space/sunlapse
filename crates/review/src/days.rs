@@ -115,6 +115,22 @@ fn make(s: &Session) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Takes the green out of a stack from a color camera: it has the balance that its session will find on all frames, from this one alone.
+fn neutral(d: &mut [f32], n: usize, title: &str) {
+    if n == 0 || d.len() != 3 * n {
+        return;
+    }
+    let light: Vec<f32> = (0..n).map(|i| (d[i] + d[n + i] + d[2 * n + i]) / 3.0).collect();
+    let top = light.iter().copied().fold(0f32, f32::max);
+    let Some(tint) = subject::tint(d, &light, top) else { return };
+    let names = [title.to_string()];
+    let gains = subject::balance(tint, Subject::named(&names).unwrap_or_default(), subject::color_of(&names));
+    for (plane, gain) in d.chunks_mut(n).zip(gains) {
+        let sky = subject::sky(plane);
+        plane.iter_mut().for_each(|v| *v = (*v - sky) * gain as f32);
+    }
+}
+
 fn rgb(d: Vec<u8>, w: usize) -> Result<Vec<u8>> {
     let h = d.len() / 3 / w.max(1);
     encode(&RgbImage::from_raw(w as u32, h as u32, d).context("the picture has a wrong size")?, 84)
@@ -170,7 +186,8 @@ impl Review {
         if let Some(dir) = self.dir(date).ok().filter(|d| Session::exists(d)) {
             return make(&self.config().session(&dir)?);
         }
-        let all = scan::stacks_in(&self.config().recorded_as(None, date)?.stacks);
+        let r = self.config().recorded_as(None, date)?;
+        let all = scan::stacks_in(&r.stacks);
         let file = all.get(all.len() / 2).context("there are no stacks")?;
         let known = crate::lock(&self.covers.0).get(file).cloned();
         if let Some(b) = known {
@@ -180,6 +197,7 @@ impl Review {
         let (w, h, mut d) = shrink((w, h, &d), (w / WIDTH).max(1));
         let top = d.iter().copied().fold(0f32, f32::max).max(1e-9);
         d.iter_mut().for_each(|v| *v /= top);
+        neutral(&mut d, w * h, &r.title);
         let bytes = rgb(Color::natural().apply(&d, w, h), w)?;
         crate::lock(&self.covers.0).insert(file.clone(), bytes.clone());
         Ok(bytes)

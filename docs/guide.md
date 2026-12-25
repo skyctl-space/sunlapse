@@ -50,7 +50,7 @@ You look first, then SunLapse works. Choose a day from the list and press *Open*
 
 **The bright button** makes everything that is missing: *Make the video*, and later *Update the video*. Beside the line you see what that is, and how long each part takes. After a change of a finished day, a blue dot marks the station where something is not in the video yet, and only what depends on it is made again.
 
-**While it works** you can go on looking around, or open another day. What you change meanwhile goes into the next video. *Stop* keeps what is finished, and the next start goes on from there.
+**While it works** you can go on looking around, or open another day that was open before; a new one has to wait. What you change meanwhile goes into the next video. *Stop* keeps what is finished, and the next start goes on from there.
 
 **New pictures** that were recorded since are told in the list of days. They are taken in when you open the day, or with *Take them in* while it is open.
 
@@ -122,7 +122,7 @@ If you want to know it better, let SunLapse find the best way: it tries twelve o
 
 **Look at a stacked video before you sharpen.** The rough pictures are softer and have more grain. The box on the picture says which of them you see.
 
-If SkyCtl kept only its stacks for a part of the day, these fill the gaps. If the videos of a day are still there, *Stack the videos again…* at the bottom of *Frames* opens another day from them, so you can compare.
+If SkyCtl kept only its stacks for a part of the day, these fill the gaps. If the videos of a day are still there, *Stack the videos again…*, in *All settings for frames*, opens another day from them, so you can compare.
 
 On the command line:
 
@@ -201,7 +201,7 @@ It needs something to go by: spots, filaments or other structure. A disc without
 
 **What SunLapse worked out** about the day is below the list, such as the meridian flip and the size of the picture. *All settings for frames* has what can be corrected.
 
-Taking back a frame in which the mount had moved makes the whole picture smaller, because all frames share it. The window tells how much. If the frames that are left out now would allow a larger picture, *All settings for frames* offers to align again.
+Taking back a frame in which the mount had moved makes the whole picture smaller, because all frames share it. The window tells how much. If the frames that are left out now would allow a larger picture, *Frames* offers it: *Align again for 3 % more picture*.
 
 **To look closer,** press *Closer*, pinch on the trackpad, or turn the wheel with Cmd (Ctrl on Windows). Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
 
@@ -223,6 +223,7 @@ Taking back a frame in which the mount had moved makes the whole picture smaller
 | M | [measure](#measuring), with the Earth for scale |
 | C | faint tiles and smudges |
 | Esc | clears the selection |
+| Up, Down | in the list, from day to day; Return opens one |
 | Cmd + Z | undo |
 | Cmd + Return | make the video |
 | Cmd + , | the settings |
@@ -292,7 +293,7 @@ Everything is saved by itself, and Cmd + Z takes back one change at a time.
 | White balance | only for stacks in color: what red, green and blue are multiplied by. *Auto* gives a planet its published color, if its name is known, and otherwise takes out the green cast of the camera. Both are measured in all frames, and it is on for a new day. *As recorded* leaves the color alone |
 | Black sky | only for stacks in color: takes off the light of the sky, which is not the same in red, green and blue |
 | Saturation | only for stacks in color: 1 keeps the colors as strong as they are, 0 makes the picture gray |
-| Color curves | one for each of red, green and blue, and one for all three after them. *Sat* is the saturation curve: how strong a color becomes for how strong it is. *Start from…* has a few colors to begin with |
+| Color curves | one for each of red, green and blue, and one for all three after them. *Sat* is the saturation curve: how strong a color becomes for how strong it is. For a gray Sun, *Start from…* has a few colors to begin with, and changes only these curves |
 | Local contrast | brings out faint structure of the size *Radius*. *Amount* is how much of it is mixed in; a lower *Limit* keeps noise down |
 
 ### Color with PixInsight
@@ -311,7 +312,7 @@ To make a process icon from what you did to one frame:
 2. Process it as you like. Work on the picture itself, not on a preview, and without masks: every frame comes alone.
 3. Right-click the picture and choose *Load History Explorer*. Drag the small triangle at the lower left of that window onto the workspace. This makes one icon with all your steps.
 4. In the menu, *Process*, *Process Icons*, *Save Process Icons*.
-5. *Choose…* that file in SunLapse. If it has several icons, a menu lets you pick one. An icon called `sunlapse` is taken first.
+5. *Choose a process icon…* takes that file in SunLapse, and *Change…* another one later. If it has several icons, a menu lets you pick one. An icon called `sunlapse` is taken first.
 
 PixInsight is too slow to follow your hand, so the frame is shown without it. *Try on this frame* runs the icon on that one, in about 15 seconds. The run for the video uses it on all, at about two seconds a frame. SunLapse starts a PixInsight of its own for this and ends it afterwards; the one you have open is left alone.
 
@@ -364,7 +365,7 @@ sunlapse export 2026-12-22 --help
 
 To go on with the pictures yourself, there are two ways:
 
-- **One frame:** *Frame to PixInsight…* or *Frame to Siril…* on the picture. It opens the frame there, or saves it as a file. No video is needed for that. *Settings* has the program that is used, which can also be another one. If you have none, the button is called *Save this frame…*.
+- **One frame:** *Frame to PixInsight…* or *Frame to Siril…* on the picture. It opens the frame there, or saves it as a file. No video is needed for that. *Open pictures with* in the *Settings* has the program, which can also be another one; for that TIFF is suggested first, because it may not read FITS. If you have none, the button is called *Save this frame…*.
 - **All frames as files,** in *Video*: a folder with one file for each frame of the video, in order. Frames that you left out are not in it. It is made in the same run as the video.
 
 Then choose how far they are made:
