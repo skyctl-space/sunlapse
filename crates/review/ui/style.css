@@ -82,7 +82,7 @@ body:not([data-screen=day]) #day,body:not([data-screen=list]) #list,body[data-sc
 #see{position:absolute;left:10px;top:10px;display:grid;gap:2px;width:192px;padding:7px 11px 8px;border:1px solid #3b3b3b;border-radius:7px;background:#141414e6;line-height:1.35;pointer-events:none}
 #see b{display:flex;gap:7px}#see span{color:#c4c4c4;font-size:12.5px}
 #see b::before{content:"";flex:none;margin-top:5px;width:8px;height:8px;border-radius:50%;border:2px solid var(--blue)}#see[data-kind=full] b::before{background:var(--blue)}#see[data-kind=out] b::before{border-color:#f0705a;background:#f0705a}
-#tools{position:absolute;right:10px;top:10px;width:174px;display:flex;flex-direction:column;align-items:stretch;gap:6px}
+#tools{position:absolute;right:10px;top:10px;width:184px;display:flex;flex-direction:column;align-items:stretch;gap:6px}
 #tools>button,#tools select{justify-content:flex-start;background-color:#1c1c1ce6}#tools>button:hover,#tools select:hover{background-color:#363636}#tools .seg{background:#1c1c1ce6}#tools .seg button{flex:1;padding:4px 8px}
 #split{position:absolute;inset:0;--x:50%;pointer-events:none}
 #split i{position:absolute;top:0;bottom:0;left:var(--x);width:2px;margin-left:-1px;background:#fff}
@@ -122,7 +122,7 @@ body:not([data-screen=day]) #day,body:not([data-screen=list]) #list,body[data-sc
 .h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin-bottom:12px}.h h2{font-size:15px}
 .group,.every{margin-top:18px;padding-top:14px;border-top:1px solid #303030}.group h3{margin-bottom:8px;overflow-wrap:anywhere}.group>p+p{margin-top:8px}
 .group>.flat,.every>.flat,#panel>.flat,.backs{margin-left:-6px}.group>.flat{white-space:normal;text-align:left}.line{display:flex;align-items:center;gap:8px;min-height:30px}
-.why+.why{margin-top:10px}.group>p+.thumbs{margin-top:8px}
+.why+.why{margin-top:10px}.why .line{padding-bottom:4px}.group>p+.thumbs{margin-top:8px}
 .thumbs{display:flex;flex-wrap:wrap;gap:4px}.thumbs button{min-height:0;padding:0;border:0;border-radius:4px;background:#262626;overflow:hidden}
 .thumbs img{display:block;width:64px;height:52px;object-fit:cover;background:#111}.thumbs img:not([src]){visibility:hidden}.thumbs .rest{width:64px;height:52px;color:var(--blue)}
 .thumbs button:hover{filter:brightness(1.25)}.thumbs button[aria-current=true]{outline:2px solid var(--text);outline-offset:1px}
@@ -180,14 +180,14 @@ table{width:100%;margin-top:10px;border-collapse:collapse;font-size:12.5px}th{fo
 .where{margin-top:4px;overflow-wrap:anywhere}
 
 /* ---- the list of days ---- */
-#list{height:100%;overflow-y:auto}
-.days{max-width:880px;margin:0 auto;padding:14px 20px 32px}
+#list{height:100%;overflow-y:auto;scroll-padding-block:14px 76px}
+.days{max-width:880px;margin:0 auto;padding:14px 20px 0}
 .days li{position:relative;display:grid;grid-template-columns:116px minmax(0,1fr) minmax(0,auto) auto;align-items:center;gap:6px 18px;padding:14px 0;border-bottom:1px solid var(--line)}
 .cover{width:116px;height:87px;border-radius:6px;background:#1d1d1d;overflow:hidden}.cover img{display:block;width:100%;height:100%;object-fit:cover}
 .days li>div{display:grid;gap:1px;min-width:0}.days li b{font-size:16px}
 .state{max-width:200px;color:var(--soft);text-align:right;font-variant-numeric:tabular-nums}.state.fresh{color:var(--blue);font-weight:600}
 .days li button{min-width:84px;min-height:36px}.days li button:not(:disabled)::after{content:"";position:absolute;inset:0}.days li:has(button:not(:disabled)):hover{background:#161616}.days li button:focus-visible{outline-offset:2px}
-.days .under{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:20px;font-size:13px}.where-to{margin-top:14px}.where-to .flat{margin:2px 0 0 -6px}
+.days .under{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:-1px 0 0;padding:14px 0;border-top:1px solid var(--line);background:var(--bg);font-size:13px}.under .where-to{flex:1 0 100%}.hello .where-to{margin-top:14px}.where-to .flat{margin:2px 0 0 -6px}
 .lack{display:flex;align-items:center;gap:14px;margin-bottom:6px;padding:10px 12px;border:1px solid #6b5520;border-radius:7px;background:#2b2413}.lack p{flex:1}
 .hello{max-width:480px;margin:0 auto;padding:max(24px,9vh) 20px 24px;display:grid;gap:12px}.hello h2{font-size:21px;margin-bottom:8px}.hello>p{margin-top:4px}
 .big{justify-content:flex-start;gap:14px;min-height:64px;padding:10px 18px;text-align:left;white-space:normal}.big .i{width:22px;height:22px;stroke-width:1.3}.big span{display:grid;gap:2px}.big b{font-size:15px}.big small{font-size:13px;font-weight:400;color:#c0c0c0}.big.pri small{color:#3c3c3c}
@@ -214,5 +214,5 @@ body.place{flex-direction:row;gap:20px;align-items:center;padding:24px 28px 24px
 /* ---- smaller windows ---- */
 @media (max-width:1180px){:root{--side:336px}.go{flex-basis:150px}.work li{min-width:0;padding:3px 8px 4px}.cap{display:none}#panel{padding-inline:14px}}
 @media (max-width:1000px){:root{--side:316px}#path{gap:4px;padding-inline:8px}.st{padding:6px 10px}.go{flex-basis:138px;padding-inline:8px}#guide{gap:8px 12px}#say{font-size:13px}#legend span:last-child{display:none}.knob{grid-template-columns:76px minmax(0,1fr) 58px;gap:8px}.ticks{gap:0 13px}.marks li{column-gap:6px}}
-@media (max-height:720px){header{min-height:40px;padding-block:4px}#path{padding-block:5px}.st,.go{min-height:40px;padding-block:3px}.st b,.go b{font-size:13px}#guide{min-height:47px;padding-block:4px}#foot{padding-block:5px 6px}#time{height:50px;margin-top:3px}#legend{display:none}#toast{bottom:106px}.keys{gap:3px 24px;margin:12px 0 10px}}
+@media (max-height:720px){.days{padding-top:4px}.days li{grid-template-columns:96px minmax(0,1fr) minmax(0,auto) auto;padding-block:10px}.cover{width:96px;height:72px}header{min-height:40px;padding-block:4px}#path{padding-block:5px}.st,.go{min-height:40px;padding-block:3px}.st b,.go b{font-size:13px}#guide{min-height:47px;padding-block:4px}#foot{padding-block:5px 6px}#time{height:50px;margin-top:3px}#legend{display:none}#toast{bottom:106px}.keys{gap:3px 24px;margin:12px 0 10px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}

@@ -17,7 +17,7 @@ function take(v) {
 }
 function bar() {
   $('to-days').hidden = !s && !opening;
-  const t = s ? [s.title, (isDate(s.date) || s.from) && called(s.day), span(s), !isDate(s.date) && s.date !== s.title && s.date].filter(Boolean) : [opening ? called(opening.date) : 'SunLapse'];
+  const d = s ?? days?.find(d => d.date === opening?.date), t = d ? [d.title, isDated(d) && day(d.day), span(d), ownName(d)].filter(Boolean) : [opening ? theDay(opening.date) : 'SunLapse'];
   fillIn($('title'), t.join(), () => t.map((x, i) => el(i ? 'span' : 'b', { className: i ? 'soft cut' : 'cut', textContent: x })));
 }
 /** Shows everything as it is now. While it plays, the picture and the panel look after themselves. */
@@ -47,7 +47,7 @@ addEventListener('keydown', e => {
   if (isOpen()) return;
   if (mod && key === ',') return did(settings);
   if (key === 'escape') { if (typing) on.blur(); if (!$('error').hidden) $('error').hidden = true; else if (measuring) typing || stepOut(); else if (s) { from = null; toast(); refresh(); } return; }
-  if (!s) return;
+  if (!s) return void (!opening && !mod && !e.altKey && !typing && dayKeys(key) && e.preventDefault());
   if (mod && key === 'enter') return did(() => { if (typing) on.blur(); run(); });
   if (mod && key === 'z') return did(() => { if (typing) on.blur(); back(); });
   if (typing) return;

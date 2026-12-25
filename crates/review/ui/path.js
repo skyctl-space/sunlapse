@@ -43,13 +43,13 @@ function says(id) {
   }
 }
 const leftNow = () => work.left ?? work.plan?.reduce((a, x) => a + x.seconds * (1 - x.part), 0) ?? null;
-function leftSays() { const t = leftNow(), part = work.part ?? 0; return t == null || t < 1.5 && part < .5 ? `${Math.round(part * 100)} %` : t < 1.5 ? 'almost ready' : `${lasting(t)} left`; }
+function leftSays(say = lasting) { const t = leftNow(), part = work.part ?? 0; return t == null || t < 1.5 && part < .5 ? `${Math.round(part * 100)} %` : t < 1.5 ? 'almost ready' : `${say(t)} left`; }
 /** The button: what it does now, and its second line. Nothing to do, no button. */
 function button() {
   if (!s) return { id: 'wait', name: 'Make the video', off: true, sub: '…' };
   if (isBusy() && !work.trying) {
     const other = work.date !== s.date;
-    return { id: 'stop', name: stopping ? 'Stopping…' : 'Stop', off: stopping, title: other ? 'One at a time: this day’s video can be started when the other one is ready' : work.export ? 'Ends the saving' : 'What is finished is kept, and the next start goes on from there', sub: work.opening ? `reading, ${Math.round((work.part ?? 0) * 100)} %` : `${leftSays()}${other ? `, ${shortDay(work.date)}` : ''}` };
+    return { id: 'stop', name: stopping ? 'Stopping…' : 'Stop', off: stopping, title: other ? `One at a time: this video can be started when that of ${theDay(work.date)} is ready` : work.export ? 'Ends the saving' : 'What is finished is kept, and the next start goes on from there', sub: work.opening ? `reading, ${Math.round((work.part ?? 0) * 100)} %` : other ? `${leftSays(seconds)}, ${theDay(work.date, true)}` : leftSays() };
   }
   const p = s.plan; if (!p.todo && !unsaved && !loose) return null;
   const only = p.steps.every(x => x.todo === (x.id === 'more'));
@@ -169,7 +169,7 @@ async function over(was) {
   if (opening?.reads && w.opening) { const last = opening.back; opening = null; if (well || last) return open(well ? w.date : last); refresh(); return loadDays(); }
   if (!here) {
     if (!s) loadDays();
-    if (!w.trying && !w.opening) { if (well) toast(`The video of ${called(w.date)} is ready`, ['Open', () => open(w.date)]); else if (w.stopped) toast(STOPPED); }
+    if (!w.trying && !w.opening) { if (well) toast(`The video of ${theDay(w.date)} is ready`, ['Open', () => open(w.date)]); else if (w.stopped) toast(STOPPED); }
     begun = null; return;
   }
   const had = new Set(w.opening ? s.frames.map(f => f.name) : []), goes = w.opening && playing; if (goes) play(false);

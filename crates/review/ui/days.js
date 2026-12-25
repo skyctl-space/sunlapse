@@ -2,8 +2,20 @@
 // The list of days, the first start, and opening a day.
 let days = null, conf = null, trouble = '';                // the list, the settings, and why the list could not be read
 let opening = null;                                        // a day that is not there yet: {date, reads: whether its pictures are read for the first time, videos, back}
-const called = d => isDate(d) ? day(d) : d;
 const span = d => d.from && d.to ? `${short(d.from)} to ${short(d.to)}` : '';
+/** The name of a day where it tells more than the date and what it shows: that of a folder, or with a second camera. */
+const ownName = d => [d.day, d.title, `${d.day} ${d.title}`].includes(d.date) ? '' : d.date;
+/** Whether it was recorded on its date. For a folder without times that is only a guess. */
+const isDated = d => isDate(d.day) && !!(d.from || d.kind === 'skyctl' || !ownName(d));
+/** What tells one day from all others: what it shows, its date, and its own name. */
+const tells = d => [d.title, isDated(d) && day(d.day), ownName(d)].filter(Boolean);
+/** A day in a sentence: its date, and what it shows if something else was recorded then, too. */
+function theDay(name, brief) {
+  const d = days?.find(d => d.date === name), on = brief ? shortDay : day; if (!d || ownName(d)) return isDate(name) ? on(name) : name;
+  if (!days.some(o => o !== d && o.day === d.day)) return on(d.day);
+  if (brief) return d.day === s?.day ? d.title : `${d.title} ${on(d.day)}`;
+  return `${{ Sun: 'the Sun', Moon: 'the Moon', Planet: 'the planet' }[d.title] ?? d.title} from ${on(d.day)}`;
+}
 
 // ---- the list ---------------------------------------------------------------------------------------------------------------------
 const loadDays = latest(async () => {
@@ -30,10 +42,10 @@ function home() {
     if (!days.length) return hello();
     const lack = c?.sessions.state === 'internal' ? 'The videos go to the computer’s own disk, and a few days would fill it. Choose another folder, or allow this one.' : c?.ffmpeg.state === 'missing' ? 'ffmpeg was not found, and no video can be made without it.' : '';
     return el('div', { className: 'days' }, lack && el('div', { className: 'lack' }, text(lack, 'amber'), more),
-      el('ul', {}, days.map(d => el('li', { data: { day: d.date } }, el('span', { className: 'cover' }, d.cover && el('img', { src: `${pictures}${encodeURIComponent(d.date)}/-/cover/-?${d.video ?? ''}`, alt: '', decoding: 'async', draggable: false, onerror: e => e.target.remove() })),
-        el('div', {}, el('b', { textContent: d.title }), el('span', { textContent: d.from || isDate(d.date) ? [called(d.day), span(d)].filter(Boolean).join(', ') : d.date }), el('span', { className: 'soft cut', textContent: `${pictureCount(d)}${!isDate(d.date) && d.from ? `, ${d.date}` : ''}`, title: d.folder ?? '' })),
-        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' || d.new ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${d.title}, ${called(d.date)}` }, disabled: !d.session && busy, title: !d.session && busy ? 'It can be opened when the present work is done' : '', data: { id: 'open ' + d.date }, onclick: () => pick(d) })))),
-      el('div', { className: 'under' }, el('button', { disabled: busy, title: busy ? 'One at a time: wait until the present work is done' : OPENS, data: { id: 'folder' }, onclick: () => openFolder() }, icon('folder'), WIN ? 'Open a folder of pictures…' : 'Open a folder of pictures or videos…'), text('What SkyCtl records appears here by itself, when its drive is connected.', 'soft')), c?.sessions.state === 'unset' && whereTo());
+      el('ul', {}, days.map(d => el('li', { data: { day: d.date } }, el('span', { className: 'cover' }, d.cover && el('img', { loading: 'lazy', src: `${pictures}${encodeURIComponent(d.date)}/-/cover/-?${d.video ?? ''}`, alt: '', decoding: 'async', draggable: false, onerror: e => e.target.remove() })),
+        el('div', {}, el('b', { textContent: d.title }), el('span', { textContent: isDated(d) ? [day(d.day), span(d)].filter(Boolean).join(', ') : d.date }), el('span', { className: 'soft cut', textContent: [pictureCount(d), isDated(d) && ownName(d)].filter(Boolean).join(', '), title: d.folder ?? '' })),
+        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' || d.new ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${tells(d).join(', ')}` }, disabled: !d.session && busy, title: !d.session && busy ? 'It can be opened when the present work is done' : '', data: { id: 'open ' + d.date }, onclick: () => pick(d) })))),
+      el('div', { className: 'under' }, el('button', { disabled: busy, title: busy ? 'One at a time: wait until the present work is done' : OPENS, data: { id: 'folder' }, onclick: () => openFolder() }, icon('folder'), WIN ? 'Open a folder of pictures…' : 'Open a folder of pictures or videos…'), text('What SkyCtl records appears here by itself, when its drive is connected.', 'soft'), c?.sessions.state === 'unset' && whereTo()));
   });
   homeMoves();
 }
@@ -43,9 +55,19 @@ function homeMoves() {
   for (const li of $('list').querySelectorAll('li[data-day]')) { const d = days.find(d => d.date === li.dataset.day), e = li.querySelector('.state'), t = d ? stateOf(d) : ''; if (e.textContent !== t) e.textContent = t; }
 }
 function homeSays() {
-  const [n, changed] = ['new', 'changed'].map(x => days?.filter(d => d.state === x).length), more = days?.filter(d => d.new) ?? [];
-  return !days || conf?.sessions.state === 'offline' || trouble ? '' : !days.length ? 'SunLapse needs one thing from you: where your pictures are.' : isBusy() && work.plan?.length ? `A video is being made.${n ? ' New days can be opened when it is ready.' : ''}${days.some(d => d.session && d.date !== work.date) ? ' You can look at the others meanwhile.' : ''}`
-    : n ? `${n === 1 ? 'One new day. Open it' : `${n} new days. Open one`}, and after a few seconds you see a draft of it, moving.` : more.length ? `${more.length === 1 ? `${thereAre(more[0])} of ${called(more[0].day)}` : `${more.length} days have new pictures`}. Open the day, and they are taken in.` : `Nothing new. ${changed ? `${changed === 1 ? 'One day has' : `${changed} days have`} changes that are not in the video yet.` : 'Open a day to watch its video, or to change something in it.'}`;
+  const [n, changed] = ['new', 'changed'].map(x => days?.filter(d => d.state === x).length), more = days?.filter(d => d.new) ?? [], draft = 'and after a few seconds you see a draft of it, moving.';
+  return !days || conf?.sessions.state === 'offline' || trouble ? '' : !days.length ? 'SunLapse needs one thing from you: where your pictures are.' : isBusy() && work.plan?.length ? `The video of ${theDay(work.date)} is being made.${n ? ' New days can be opened when it is ready.' : ''}${days.some(d => d.session && d.date !== work.date) ? ' You can look at the others meanwhile.' : ''}`
+    : n ? n === 1 ? `${big(theDay(days.find(d => d.state === 'new').date))} is new. Open it, ${draft}` : `${n} new days. Open one, ${draft}` : more.length ? `${more.length === 1 ? `${thereAre(more[0])} of ${theDay(more[0].date)}` : `${more.length} days have new pictures`}. Open the day, and they are taken in.` : `Nothing new. ${changed ? `${changed === 1 ? 'One day has' : `${changed} days have`} changes that are not in the video yet.` : 'Open a day to watch its video, or to change something in it.'}`;
+}
+
+const wholeRow = e => e.closest('li')?.scrollIntoView({ block: 'nearest' });
+$('list').addEventListener('focusin', e => { if (!mouse) wholeRow(e.target); }); // a click must not move what is clicked
+/** The arrows go from day to day, beginning with the first one that is seen. Return opens it. */
+function dayKeys(key) {
+  const box = $('list'), l = [...box.querySelectorAll('li button:not(:disabled)')], rows = l.map(b => b.closest('li')), i = l.indexOf(document.activeElement); if (!l.length) return false;
+  const top = box.getBoundingClientRect().top, seen = Math.max(0, rows.findIndex(r => r.getBoundingClientRect().top >= top)), page = Math.max(1, Math.floor(box.clientHeight / rows[0].offsetHeight) - 1), now = i < 0 ? seen : i;
+  const to = { arrowdown: i < 0 ? seen : i + 1, arrowup: i < 0 ? seen : i - 1, pagedown: now + page, pageup: now - page, home: 0, end: l.length - 1 }[key]; if (to == null) return false;
+  land(l[clamp(to, 0, l.length - 1)]); return true;
 }
 
 // ---- the first start ----------------------------------------------------------------------------------------------------------------
@@ -113,5 +135,5 @@ const lookFor = async () => { const old = s.new; await reload(); if (s?.new > ol
 const toDays = attempt(async () => {
   const last = s?.date; if (playing) play(false);
   if (opening?.reads && work.opening) call('stop').catch(() => {});
-  await flush(); opening = null; closeDay(); undo = []; toast(); keep('day', null); refresh(); await loadDays(); land(named('open ' + last));
+  await flush(); opening = null; closeDay(); undo = []; toast(); keep('day', null); refresh(); await loadDays(); const e = named('open ' + last); land(e); if (e) wholeRow(e);
 });
