@@ -2,7 +2,7 @@
 // The list of days, the first start, and opening a day.
 let days = null, conf = null, trouble = '';                // the list, the settings, and why the list could not be read
 let opening = null;                                        // a day that is not there yet: {date, reads: whether its pictures are read for the first time, videos, back}
-const span = d => d.from && d.to ? `${short(d.from)} to ${short(d.to)}` : '';
+const span = d => d.from && d.to ? [...new Set([d.from, d.to].map(short))].join(' to ') : ''; // a single picture has only one time
 /** The name of a day where it tells more than the date and what it shows: that of a folder, or with a second camera. */
 const ownName = d => [d.day, d.title, `${d.day} ${d.title}`].includes(d.date) ? '' : d.date;
 /** Whether it was recorded on its date. For a folder without times that is only a guess. */
