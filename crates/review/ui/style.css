@@ -133,7 +133,7 @@ body:not([data-screen=day]) #day,body:not([data-screen=list]) #list,body[data-sc
 .fold{flex:1;min-width:0;justify-content:flex-start;gap:7px;margin-left:-6px;padding:4px 6px;border:0;background:none;font-weight:600;text-align:left}.fold:hover{background:#262626}
 .fold .i{color:var(--soft);transition:transform .15s}.fold[aria-expanded=false] .i{transform:rotate(-90deg)}.fold .soft{font-weight:400;margin-left:auto}
 .every{padding-top:8px}.every>h3{margin:18px 0 4px;font-size:14px}.every>p,.every>.pair,.every>.row,.every>button,.every>.meter{margin-top:8px}.every+p{margin-top:12px}
-.part{position:relative;padding:5px 0;border-top:1px solid #303030}.part:has([aria-expanded=true]){padding-bottom:12px}.part>.side{position:absolute;right:-6px;top:5px;display:flex}.part:has(>.side) .fold{flex:0 1 auto}.part>p{margin:4px 0}
+.part{position:relative;padding:5px 0;border-top:1px solid #303030}.part:has([aria-expanded=true]){padding-bottom:12px}.part>.side{position:absolute;right:-6px;top:5px;display:flex;align-items:center}.side select{height:25px;min-height:0;margin-top:-2px;padding-block:0}.part:has(>.side) .fold{flex:0 1 auto}.part>p{margin:4px 0}
 .sub{margin-top:4px}.sub .tick{font-size:12.5px;color:var(--soft)}.cross{width:28px;padding:0;color:var(--soft)}
 .knob{display:grid;grid-template-columns:86px minmax(0,1fr) 62px;align-items:center;gap:10px;min-height:30px}.knob>span{color:#cfcfcf}
 .wave{grid-template-columns:44px minmax(0,1fr) 58px 50px;gap:8px}.wave.heads{grid-template-columns:auto minmax(0,1fr) auto;min-height:22px;font-size:12px}.wave.heads span:nth-child(2){text-align:right;padding-right:18px}

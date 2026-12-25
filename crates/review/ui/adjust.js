@@ -240,6 +240,10 @@ const sharpeningParts = d => [
 let channel = 'all';
 const CHANNELS = { all: 'All', red: 'Red', green: 'Green', blue: 'Blue', saturated: 'Sat' };
 const TITLES = { all: 'The three colors alike', saturated: 'Saturation: how strong a color becomes for how strong it is' };
+/** The curves that make a color, without what else is in a look. */
+const tintOf = c => ({ all: c.all, red: c.red, green: c.green, blue: c.blue });
+/** The colors of the looks to start with, each once. */
+const tints = () => looks.filter(l => !l.color.pixinsight).filter((l, i, list) => !list.slice(i + 1).some(o => same(tintOf(o.color), tintOf(l.color))));
 const colorParts = d => [
   s.colored && part('White balance', (d.balance ?? [1, 1, 1]).map(v => digits(v, 2)).join(', '), () => [
       s.balance && flat('Auto', 'auto white balance', () => edit('color', 'the white balance', d => (d.balance = [...s.balance])), { title: s.subject === 'planet' ? 'Gives the planet its real color, if its name is in the names of the files or folders. Otherwise it takes out the green cast of the camera' : 'Takes out the green cast of the camera, measured in all frames' }),
@@ -247,7 +251,10 @@ const colorParts = d => [
     ...['Red', 'Green', 'Blue'].map((c, i) => knob(c, 'White balance', d => d.balance?.[i] ?? 1, (d, v) => (d.balance = Object.assign([...(d.balance ?? [1, 1, 1])], { [i]: v })), { min: .3, max: 2.5, least: .05, most: 20, tip: `What the ${c.toLowerCase()} of every frame is multiplied by` })),
     knob('Saturation', 'White balance', d => d.saturation ?? 1, (d, v) => (d.saturation = v), { max: 3, most: 5, tip: '1 keeps the colors as strong as they are, 0 makes the picture gray' }),
     (s.sky || d.sky) && tick('Black sky', 'White balance', d => !!d.sky, (d, on) => { if (on) d.sky = [...s.sky]; else delete d.sky; }, 'Takes the light of the sky off, as it is in red, green and blue')]),
-  part('Color curves', Object.keys(CHANNELS).every(c => isStraight(d[c])) ? 'straight' : Object.keys(CHANNELS).filter(c => !isStraight(d[c])).map(c => CHANNELS[c].toLowerCase()).join(', '), () => flat('Reset', 'reset ' + channel, () => { held[channel] = null; edit('color', 'the color curves', d => (d[channel] = straight())); panel(); }), () => [
+  part('Color curves', Object.keys(CHANNELS).every(c => isStraight(d[c])) ? 'straight' : Object.keys(CHANNELS).filter(c => !isStraight(d[c])).map(c => CHANNELS[c].toLowerCase()).join(', '), () => [
+      tints().length > 1 && el('select', { aria: { label: 'Start from a color' }, title: 'Changes only these curves. The rest of your look stays', data: { id: 'tint' }, onchange: e => { const l = tints().find(l => l.id === e.target.value); e.target.selectedIndex = 0; edit('color', 'the color curves', d => Object.assign(d, exact(tintOf(l.color)))); panel(); } },
+        el('option', { textContent: 'Start from…', value: '', selected: true, disabled: true }), tints().map(l => el('option', { textContent: l.name, value: l.id }))),
+      flat('Reset', 'reset ' + channel, () => { held[channel] = null; edit('color', 'the color curves', d => (d[channel] = straight())); panel(); })], () => [
     el('div', { className: 'seg wide', role: 'group', aria: { label: 'Curve' } }, Object.entries(CHANNELS).map(([c, t]) => el('button', { className: c, textContent: t, title: TITLES[c] ?? '', aria: { pressed: c === channel }, data: { id: 'channel ' + c }, onclick: () => { channel = c; panel(); } }))),
     ...curves(channel, `${channel === 'saturated' ? 'Saturation' : CHANNELS[channel]} curve`, d => d[channel], channel === 'saturated' ? [] : ['red', 'green', 'blue'].filter(c => c !== channel))]),
   part('Local contrast', d.contrast.length ? `${d.contrast.length}, radius ${d.contrast.map(c => digits(c.radius, 0)).join(', ')}` : 'none', () => flat('Add', 'add contrast', () => { edit('color', 'a new local contrast', d => d.contrast.push({ radius: 60, limit: 1.5, amount: .2 })); panel(); }), () => [
