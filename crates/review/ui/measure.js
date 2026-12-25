@@ -81,8 +81,7 @@ let glassed = null;                                        // the layer that is 
 function toDisc([a, b]) { const [x, y, w, h] = place(drawn); return [((a - x) / w - disc.x) / disc.r, ((b - y) / h - disc.y) * disc.height / disc.width / disc.r].map(v => +v.toFixed(6)); }
 function toView([a, b]) { const [x, y, w, h] = place(drawn); return [x + (disc.x + a * disc.r) * w, y + (disc.y + b * disc.r * disc.width / disc.height) * h]; }
 /** Whether the picture that is shown lies as the aligned ones do. One as it was recorded does not, and neither does a video that was aligned in another way. */
-const lies = () => !!s?.overlay && !!disc && !!drawn && !!there(drawn.main) && (drawn.main.cut === 'draft' || drawn.main.cut === 'file' && filmLies());
-const filmLies = () => { const z = s.size.aligned; return !!z && Math.abs(z.w - disc.width) < 2 && Math.abs(z.h - disc.height) < 2; };
+const lies = () => !!s?.overlay && !!disc && !!drawn && !!there(drawn.main) && (drawn.main.cut === 'draft' || drawn.main.cut === 'file' && s.overlay.video);
 /** Whether what is open in the panel Video gets the measurements. */
 const onCopy = () => !!(copyNow() ?? (active === 'files' && wants.files?.stage === 'finished' ? wants.files : null))?.overlay;
 /** Whether it lies over the picture: while one measures, after that until it is hidden, and on a copy that will have it. */
@@ -293,7 +292,7 @@ hands.onkeydown = e => {
 
 // ---- the panel ---------------------------------------------------------------------------------------------------------------------
 /** Why nothing can be measured on this picture. */
-const cannot = () => tab !== 'done' && rejected(s.frames[at]) ? 'This frame was left out, so you see it as it was recorded. Go to another one to measure.' : tab === 'done' && !filmLies() ? 'The frames are aligned in another way now than in this video. Update the video first, or measure in Look.' : '';
+const cannot = () => tab !== 'done' && rejected(s.frames[at]) ? 'This frame was left out, so you see it as it was recorded. Go to another one to measure.' : tab === 'done' && !s.overlay.video ? 'The frames are aligned in another way now than in this video. Update the video first, or measure in Look.' : '';
 const toolSays = () => [TOOLS[tool][0], TOOLS[tool][spots.length && TOOLS[tool][3] ? 3 : 2]];
 PANELS.measure = {
   sign: () => { const c = laid?.contents ?? NOTHING; return [tool, cannot(), !!laid?.north, !!c.earth, !!c.heights, !!c.grid, laid?.marks.map(m => [m.kind, m.frame, m.name]), isShut('measure more'), isBlank(laid)]; },
@@ -302,7 +301,7 @@ PANELS.measure = {
 function measureRows() {
   const c = laid?.contents ?? NOTHING, sun = s.overlay.body === 'sun', bad = cannot(), n = laid?.north, marks = laid?.marks ?? [], hint = text('', 'soft'), last = mem.measure?.contents;
   const step = el('select', { aria: { label: 'Distance between the circles' }, data: { id: 'step' }, onchange: () => edit('laid', 'the heights', c => { c.heights.step_km = +step.value || null; }) }, [['', 'as it suits'], ...(sun ? [10000, 20000, 50000, 100000] : [2, 5, 10, 20]).map(k => [k, `${k.toLocaleString('en').replace(',', '\u202f')} km`])].map(([value, textContent]) => el('option', { value, textContent })));
-  syncs.push(() => { step.value = laid?.contents.heights?.step_km ?? ''; hint.textContent = tool ? `${TOOLS[tool][1]}.` : marks.length ? '' : 'Choose one, then click on the picture.'; hint.hidden = !hint.textContent; });
+  syncs.push(() => { step.value = laid?.contents.heights?.step_km ?? ''; hint.textContent = tool ? `${TOOLS[tool][1]}.` : marks.length || bad ? '' : 'Choose one, then click on the picture.'; hint.hidden = !hint.textContent; });
   /** What needs north: without it, it asks for that first. */
   const needs = (key, name, tip, put) => { const row = tick(name, `the ${name.toLowerCase()}`, c => !!laid?.north && !!c[key], put, tip), box = row.firstChild, turn = box.onchange; box.onchange = () => { if (laid?.north) return turn(); box.checked = false; useTool('north', key); }; return row; };
   return [el('div', { className: 'h' }, el('h2', { textContent: 'Measure' }), el('span', { className: 'gap' }), el('button', { className: 'pri', textContent: 'Done', title: 'M', data: { id: 'measured' }, onclick: () => measure(false) })), bad && text(bad, 'amber'),
@@ -348,7 +347,7 @@ function northRows() {
   syncs.push(() => { if (!north) return; range.value = north.angle; range.style.setProperty('--at', (north.angle + 180) / 360); if (document.activeElement !== box) box.value = north.angle; flip.checked = north.mirrored; });
   const take = () => { const { angle, mirrored, then } = north; relay('north', l => { l.north = { angle, mirrored }; l.frame = here(); if (then === 'grid') l.contents.grid = mem.measure?.contents.grid ?? 'middle'; if (then === 'north') l.contents.north = true; }); useTool(then === 'place' ? then : null); saveLaid(); };
   return [head('Where is north?'),
-    text(s.overlay.body === 'moon' ? 'Turn the grid with the mouse until it fits: Tycho is at 43° south and 11° west, the middle of Mare Crisium at 17° north and 59° east.' : 'Turn the grid with the mouse until it fits: every active region has to be at the place that a map of this day tells, for example on solarmonitor.org.'),
+    text(s.overlay.body === 'moon' ? 'Turn the grid with the mouse until it fits: Tycho is at 43° south and 11° west, the middle of Mare Crisium at 17° north and 59° east.' : 'Turn the grid with the mouse until it fits: every active region has to be at the place that a map of this day tells.'), s.overlay.body === 'sun' && s.day && flat('Open a map of this day…', 'sun map', attempt(() => shell('open_sun_map', { day: s.day })), { title: 'solarmonitor.org, in your browser' }),
     el('label', { className: 'slide turn' }, el('span', { textContent: 'Turned by' }), range, box),
     el('label', { className: 'tick', title: 'East is left of north in the sky, and right of it in a mirrored picture' }, flip, 'Mirrored, as behind a star diagonal'),
     text('The next day begins with the same.', 'soft'),

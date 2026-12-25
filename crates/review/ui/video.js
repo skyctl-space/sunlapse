@@ -163,13 +163,18 @@ function copyRows(c) {
 const FRESH_FILES = { stage: 'sharpened', tiff: false, part: null, mark: null };
 /** The size of a picture that is written, and how much room it takes. */
 function oneSize(p) { const { w, h } = sizeNow(); if (!p.part) return { w, h }; const shape = p.part.width / p.part.height, cw = Math.min(w, h * shape) / Math.max(1, p.part.zoom); return { w: Math.round(cw), h: Math.round(cw / shape) }; }
-const isTiff = p => p.stage === 'finished' || p.tiff;
-const oneBytes = p => { const z = oneSize(p); return z.w * z.h * (s.colored || p.stage === 'finished' ? 3 : 1) * (isTiff(p) ? 2 : 4); };
+/** The kinds of file: the name, what it is for, how many bytes each value takes, about, and the end of the file's name. */
+const KINDS_OF_FILE = {
+  fits: ['FITS, 32 bits', 'Every value as it was computed, with the time, the exposure and the other headers', 4, 'fits'], tiff: ['TIFF, 16 bits', 'For other programs, to go on with it. The headers are in its description', 2, 'tif'],
+  png: ['PNG', 'For showing it, without any loss', .45, 'png'], jpeg: ['JPEG', 'For showing it, a small file', .3, 'jpg'],
+};
+const fileKind = p => p.stage === 'finished' ? p.shown ?? 'tiff' : p.tiff ? 'tiff' : 'fits';
+const oneBytes = p => { const z = oneSize(p); return z.w * z.h * (s.colored || p.stage === 'finished' ? 3 : 1) * KINDS_OF_FILE[fileKind(p)][2]; };
 /** The kind of file, for all frames or for one: `get` and `set` reach the choice. */
 function kindRows(get, set, id) {
-  const how = text('', 'soft'), kind = choices('Kind of file', id + ' kind', [[false, 'FITS, 32 bits', 'Every value as it was computed, with the time, the exposure and the other headers'], [true, 'TIFF, 16 bits', 'For programs that do not read FITS. The headers are in its description']], () => isTiff(get()), v => set(o => { o.tiff = v; }));
-  syncs.push(() => { how.textContent = STEPS.find(x => x[0] === get().stage)[2] + (get().stage === 'finished' && saved.color.pixinsight ? ' PixInsight colors them again for this.' : ''); for (const b of kind.children) b.disabled = get().stage === 'finished'; });
-  return [choices('How far they are made', id + ' stage', STEPS.map(([v, t]) => [v, t]), () => get().stage, v => set(o => { o.stage = v; if (v !== 'finished') { o.mark = null; delete o.overlay; } })), how, kind];
+  const how = text('', 'soft'), offer = (...kinds) => choices('Kind of file', id + ' kind', kinds.map(k => [k, ...KINDS_OF_FILE[k]]), () => fileKind(get()), v => set(o => { if (o.stage !== 'finished') o.tiff = v === 'tiff'; else if (v === 'tiff') delete o.shown; else o.shown = v; })), whole = offer('fits', 'tiff'), shown = offer('tiff', 'png', 'jpeg');
+  syncs.push(() => { const { stage } = get(); how.textContent = STEPS.find(x => x[0] === stage)[2] + (stage === 'finished' && saved.color.pixinsight ? ' PixInsight colors them again for this.' : ''); whole.hidden = stage === 'finished'; shown.hidden = !whole.hidden; });
+  return [choices('How far they are made', id + ' stage', STEPS.map(([v, t]) => [v, t]), () => get().stage, v => set(o => { o.stage = v; if (v !== 'finished') { o.mark = null; delete o.overlay; delete o.shown; } })), how, whole, shown];
 }
 const shapes = () => [['whole', 'Whole picture', null], ...SIZES.slice(0, 4).map(([n, w, h]) => [`${w}x${h}`, `A part: ${n.toLowerCase()}`, { width: w, height: h, ...PLAIN }])];
 function partRow(get, set, id) {
@@ -182,7 +187,7 @@ function filesRows() {
     el('div', { className: 'backs' }, flat('Save them somewhere else…', 'files export', exportFiles, { disabled: !s.video || isBusy(), title: s.video ? 'Makes them now, as they are in the finished video' : 'Make the video first' }))];
 }
 PANELS.video = {
-  sign: () => [wants.copies.map(c => [c.width, c.height, c.fps != null, c.mark?.file, c.overlay]), isBlank(laid), wants.files && [wants.files.stage, wants.files.overlay, wants.files.part && [wants.files.part.width, wants.files.part.height], wants.files.mark?.file], active, kept().length, sizeNow(), !!s.video, isBusy(), mem.copies?.length, mem.mark?.file],
+  sign: () => [wants.copies.map(c => [c.width, c.height, c.fps != null, c.mark?.file, c.overlay]), isBlank(laid), wants.files && [wants.files.stage, fileKind(wants.files), wants.files.overlay, wants.files.part && [wants.files.part.width, wants.files.part.height], wants.files.mark?.file], active, kept().length, sizeNow(), !!s.video, isBusy(), mem.copies?.length, mem.mark?.file],
   make() {
     const w = wants, n = kept().length, len = el('span', { className: 'soft' }), used = new Set(), range = el('input', { type: 'range', min: 3, max: 60, step: 1, aria: { label: 'Frames a second' }, data: { id: 'speed' }, oninput: () => setPace(+range.value) }), out = el('output'), last = (mem.copies ?? []).filter(c => c.width);
     syncs.push(() => { range.value = s.fps; range.style.setProperty('--at', clamp((s.fps - 3) / 57, 0, 1)); out.textContent = `${s.fps} a second`; len.textContent = `${lengthNow()} long`; });
@@ -226,17 +231,19 @@ function exported() {
 /** One frame with its full depth, for PixInsight or as a file. It needs no video. What is measured on it goes along if it is on the screen. */
 function oneFrame(asFinished) {
   if (playing) play(false);
-  const i = at, f = s.frames[i], how = { ...FRESH_FILES, ...mem.one, ...(asFinished && { stage: 'finished' }), part: null }, c = el('canvas'), name = el('b'), size = text('', 'soft'), kept = syncs, mine = [];
-  const file = () => `SunLapse ${s.date} ${f.clock.length === 6 ? f.clock : `No. ${f.clock}`} ${how.stage}.${isTiff(how) ? 'tif' : 'fits'}`;
-  // the measurements go on finished pictures only
-  let withLaid = asFinished || isLaid(); const glazed = () => withLaid && how.stage === 'finished' && !isBlank(laid), wanted = () => ({ ...copyOf(how), ...(glazed() && { overlay: true }) }), film = el('div', { className: 'mini' }, c);
+  const i = at, f = s.frames[i], how = { stage: 'sharpened', tiff: false, shown: 'tiff', over: 'png', ...mem.one, ...(asFinished && { stage: 'finished' }) }, c = el('canvas'), name = el('b'), size = text('', 'soft'), kept = syncs, mine = [];
+  // the measurements go on finished pictures only, and such a picture is for showing, if nothing else was chosen
+  let withLaid = asFinished || isLaid(); const glazed = () => withLaid && how.stage === 'finished' && !isBlank(laid), kindIn = () => glazed() ? 'over' : 'shown', film = el('div', { className: 'mini' }, c);
+  const wanted = () => ({ ...FRESH_FILES, stage: how.stage, tiff: how.tiff, ...(how.stage === 'finished' && how[kindIn()] !== 'tiff' && { shown: how[kindIn()] }), ...(glazed() && { overlay: true }) });
+  const file = () => `SunLapse ${s.date} ${f.clock.length === 6 ? f.clock : `No. ${f.clock}`} ${how.stage}.${KINDS_OF_FILE[fileKind(wanted())][3]}`;
   const box = el('input', { type: 'checkbox', data: { id: 'one laid' }, onchange: () => { withLaid = box.checked; if (withLaid) how.stage = 'finished'; update(); } });
   const draw = latest(async () => {
-    const b = await tried(i, { aligned: 'aligned', sharpened: 'calibrated', finished: 'processed' }[how.stage], look), a = areaOf(), z = oneSize(how), on = glazed(), r = on && await call('overlay', { date: s.date, frame: f.name, laid, view: a, width: z.w, height: z.h });
+    const b = await tried(i, { aligned: 'aligned', sharpened: 'calibrated', finished: 'processed' }[how.stage], look), a = areaOf(), z = oneSize(wanted()), on = glazed(), r = on && await call('overlay', { date: s.date, frame: f.name, laid, view: a, width: z.w, height: z.h });
     c.width = Math.round((a[2] - a[0]) * b.width); c.height = Math.round((a[3] - a[1]) * b.height); c.getContext('2d').drawImage(b, -a[0] * b.width, -a[1] * b.height); film.replaceChildren(c, ...(r ? [graft(r.svg, 'p')] : []));
   });
-  const update = () => { name.textContent = file(); size.textContent = `${pixels(oneSize(how))}, about ${bytes(oneBytes(how))}.${s.video ? '' : ' No video is needed for this.'}`; box.checked = glazed(); mine.forEach(x => x()); draw(); };
-  syncs = mine; const rows = kindRows(() => how, x => { x(how); keep('one', { stage: how.stage, tiff: how.tiff }); update(); }, 'one'); syncs = kept;
+  const update = () => { name.textContent = file(); const o = wanted(); size.textContent = `${pixels(oneSize(o))}, about ${bytes(oneBytes(o))}.${s.video ? '' : ' No video is needed for this.'}`; box.checked = glazed(); mine.forEach(x => x()); draw(); const [, a, b] = $('sheet').querySelectorAll('.ends button'); a.className = first('save'); if (b) b.className = first('open'); };
+  syncs = mine; const rows = kindRows(wanted, put => { const o = wanted(), was = o.stage; put(o); how.stage = o.stage; how.tiff = o.tiff; if (was === 'finished' && o.stage === was) how[kindIn()] = fileKind(o); keep('one', { ...how, ...(asFinished && { stage: mem.one?.stage ?? 'sharpened' }) }); update(); }, 'one'); syncs = kept;
+  const first = id => (id === 'open') === (s.pixinsight && !wanted().shown) ? 'pri' : ''; // what one most likely wants to do with it
   const wait = isBusy() ? 'Wait until the present work is done' : '';
   const make = async (name, args) => { size.textContent = 'One moment…'; try { await call(name, { date: s.date, how: wanted(), ...args }); await finished(); } catch (e) { update(); throw e; } };
   const open = async () => { await flush(); await make('still', { frame: f.name }); await shell('exported_in_pixinsight'); };
@@ -244,7 +251,7 @@ function oneFrame(asFinished) {
     await flush(); const to = tauri ? await shell('choose_pictures', { date: s.date, how: wanted(), still: f.name, folder: mem.folder ?? null }) : prompt('Save as', mem.folder || ''); if (!to) return true;
     keep('folder', folderOf(to)); await make('pictures', { to, still: f.name, replace: !!tauri }); exported(); return true;
   };
-  sheet('This frame alone', [el('div', { className: 'one' }, film, el('div', {}, name, size, rows, !isBlank(laid) && el('label', { className: 'tick', title: 'The Earth for scale, rulers and marks. They go on finished pictures' }, box, 'With the measurements')))], [['Cancel', null], ['Save as a file…', save, { disabled: !!wait, title: wait, className: s.pixinsight ? '' : 'pri' }], s.pixinsight && ['Open in PixInsight', open, { className: 'pri', disabled: !!wait, title: wait }]].filter(Boolean), 'wide');
+  sheet('This frame alone', [el('div', { className: 'one' }, film, el('div', {}, name, size, rows, !isBlank(laid) && el('label', { className: 'tick', title: 'The Earth for scale, rulers and marks. They go on finished pictures' }, box, 'With the measurements')))], [['Cancel', null], ['Save as a file…', save, { disabled: !!wait, title: wait, className: first('save') }], s.pixinsight && ['Open in PixInsight', open, { className: first('open'), disabled: !!wait, title: wait }]].filter(Boolean), 'wide');
   update();
 }
 
@@ -256,11 +263,11 @@ PANELS.done = {
     const v = s.video, x = s.extras, folder = nameOf(s.dir), z = s.size.aligned ?? s.size.now, n = s.frames.filter(f => f.in_video).length, act = (name, args) => attempt(() => shell(name, { date: s.date, ...args }));
     const block = (name, sub, tip, ...buttons) => el('div', { className: 'file' }, el('b', { textContent: name, title: tip ?? '' }), el('span', { className: 'soft', textContent: sub }), el('div', { className: 'pair' }, buttons));
     const extra = (file, name, sub) => block(name, sub, file, el('button', { textContent: showIn, data: { id: 'show ' + name }, onclick: act('reveal_extra', { file }) }), /\.mp4$/i.test(file) && el('button', { textContent: 'Open', data: { id: 'open ' + name }, onclick: act('open_extra', { file }) }));
-    const links = [['Another copy, for a phone or a post', () => { active = null; station('video'); }], ['The frames as files, for PixInsight', () => { active = wants.files ? 'files' : null; station('video'); }], ['This frame in PixInsight', () => oneFrame()], ...(s.overlay ? [['Measure, with the Earth for scale', () => measure(true)]] : []), ['Another look', () => station('look')], ['Leave out or take back frames', () => station('frames')]], free = freeable();
+    const links = [['Another copy, for a phone or a post', () => { active = null; station('video'); }], ['The frames as files, for PixInsight', () => { active = wants.files ? 'files' : null; station('video'); }], ['This frame in PixInsight', () => oneFrame()], ...(s.overlay ? [[s.overlay.body === 'sun' ? 'Measure, with the Earth for scale' : 'Measure on the picture', () => measure(true)]] : []), ['Another look', () => station('look')], ['Leave out or take back frames', () => station('frames')]], free = freeable();
     return [head('Finished', behind() ? 'without your latest changes' : `made ${when(v.at, true)}`),
       block(`SunLapse ${s.date} full.mov`, `${pixels({ w: Math.floor(z.w / 2) * 2, h: Math.floor(z.h / 2) * 2 })}, ${count(n, 'frame')}, ${lengthOf(v.seconds)}, ${bytes(v.size)}`, s.dir, el('button', { className: behind() ? '' : 'pri', textContent: showIn, data: { id: 'show video' }, onclick: act('reveal', { what: 'video' }) }), el('button', { textContent: 'Open in a player', data: { id: 'open video' }, onclick: act('open_video', { exported: false }) })),
       x.copies.filter(c => c.file).map(c => extra(c.file, nameOf(c.file), `${sizeName(c.how) ?? 'Own size'}, H.264${c.size ? `, ${bytes(c.size)}` : ''}${c.current ? '' : '. It is made again with the next video'}`)),
-      x.files?.folder && extra(x.files.folder, nameOf(x.files.folder), `${count(x.files.count, isTiff(x.files.how) ? 'TIFF file' : 'FITS file')}, ${bytes(x.files.bytes)}${x.files.current ? '' : '. They are made again with the next video'}`),
+      x.files?.folder && extra(x.files.folder, nameOf(x.files.folder), `${count(x.files.count, `${fileKind(x.files.how).toUpperCase()} file`)}, ${bytes(x.files.bytes)}${x.files.current ? '' : '. They are made again with the next video'}`),
       text(`Everything is in the folder ${folder}.`, 'soft where'),
       group('Go on from here', el('ul', { className: 'rows links' }, [...links, free > 1e6 && [`Free ${bytes(free)} on the disk…`, freeSpace]].filter(Boolean).map(([t, f]) => el('li', {}, el('button', { className: 'flat', data: { id: 'to ' + t.slice(0, 9) }, onclick: f }, el('span', { textContent: t }), icon('right'))))))];
   },
