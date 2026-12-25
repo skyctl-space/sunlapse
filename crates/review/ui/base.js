@@ -121,9 +121,9 @@ const pickPath = (what, title) => tauri ? shell('choose_path', { what, title }) 
 function sheet(title, body, buttons = [['Close', null, { className: 'pri' }]], cls = '') {
   const d = $('sheet'); d.className = cls; $('sheet-title').textContent = title; $('sheet-error').hidden = true;
   $('sheet-body').replaceChildren(...body.flat(9).filter(Boolean));
-  d.querySelector('.ends').replaceChildren(...buttons.map(([textContent, run, more]) => el('button', { textContent, ...more, onclick: async () => {
+  d.querySelector('.ends').replaceChildren(...buttons.map(([textContent, run, more]) => el('button', { ...more, onclick: async () => {
     try { $('sheet-error').hidden = true; if (!run || !await run()) shut(); } catch (e) { $('sheet-error').textContent = wordsOf(e); $('sheet-error').hidden = false; }
-  } })));
+  } }, el('span', { className: 'cut', textContent }))));
   if (!d.open) d.showModal();
   (d.querySelector('[autofocus]') ?? d.querySelector('.ends .pri') ?? d.querySelector('button'))?.focus({ preventScroll: true });
 }

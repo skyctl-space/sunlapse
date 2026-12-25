@@ -7,7 +7,7 @@ async function choose(key, value) {
   settingRows();
 }
 function settingRows() {
-  const { stacks, sessions, ffmpeg, pixinsight } = conf;
+  const { stacks, sessions, ffmpeg, pixinsight, editor } = conf;
   const ask = (key, what, title) => el('button', { textContent: 'Choose…', aria: { label: title }, data: { id: 'set ' + key }, onclick: async () => { const p = await pickPath(what, title); if (p) await choose(key, p); } });
   const clear = (key, t) => el('button', { textContent: t, data: { id: 'clear ' + key }, onclick: () => choose(key, null) });
   const get = () => el('button', { textContent: 'How to get it', data: { id: 'get' }, onclick: () => openPage('install') });
@@ -27,13 +27,22 @@ function settingRows() {
       { ok: say('One folder for each day. A day of 400 pictures takes about 10 GB, most of which can be freed afterwards.'), unset: say('This one is made with the first day. A day of 400 pictures takes about 10 GB, so an external drive is better.'),
         offline: say('Its drive is not connected.', 'amber'), internal: say('This is on the computer’s own disk, which a few days would fill (10 GB each). Choose an external drive, or allow it.', 'amber') }[sessions.state]],
       ask('sessions', 'folder', 'Choose where the videos and working files go'), sessions.state === 'internal' && el('button', { textContent: 'Use it anyway', data: { id: 'internal' }, onclick: () => choose('allow_internal_disk', true) })),
-    row(pixinsight.state === 'ok' ? true : pixinsight.chosen ? false : null, 'PixInsight', ', only if you use it', [pixinsight.path && path(pixinsight.path),
+    row(editor.state === 'ok' ? true : editor.chosen ? false : null, 'Open pictures with', '', [(editor.chosen || editor.found.length > 1) && programs(editor), editor.path && path(editor.path),
+      editor.state !== 'ok' && say(editor.chosen ? `${editor.chosen} is not there now. Choose another one. Until then, frames are saved as files.` : 'None was found, and none is needed: a frame can also be saved as a file.', editor.chosen ? 'amber' : 'soft'),
+      say('For going on with a single frame. PixInsight and Siril are found by themselves, and you can choose any other program.')], ask('editor', 'program', 'Choose the program to open pictures with')),
+    row(pixinsight.state === 'ok' ? true : pixinsight.chosen ? false : null, 'PixInsight', ', only for coloring with a process icon', [pixinsight.path && path(pixinsight.path),
       pixinsight.state !== 'ok' && say(pixinsight.chosen ? `${pixinsight.chosen} is not there now.` : 'Not found, and not needed: SunLapse makes the color by itself.', pixinsight.chosen ? 'amber' : 'soft'),
-      say('A process icon of yours can color every frame, and any frame can be opened there.')], ask('pixinsight', 'program', 'Choose PixInsight'), pixinsight.chosen && clear('pixinsight', 'Find it again')),
+      say('A process icon of yours can color every frame. You choose it in Look.')], ask('pixinsight', 'program', 'Choose PixInsight'), pixinsight.chosen && clear('pixinsight', 'Find it again')),
     ffmpeg.own ? row(true, 'ffmpeg', ', makes the video file', say('Comes with SunLapse.')) : program('ffmpeg', ffmpeg, 'ffmpeg', ', makes the video file', ffmpeg.state !== 'ok' && say('It was not found, and no video can be made without it.', 'amber')),
     row(null, 'New versions', '', [updates(), say('GitHub is asked when SunLapse starts, and once a day. Nothing is installed before you say so.')]),
     row(null, 'Help in the window', '', el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: mem.guide !== false, data: { id: 'set guide' }, onchange: e => { keep('guide', e.target.checked ? null : false); guide(); } }), 'Say what to do next, in the line below the path')));
   $('set-file').textContent = `Kept in ${conf.file}`; $('set-file').title = conf.file;
+}
+/** The programs to open pictures with: those that were found, and the one that was chosen. The first one found is taken when nobody chooses. */
+function programs({ chosen, name, path, found }) {
+  const now = path ?? chosen, list = found.length ? found.map((f, i) => [i ? f.path : '', f.name]) : [['', 'None']], usual = !chosen || now === found[0]?.path;
+  if (!usual && !found.some(f => f.path === now)) list.push([now, name ?? nameOf(now).replace(/\.(app|exe)$/i, '')]);
+  return el('select', { aria: { label: 'Open pictures with' }, data: { id: 'editor' }, onchange: e => choose('editor', e.target.value || null) }, list.map(([value, textContent]) => el('option', { value, textContent, selected: value === (usual ? '' : now) })));
 }
 function updates() {
   const tests = el('input', { type: 'checkbox', checked: !!mem.tests, disabled: mem.updates === false, data: { id: 'set tests' }, onchange: () => { keep('tests', tests.checked || null); lookForUpdate(); } });
@@ -47,8 +56,9 @@ const settings = attempt(async () => {
   settingRows(); $('settings').showModal(); $('set-done').focus({ preventScroll: true });
 });
 $('settings').addEventListener('close', attempt(async () => {
-  const old = JSON.parse(before); if (same(old, conf)) return;
-  if (s && old.sessions.path !== conf.sessions.path) await toDays(); else if (s) await reload(); else if (!opening) await loadDays();
+  const old = JSON.parse(before);
+  if (s && old.sessions.path !== conf.sessions.path) return toDays();
+  if (s) { await reload(); refresh(); } else if (!opening && !same(old, conf)) await loadDays(); // of an open day also what was gone before
 }));
 $('set-done').onclick = () => $('settings').close();
 $('gear').onclick = settings; $('gear').title = `Settings (${CMD}+,)`;
