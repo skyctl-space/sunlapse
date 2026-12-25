@@ -24,6 +24,8 @@ pub struct Config {
     pub ffmpeg: Option<PathBuf>,
     /// Only for those who let it color their frames.
     pub pixinsight: Option<PathBuf>,
+    /// What a single picture is opened with. Without it, PixInsight or Siril, if they are there.
+    pub editor: Option<PathBuf>,
     pub rules: Rules,
     pub video: Video,
     /// A program that version 0.1 needed. A settings file that names it is still good.
@@ -39,16 +41,19 @@ mod usual {
     // a program opened from the Finder does not get the PATH of the shell
     pub const FFMPEG: &[&str] = &["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
     pub const PIXINSIGHT: &[&str] = &["/Applications/PixInsight/PixInsight.app"];
+    pub const SIRIL: &[&str] = &["/Applications/Siril.app"];
 }
 #[cfg(windows)]
 mod usual {
     pub const FFMPEG: &[&str] = &[];
     pub const PIXINSIGHT: &[&str] = &[r"C:\Program Files\PixInsight\bin\PixInsight.exe"];
+    pub const SIRIL: &[&str] = &[r"C:\Program Files\Siril\bin\siril.exe"];
 }
 #[cfg(not(any(target_os = "macos", windows)))]
 mod usual {
     pub const FFMPEG: &[&str] = &[];
     pub const PIXINSIGHT: &[&str] = &["/opt/PixInsight/bin/PixInsight"];
+    pub const SIRIL: &[&str] = &["/usr/bin/siril"];
 }
 
 /// Folders, as the settings file has them.
@@ -163,6 +168,20 @@ impl Config {
         program(&self.pixinsight, usual::PIXINSIGHT, "PixInsight")
     }
 
+    /// The programs for single pictures that are there without being chosen.
+    pub fn editors(&self) -> Vec<Editor> {
+        let siril = program(&None, usual::SIRIL, if cfg!(target_os = "macos") { "Siril" } else { "siril" });
+        [self.pixinsight_program(), siril].into_iter().flatten().map(Editor::of).collect()
+    }
+
+    /// The program that a single picture is opened with.
+    pub fn editor(&self) -> Option<Editor> {
+        match &self.editor {
+            Some(p) => executable(p).map(|_| Editor::of(p.clone())),
+            None => self.editors().into_iter().next(),
+        }
+    }
+
     /// The ffmpeg that was installed together with this program.
     pub fn own_ffmpeg() -> Option<PathBuf> {
         let beside = std::env::current_exe().ok()?.with_file_name(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX));
@@ -214,6 +233,22 @@ impl Config {
         let all = std::iter::once(name.clone()).chain((2..).map(|n| format!("{name} {n}")));
         // the pictures may be in the folder of the sessions themselves
         all.into_iter().find(|n| !root.join(n).exists()).context("no name is free")
+    }
+}
+
+/// A program that opens a picture, by its name and place. On a Mac it is the program as one sees it, not the file inside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Editor {
+    pub name: String,
+    pub program: PathBuf,
+}
+
+impl Editor {
+    fn of(p: PathBuf) -> Editor {
+        let program = p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).unwrap_or(&p).to_path_buf();
+        let name = program.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let known = ["PixInsight", "Siril"].into_iter().find(|k| k.eq_ignore_ascii_case(&name));
+        Editor { name: known.map_or(name, String::from), program }
     }
 }
 
@@ -273,6 +308,25 @@ mod tests {
         let c: Config = toml::from_str("sessions = \"/x\"\nimppg = \"/of/version/0.1\"\n[rules]\norient = \"after\"\n").unwrap();
         assert_eq!(c.rules.orient, sunlapse_core::scan::Orient::After);
         assert_eq!(c.session_dir("2026-12-22").unwrap(), PathBuf::from("/x").join("261222"));
+    }
+
+    #[test]
+    fn a_picture_is_opened_with_the_program_that_was_chosen() {
+        let d = folder("editor");
+        let app = d.join("My Editor.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/start"), "").unwrap();
+        std::fs::write(d.join("siril"), "").unwrap();
+        let with = |p: PathBuf| Config { editor: Some(p), ..Config::default() }.editor();
+        let is = |name: &str, p: &Path| Some(Editor { name: name.into(), program: p.into() });
+        assert_eq!(with(app.clone()), is("My Editor", &app));
+        assert_eq!(with(d.join("siril")), is("Siril", &d.join("siril")));
+        // one that is gone is not replaced by another behind one's back
+        assert_eq!(with(d.join("gone")), None);
+        // the PixInsight that was chosen for the color is offered, too
+        let c = Config { pixinsight: Some(app.clone()), ..Config::default() };
+        assert_eq!((c.editor(), c.editors().first().cloned()), (is("My Editor", &app), is("My Editor", &app)));
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     fn folder(name: &str) -> PathBuf {
