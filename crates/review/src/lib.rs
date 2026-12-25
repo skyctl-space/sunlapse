@@ -156,6 +156,7 @@ impl Review {
                 let on = a["on"].as_bool().context("on or off?")?;
                 self.change(date()?, |s| {
                     ensure!(!on || scan::span(&s.frames) > 0.0, "no turning field was measured on this day");
+                    ensure!(!on || scan::is_whole(&s.frames), "only pictures with the whole disc can be turned back");
                     s.rules.derotate = if on { Derotate::On } else { Derotate::Off };
                     Ok(())
                 })
@@ -841,7 +842,7 @@ impl Review {
             "videos": videos::videos_of(&s.stacks).map(|f| (videos::videos(&f).len(), videos::made(&s.stacks), f)).filter(|(n, made, _)| *n > 0 || made.is_some())
                 .map(|(n, made, f)| json!({ "folder": f, "count": n, "ways": videos::ways(), "how": made.as_ref().map(|m| m.how), "scores": made.map(|m| m.scores) })),
             "size": { "now": now, "aligned": then, "stack": s.frames.first().map(|f| f.size) }, "realign_gain": s.realign_gain(),
-            "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns() },
+            "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns(), "can": scan::is_whole(&s.frames) },
             "colors": s.colors_apart().map(|a| json!({ "red": a[0], "blue": a[1], "joined": s.rules.join_colors })),
             "average": (s.subject == Subject::Planet).then(|| json!({ "minutes": s.averages().unwrap_or(0.0), "turning": s.turning.is_some() })),
             "sharpest": s.by_sharpness(), "tune_on": s.to_tune_on(),

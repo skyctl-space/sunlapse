@@ -36,3 +36,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0030](0030-measurements-and-the-earth-for-scale.md) | Measurements and the Earth for scale are a layer over the picture | Accepted |
 | [0031](0031-a-program-for-single-pictures.md) | Pictures are opened with the program one likes, and FITS files begin at the bottom | Accepted |
 | [0032](0032-every-target-is-a-day.md) | Everything recorded on a date is a day of its own | Accepted |
+| [0033](0033-the-field-is-measured-on-parts-of-the-disc.md) | The turning of the field is also measured on parts of the disc | Accepted |

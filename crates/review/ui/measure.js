@@ -173,7 +173,8 @@ function useTool(t, then) {
   const was = tool; dropTool(); tool = t;
   if (t === 'north') {
     const n = laid?.north, last = mem.measure, f = n ? s.frames.findIndex(f => f.name === laid.frame) : -1; if (f >= 0 && s.field.turned >= 1 && !s.field.back) at = f;
-    north = { angle: half(n?.angle ?? last?.angle ?? 0), mirrored: n?.mirrored ?? last?.mirrored ?? false, then };
+    const mirrored = n?.mirrored ?? last?.mirrored ?? false;
+    north = { angle: half(n?.angle ?? foundNorth(mirrored) ?? last?.angle ?? 0), mirrored, then };
   }
   refresh(); hands.setAttribute('aria-label', `The arrow keys ${t === 'north' ? 'turn the grid' : 'move the cross, Enter sets a point'}`); if (mouse) return;
   if (!t || !lies()) return land(named(was === 'north' ? was : `tool ${was}`));
@@ -236,6 +237,8 @@ function turning(first) {
 }
 /** An angle between -180 and 180 degrees. */
 const half = a => +(((a + 180) % 360 + 360) % 360 - 180).toFixed(1);
+/** Where north seems to be in the picture that is shown, by how the Sun turned; `undefined` when that was not seen. */
+const foundNorth = mirrored => { const n = s.overlay?.north; return n ? half(n[mirrored ? 'mirrored' : 'plain'] + (n.turned?.[at] ?? 0)) : undefined; };
 function turnTo(angle) { north.angle = half(angle); paint(); sync(); }
 
 // ---- what can be moved -------------------------------------------------------------------------------------------------------------
@@ -343,14 +346,14 @@ function markRow(m, i) {
 const northText = () => { const t = el('span'); syncs.push(() => { const n = laid?.north, a = n && half(n.angle); if (n) t.textContent = `North is ${!a ? 'up' : Math.abs(a) === 180 ? 'down' : `${Math.abs(a)}° ${a < 0 ? 'left' : 'right'} of up`}${n.mirrored ? ', mirrored' : ''}`; }); return t; };
 /** Where north is: the grid is turned by hand until it fits. */
 function northRows() {
-  const range = el('input', { type: 'range', min: -180, max: 180, step: .5, aria: { label: 'Direction of north' }, data: { id: 'turn' }, oninput: () => turnTo(+range.value) }), box = el('input', { type: 'number', min: -180, max: 360, step: .5, aria: { label: 'Direction of north, degrees clockwise from up' }, data: { id: 'turn by' }, oninput: () => { if (Math.abs(box.valueAsNumber) <= 360) turnTo(box.valueAsNumber); }, onblur: () => sync() }), flip = el('input', { type: 'checkbox', data: { id: 'flip' }, onchange: () => { north.mirrored = flip.checked; paint(); } });
+  const range = el('input', { type: 'range', min: -180, max: 180, step: .5, aria: { label: 'Direction of north' }, data: { id: 'turn' }, oninput: () => turnTo(+range.value) }), box = el('input', { type: 'number', min: -180, max: 360, step: .5, aria: { label: 'Direction of north, degrees clockwise from up' }, data: { id: 'turn by' }, oninput: () => { if (Math.abs(box.valueAsNumber) <= 360) turnTo(box.valueAsNumber); }, onblur: () => sync() }), flip = el('input', { type: 'checkbox', data: { id: 'flip' }, onchange: () => { const asFound = north.angle === foundNorth(north.mirrored); north.mirrored = flip.checked; turnTo(asFound ? foundNorth(north.mirrored) : north.angle); } });
   syncs.push(() => { if (!north) return; range.value = north.angle; range.style.setProperty('--at', (north.angle + 180) / 360); if (document.activeElement !== box) box.value = north.angle; flip.checked = north.mirrored; });
   const take = () => { const { angle, mirrored, then } = north; relay('north', l => { l.north = { angle, mirrored }; l.frame = here(); if (then === 'grid') l.contents.grid = mem.measure?.contents.grid ?? 'middle'; if (then === 'north') l.contents.north = true; }); useTool(then === 'place' ? then : null); saveLaid(); };
   return [head('Where is north?'),
     text(s.overlay.body === 'moon' ? 'Turn the grid with the mouse until it fits: Tycho is at 43° south and 11° west, the middle of Mare Crisium at 17° north and 59° east.' : 'Turn the grid with the mouse until it fits: every active region has to be at the place that a map of this day tells.'), s.overlay.body === 'sun' && s.day && flat('Open a map of this day…', 'sun map', attempt(() => shell('open_sun_map', { day: s.day })), { title: 'solarmonitor.org, in your browser' }),
     el('label', { className: 'slide turn' }, el('span', { textContent: 'Turned by' }), range, box),
     el('label', { className: 'tick', title: 'East is left of north in the sky, and right of it in a mirrored picture' }, flip, 'Mirrored, as behind a star diagonal'),
-    text('The next day begins with the same.', 'soft'),
+    text(s.overlay.north ? 'The grid begins where the Sun’s own turning says, right to a few degrees. If the regions are on the opposite side, change “Mirrored”.' : 'The next day begins with the same.', 'soft'),
     el('div', { className: 'pair' }, el('button', { className: 'pri', textContent: 'It fits', data: { id: 'north take' }, onclick: take }), el('button', { textContent: 'Cancel', data: { id: 'north leave' }, onclick: () => useTool(null) }), laid?.north && el('button', { textContent: 'Forget north', title: 'Then there is no grid, no arrows and no places', data: { id: 'north none' }, onclick: () => { relay('north', l => { l.north = l.contents.grid = null; l.contents.north = false; }); useTool(null); } }))];
 }
 /** Whether a copy, or the finished files, get the measurements. */

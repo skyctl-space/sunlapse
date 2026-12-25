@@ -49,13 +49,13 @@ A prominence says little to people until the Earth is beside it. [LuSol-3D](http
 - **ffmpeg's `drawtext`:** it needs fonts, cannot draw circles or globes, and looks different from the window.
 - **Turning the globe in 3D, and pictures for red and cyan glasses,** as in LuSol: nice, but not a layer over a video. `Scene::above` has the useful half of it, a place seen from straight above.
 - **The height of a mountain from its shadow:** LuSol is not described as doing it. It needs the end of the shadow on level ground, and in most of our pictures the Moon is not seen that closely.
-- **Finding north from the turning of the Sun:** tried with block matching on three days, it was wrong by 2° to 13°. A better method may do. A comparison with a picture of the GONG network did work, within 2° of what NOAA lists, but it asks a server. It may become a button one day.
+- **Finding north from the turning of the Sun:** tried with block matching on three days, it was wrong by 2° to 13°. A better method may do (it does: [ADR 0033](0033-the-field-is-measured-on-parts-of-the-disc.md)). A comparison with a picture of the GONG network did work, within 2° of what NOAA lists, but it asks a server. It may become a button one day.
 
 ## Consequences
 
 - Six more crates to compile (`tiny-skia`, `ttf-parser` and what they need), all in Rust.
 - Coordinates and the grid need north and whether the picture is mirrored, which has to be set once for each day. The Earth, the rulers, heights, lengths and areas work without them.
-- With an equatorial mount that is not aligned well, the picture turns by a degree or so over the day. That is not measured, so after hours a followed place can be some pixels beside its spot.
+- With an equatorial mount that is not aligned well, the picture turns by a degree or so over the day. Marks follow this since [ADR 0033](0033-the-field-is-measured-on-parts-of-the-disc.md).
 - Planets cannot be measured: they are too small and too soft.
 - Pictures without true times have no time, no north and no grid.
 - In H-alpha the edge lies higher than the radius is defined for, so lengths may be too small by up to about half a percent.

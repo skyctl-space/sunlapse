@@ -1,7 +1,7 @@
 //! Measuring in the window: what is laid over a picture, drawn for the size it has on the screen (ADR 0030).
 
 use anyhow::{ensure, Context, Result};
-use disc_measure::What;
+use disc_measure::{Body, North, Time, What};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sunlapse_core::canvas::Canvas;
@@ -69,5 +69,15 @@ pub fn measure(s: &Session, canvas: Option<Canvas>, f: &Frame, laid: &Laid, what
 /// What the window has to know to begin with.
 pub fn about(s: &Session, canvas: Option<Canvas>) -> Value {
     let Some((body, c)) = s.body().zip(canvas) else { return Value::Null };
-    json!({ "body": body, "disc": disc(&c), "utc": s.knows_utc(), "video": s.is_video_aligned(), "laid": s.laid() })
+    json!({ "body": body, "disc": disc(&c), "utc": s.knows_utc(), "video": s.is_video_aligned(), "laid": s.laid(), "north": north(s) })
+}
+
+/// Where north seems to be by how the Sun turned, to a few degrees: in a picture as in the sky, and in a mirrored one. Which of them it is
+/// cannot be seen. `turned` is what has to be added for each frame.
+fn north(s: &Session) -> Value {
+    let Some((axis, first)) = s.axis.zip(s.frames.first()).filter(|_| s.knows_utc()) else { return Value::Null };
+    let sky = Body::Sun.sky(Time(first.time));
+    let of = |axis: f64, mirrored: bool| North::of_axis(axis, mirrored, &sky).turned(0.0).angle;
+    let turned = (!s.turns()).then(|| s.frames.iter().map(|f| (f.roll * 100.0).round() / 100.0).collect::<Vec<_>>());
+    json!({ "plain": of(axis + 180.0, false), "mirrored": of(axis, true), "turned": turned })
 }

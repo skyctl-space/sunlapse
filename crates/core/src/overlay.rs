@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 /// Sun turns by a tenth of a degree.
 const NEAR: f64 = 600.0;
 
+/// How fast the Sun turns as seen from the Earth, in degrees per hour, where most of what is seen on it is.
+const SPIN: f64 = 0.545;
+
 /// A measurement, and the frame that it was made on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Noted {
@@ -140,17 +143,25 @@ impl Session {
             scene = scene.at(Time(f.time));
         }
         if let Some(n) = north {
-            scene = scene.north(n.turned(self.between(of, f)));
+            scene = scene.north(n.turned(self.between(of, f, Some(n))));
         }
         Some(scene)
     }
 
-    /// How far the sky is turned in the aligned picture of a frame, against that of another one. Only when the field is not turned back.
-    fn between(&self, from: &str, to: &Frame) -> f64 {
-        match self.frame(from) {
-            Some(a) if !self.turns() => to.roll - a.roll,
-            _ => 0.0,
-        }
+    /// How far the sky is turned in the aligned picture of a frame, against that of another one.
+    fn between(&self, from: &str, to: &Frame, north: Option<North>) -> f64 {
+        let Some(a) = self.frame(from) else { return 0.0 };
+        let seen = if self.turns() { 0.0 } else { to.roll - a.roll };
+        // when the Sun's axis leans towards us, a part of its turning looks like one of the field and was measured as such
+        let lean = north.filter(|_| self.axis.is_some() && self.knows_utc()).map_or(0.0, |n| {
+            let along = SPIN * (to.time - a.time) / 3600.0 * Body::Sun.sky(Time(a.time)).b0.to_radians().sin();
+            if n.mirrored {
+                -along
+            } else {
+                along
+            }
+        });
+        seen + lean
     }
 
     /// `laid` has its places as they are in the aligned pictures: see `Session::laid`. What needs something that is not known is left out.
@@ -179,7 +190,7 @@ impl Session {
             return Ok(n.mark.clone());
         }
         let own = self.frame(&n.frame).ok_or(Away::Moment)?;
-        let turned = Mark { what: n.mark.what.turned(self.between(&n.frame, f)), ..n.mark.clone() };
+        let turned = Mark { what: n.mark.what.turned(self.between(&n.frame, f, laid.north)), ..n.mark.clone() };
         // a number is no time
         let near = !self.is_numbered() && (own.time - f.time).abs() <= NEAR;
         if !n.mark.what.is_on_surface() {
@@ -192,7 +203,7 @@ impl Session {
         };
         let what = n.mark.what.follow(&scene, Time(f.time)).map_err(Away::Refused)?;
         // north has turned with the field, and is another angle in the other picture
-        Ok(Mark { what: what.turned(self.between(&n.frame, f)), ..n.mark.clone() })
+        Ok(Mark { what: what.turned(self.between(&n.frame, f, laid.north)), ..n.mark.clone() })
     }
 
     /// Whether what is drawn is another picture for every frame.

@@ -224,7 +224,7 @@ struct Read {
     edge: Vec<(f64, f64)>,
     near: Option<Circle>,
     free_radius: Option<f64>,
-    /// A small copy when the whole disc of the Sun is in the picture, to see how the field turns.
+    /// A small copy when the Sun is in the picture, to see how the field turns.
     small: Option<Reduced>,
     colored: bool,
     /// Made of a handful of frames: a rough picture of a video that is not stacked yet.
@@ -260,6 +260,12 @@ impl Reduced {
     fn disc(&self, d: Disc) -> disc_roll::Disc {
         let at = |v: f64| (v - (self.k - 1) as f64 / 2.0) / self.k as f64;
         disc_roll::Disc::new(self.w, self.h, &self.data, at(d.x), at(d.y), d.r / self.k as f64)
+    }
+
+    /// The same for a disc that is not in the picture as a whole.
+    fn part(&self, d: Disc, turned: bool) -> Option<disc_roll::part::Part> {
+        let at = |v: f64| (v - (self.k - 1) as f64 / 2.0) / self.k as f64;
+        disc_roll::part::Part::new((self.w, self.h), &self.data, (at(d.x), at(d.y), d.r / self.k as f64), turned)
     }
 }
 
@@ -439,7 +445,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
     if let Some(m) = measure.as_mut().filter(|_| guess) {
         (m.border_img, m.quilt_img) = (None, None);
     }
-    let small = whole.map(|c| Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1)));
+    let small = near.filter(|_| subject == Subject::Sun).map(|c| Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1)));
     let more = if loose { vec![] } else { longer(path) };
     let lane = path.parent().filter(|p| name_of(p).starts_with("lane-"));
     let mut name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -528,6 +534,9 @@ pub struct Scan {
     pub turning: Option<Turning>,
     /// The Moon was before the Sun.
     pub eclipse: bool,
+    /// Where the Sun's axis points to in the first frame as it is prepared, in degrees from up, clockwise: to its south end, or to the north
+    /// end when the picture is mirrored. It is seen by how the Sun turns, to a few degrees.
+    pub axis: Option<f64>,
 }
 
 /// The files that `scan` looks at, and those that it leaves out by their names. SkyCtl's data folder is `source`; a folder of pictures is
@@ -624,9 +633,7 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     }
     // without times, the Sun's own rotation cannot be told from the field's; in an eclipse the Moon's edge would be taken for a feature
     let timed = pictures.as_ref().is_none_or(|p| p.by.has_times()) || rules.minutes.is_some();
-    if timed && subject == Subject::Sun && !eclipse {
-        field_rotation(&mut reads);
-    }
+    let axis = if timed && subject == Subject::Sun && !eclipse { field_rotation(&mut reads) } else { None };
     let colored = reads.iter().filter(|r| r.colored).count() * 2 > reads.len();
     let names = files.first().filter(|_| subject == Subject::Planet).map_or(vec![], |f| names_of(source, dir, f));
     let (known, turning) = (subject::color_of(&names), subject::turning_of(&names));
@@ -635,7 +642,7 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
     drop_bumps(&mut frames, rules);
     drop_misfits(&mut frames, rules);
-    Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, turning, eclipse })
+    Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, turning, eclipse, axis })
 }
 
 /// Pictures without a time, when all others have one.
@@ -705,7 +712,9 @@ fn names_of(source: &Path, dir: &Path, first: &Path) -> Vec<String> {
 fn is_eclipse(reads: &[Read]) -> bool {
     const BITE: usize = 15;
     const FRAMES: usize = 3;
-    let bitten: Vec<bool> = reads.iter().map(|r| r.rim.is_some_and(|x| (BITE..350).contains(&x.1))).collect();
+    // what is left of the Sun is as bright as ever, but through a thick cloud its edge is dark, and in pieces by the noise
+    let usual = crate::session::median(reads.iter().filter_map(|r| r.rim).map(|x| x.0).collect());
+    let bitten: Vec<bool> = reads.iter().map(|r| r.rim.is_some_and(|x| x.0 > 0.5 * usual && (BITE..350).contains(&x.1))).collect();
     bitten.windows(FRAMES).any(|w| w.iter().all(|b| *b))
 }
 
@@ -995,30 +1004,42 @@ fn is_from(clock: &str, at: &str) -> bool {
     }
 }
 
-/// Measures how the field turns, on days that show the whole disc. It comes on top of the half turn after a meridian flip.
-fn field_rotation(reads: &mut [Read]) {
-    if reads.iter().filter(|r| r.small.is_some()).count() * 2 < reads.len() {
-        return;
-    }
-    let frames: Vec<disc_roll::Frame> = reads
-        .par_iter()
-        .map(|r| {
-            let f = &r.frame;
-            let good = f.verdict.keep && matches!(f.quality.grade.as_str(), "good" | "");
-            let disc = r.small.as_ref().zip(f.disc.filter(|d| d.fitted)).map(|(s, d)| s.disc(d));
-            disc_roll::Frame { time: f.time, quality: if good { f.quality.sharp } else { -1.0 }, disc }
-        })
-        .collect();
-    let Some(m) = disc_roll::measure(&frames).filter(|m| m.noise < 1.0) else { return };
-    let turned: Vec<f64> = reads.iter().map(|r| if r.frame.rotate { 180.0 } else { 0.0 }).collect();
-    // what was turned by half a circle has that much less to go
-    let first = m.angles[0] - turned[0];
-    let mut last = 0.0;
-    for ((r, a), t) in reads.iter_mut().zip(&m.angles).zip(&turned) {
-        let a = a - t - first;
-        last += (a - last + 180.0).rem_euclid(360.0) - 180.0;
+/// Measures how the field turns. It comes on top of the half turn after a meridian flip. Tells where the Sun's axis points to in the first
+/// frame as it is prepared (see `Scan::axis`).
+fn field_rotation(reads: &mut [Read]) -> Option<f64> {
+    let whole = |r: &Read| r.frame.disc.is_some_and(|d| crop::room(r.frame.size, d.x, d.y) > d.r * 0.99);
+    let all = reads.iter().filter(|r| whole(r)).count() * 2 >= reads.len();
+    let half = |r: &Read| if r.frame.rotate { 180.0 } else { 0.0 };
+    let quality = |f: &Frame| if f.verdict.keep && matches!(f.quality.grade.as_str(), "good" | "") { f.quality.sharp } else { -1.0 };
+    let place = |r: &Read| r.frame.disc.filter(|d| d.fitted);
+    let (mut angles, axis) = if all {
+        let frames: Vec<disc_roll::Frame> = reads
+            .par_iter()
+            .map(|r| {
+                let disc = r.small.as_ref().zip(place(r)).filter(|_| whole(r)).map(|(s, d)| s.disc(d));
+                disc_roll::Frame { time: r.frame.time, quality: quality(&r.frame), disc }
+            })
+            .collect();
+        let m = disc_roll::measure(&frames).filter(|m| m.noise < 1.0)?;
+        // what was turned by half a circle has that much less to go
+        (m.angles.iter().zip(&*reads).map(|(a, r)| a - half(r)).collect::<Vec<_>>(), m.axis.map(|a| a + half(&reads[0])))
+    } else {
+        let frames: Vec<disc_roll::part::Frame> = reads
+            .par_iter()
+            .map(|r| {
+                let part = r.small.as_ref().zip(place(r)).and_then(|(s, d)| s.part(d, r.frame.rotate));
+                disc_roll::part::Frame { time: r.frame.time, quality: quality(&r.frame), flipped: r.frame.rotate, part }
+            })
+            .collect();
+        let m = disc_roll::part::measure(&frames)?;
+        (m.angles, m.axis)
+    };
+    let (first, mut last) = (angles[0], 0.0);
+    for (r, a) in reads.iter_mut().zip(&mut angles) {
+        last += (*a - first - last + 180.0).rem_euclid(360.0) - 180.0;
         r.frame.roll = (last * 1e4).round() / 1e4;
     }
+    axis.map(|a| (a.rem_euclid(360.0) * 100.0).round() / 100.0)
 }
 
 /// The disc's centres of the chosen frames in the session's orientation.
@@ -1098,11 +1119,8 @@ pub fn span(frames: &[Frame]) -> f64 {
 const WORTH: f64 = 1.0;
 
 pub fn turns(frames: &[Frame], how: Derotate) -> bool {
-    match how {
-        Derotate::Off => false,
-        Derotate::On => span(frames) > 0.0,
-        Derotate::Auto => span(frames) >= WORTH,
-    }
+    // a picture cut out of a part of the disc has corners that would turn out of what was recorded
+    how != Derotate::Off && span(frames) >= if how == Derotate::On { f64::MIN_POSITIVE } else { WORTH } && is_whole(frames)
 }
 
 /// With a turning field, the frame in which the disc is closest to an edge decides how much sky all of them have.

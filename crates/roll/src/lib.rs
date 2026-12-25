@@ -4,8 +4,12 @@
 //! The Sun turns too, by half a degree an hour around an axis across the picture. A few spots on one side of the disc then look as if the
 //! picture itself had turned. So two frames are compared as turned spheres: a turn around the line of sight is the field's, a turn around an
 //! axis across it is the Sun's own, and both are found together.
+//!
+//! `part` does the same for pictures that show only a part of the disc, where the field turns by a degree or so because the mount is not
+//! aligned well.
 
 pub mod fake;
+pub mod part;
 mod space;
 
 use rayon::prelude::*;
@@ -49,6 +53,9 @@ pub struct Rolls {
     pub noise: f64,
     /// The part of the frames that could be measured; the others are between their neighbours.
     pub measured: f64,
+    /// Where the Sun's axis points to in the first picture, in degrees from up, clockwise: to the south end, or to the north end when the
+    /// picture is mirrored. Which of the two it is cannot be seen.
+    pub axis: Option<f64>,
 }
 
 impl Rolls {
@@ -102,6 +109,41 @@ fn from_middle(i: usize) -> (f64, f64) {
     ((i % N) as f64 - R as f64, (i / N) as f64 - R as f64)
 }
 
+/// What is seen on the disc where it is `there`, freed from everything that is not a feature of it.
+fn features(mut v: Vec<f32>, there: &[bool]) -> Vec<f32> {
+    // what is the same all around is the darkening towards the limb
+    let ring = |i: usize| {
+        let (a, b) = from_middle(i);
+        a.hypot(b).round() as usize
+    };
+    let mut mean = vec![(0f64, 0f64); R + 2];
+    (0..N * N).filter(|i| there[*i]).for_each(|i| {
+        let m = &mut mean[ring(i)];
+        *m = (m.0 + v[i] as f64, m.1 + 1.0);
+    });
+    let mask: Vec<f32> = there.iter().map(|t| *t as u8 as f32).collect();
+    for i in (0..N * N).filter(|i| there[*i]) {
+        let m = mean[ring(i)];
+        v[i] = (v[i] as f64 / (m.0 / m.1).max(1e-12) - 1.0) as f32;
+    }
+    let smooth = |v: &[f32], sigma: f64| -> Vec<f32> {
+        let (a, b) = (blur(v, sigma), blur(&mask, sigma));
+        a.iter().zip(&b).zip(&mask).map(|((a, b), m)| if *m > 0.0 { a / b.max(1e-6) } else { 0.0 }).collect()
+    };
+    let slow = smooth(&v, R as f64 / 10.0);
+    v.iter_mut().zip(slow).for_each(|(v, s)| *v -= s);
+    let mut v = smooth(&v, 1.0);
+    // one large spot must not outweigh everything else
+    let spread = |v: &[f32]| (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / mask.iter().map(|m| *m as f64).sum::<f64>()).sqrt() as f32;
+    for limit in [3.0, 3.0] {
+        let s = spread(&v) * limit;
+        v.iter_mut().for_each(|x| *x = x.clamp(-s, s));
+    }
+    let s = spread(&v).max(1e-12);
+    v.iter_mut().for_each(|x| *x /= s);
+    v
+}
+
 impl Disc {
     /// `data` has its rows from the top; the disc has its middle at (x, y) and the radius r, and has to be in the picture as a whole.
     /// A picture made smaller by whole steps is good enough while its disc has a radius of about 150 pixels.
@@ -113,47 +155,19 @@ impl Disc {
             let (a, b) = from_middle(i);
             a.hypot(b) <= edge
         };
-        let mut v: Vec<f32> = (0..N * N)
+        let there: Vec<bool> = (0..N * N).map(inside).collect();
+        let v = (0..N * N)
             .map(|i| {
                 let (a, b) = from_middle(i);
                 let p = at(data, w, h, x + a * k, y + b * k);
-                if inside(i) && p.is_finite() {
+                if there[i] && p.is_finite() {
                     p
                 } else {
                     0.0
                 }
             })
             .collect();
-        // what is the same all around is the darkening towards the limb
-        let ring = |i: usize| {
-            let (a, b) = from_middle(i);
-            a.hypot(b).round() as usize
-        };
-        let mut mean = vec![(0f64, 0f64); R + 2];
-        (0..N * N).filter(|i| inside(*i)).for_each(|i| {
-            let m = &mut mean[ring(i)];
-            *m = (m.0 + v[i] as f64, m.1 + 1.0);
-        });
-        let mask: Vec<f32> = (0..N * N).map(|i| inside(i) as u8 as f32).collect();
-        for i in (0..N * N).filter(|i| inside(*i)) {
-            let m = mean[ring(i)];
-            v[i] = (v[i] as f64 / (m.0 / m.1).max(1e-12) - 1.0) as f32;
-        }
-        let smooth = |v: &[f32], sigma: f64| -> Vec<f32> {
-            let (a, b) = (blur(v, sigma), blur(&mask, sigma));
-            a.iter().zip(&b).zip(&mask).map(|((a, b), m)| if *m > 0.0 { a / b.max(1e-6) } else { 0.0 }).collect()
-        };
-        let slow = smooth(&v, R as f64 / 10.0);
-        v.iter_mut().zip(slow).for_each(|(v, s)| *v -= s);
-        let mut v = smooth(&v, 1.0);
-        // one large spot must not outweigh everything else
-        let spread = |v: &[f32]| (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / mask.iter().map(|m| *m as f64).sum::<f64>()).sqrt() as f32;
-        for limit in [3.0, 3.0] {
-            let s = spread(&v) * limit;
-            v.iter_mut().for_each(|x| *x = x.clamp(-s, s));
-        }
-        let s = spread(&v).max(1e-12);
-        v.iter_mut().for_each(|x| *x /= s);
+        let v = features(v, &there);
         let rings = (0..RINGS)
             .flat_map(|j| {
                 let r = R as f64 * (0.15 + (USED - 0.15) * j as f64 / (RINGS - 1) as f64);
@@ -191,37 +205,58 @@ fn wrap(a: f64) -> f64 {
     (a + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// Improves the turn `m` that brings what is at p in `a` to m p in `b`, and tells how alike they are then. With `all` the turn may go
-/// around any axis; otherwise only the angle around the line of sight changes, on top of `m`.
-fn refine(a: &[f32], b: &[f32], mut m: Mat, all: bool) -> (Mat, f64) {
+/// Places on the globe as they are seen in one frame, with the brightness there. Every second pixel in both directions is enough.
+fn places(d: &[f32], there: Option<&[bool]>) -> Vec<(Vec3, f64)> {
     let r = R as f64;
-    // every second pixel in both directions is enough
-    let points: Vec<(Vec3, f64)> = (0..N * N)
-        .filter(|i| (i % N).is_multiple_of(2) && (i / N).is_multiple_of(2))
+    (0..N * N)
+        .filter(|i| (i % N).is_multiple_of(2) && (i / N).is_multiple_of(2) && there.is_none_or(|t| t[*i]))
         .filter_map(|i| {
             let (x, y) = from_middle(i);
             let (x, y) = (x / r, y / r);
             let q = x * x + y * y;
-            (q < USED * USED).then(|| (Vec3([x, y, (1.0 - q).sqrt()]), a[i] as f64))
+            (q < USED * USED).then(|| (Vec3([x, y, (1.0 - q).sqrt()]), d[i] as f64))
         })
-        .collect();
-    let mut like = 0.0;
+        .collect()
+}
+
+/// How two frames lie on each other.
+struct Fit {
+    turn: Mat,
+    like: f64,
+    /// How well a small turn around each axis can be told.
+    firm: [[f64; 3]; 3],
+}
+
+/// Fewer places than this in common tell nothing.
+const FEW: usize = 400;
+
+/// Improves the turn `m` that brings what is at p in one frame to m p in `b`, and tells how alike they are then. With `all` the turn may go
+/// around any axis; otherwise only the angle around the line of sight changes, on top of `m`.
+fn refine(a: &[(Vec3, f64)], b: &[f32], there: Option<&[bool]>, mut m: Mat, all: bool) -> Fit {
+    let r = R as f64;
+    let (mut like, mut firm) = (0.0, [[0f64; 3]; 3]);
     for step in 0..14 {
         let (mut h, mut g) = ([[0f64; 3]; 3], [0f64; 3]);
         let (mut aa, mut bb, mut ab) = (1e-12, 1e-12, 0.0);
-        let mut rows: Vec<([f64; 3], f64, f64)> = Vec::with_capacity(points.len());
-        for (p, v) in &points {
+        let mut rows: Vec<([f64; 3], f64, f64)> = Vec::with_capacity(a.len());
+        for (p, v) in a {
             let q = m.of(*p);
             if q.0[2] < 0.3 {
                 continue;
             }
             let (x, y) = (r + q.0[0] * r, r + q.0[1] * r);
+            if there.is_some_and(|t| !t[y.round() as usize * N + x.round() as usize]) {
+                continue;
+            }
             let s = |x: f64, y: f64| at(b, N, N, x, y) as f64;
             let (gx, gy) = ((s(x + 1.0, y) - s(x - 1.0, y)) / 2.0 * r, (s(x, y + 1.0) - s(x, y - 1.0)) / 2.0 * r);
             let w = s(x, y);
             (aa, bb, ab) = (aa + v * v, bb + w * w, ab + v * w);
             // a small turn d moves q by d x q
             rows.push(([-gy * q.0[2], gx * q.0[2], gy * q.0[0] - gx * q.0[1]], w, *v));
+        }
+        if rows.len() < FEW {
+            return Fit { turn: m, like: 0.0, firm };
         }
         like = ab / (aa * bb).sqrt();
         if step == 13 {
@@ -237,8 +272,9 @@ fn refine(a: &[f32], b: &[f32], mut m: Mat, all: bool) -> (Mat, f64) {
                 }
             }
         }
+        firm = h;
         let d = if all { space::solve3(h, g).map(|d| Vec3(d.map(|x| -x))) } else { (h[2][2] > 0.0).then(|| Vec3([0.0, 0.0, -g[2] / h[2][2]])) };
-        let Some(d) = d else { return (m, 0.0) };
+        let Some(d) = d else { return Fit { turn: m, like: 0.0, firm } };
         let size = d.length();
         // never further than the features are wide
         let d = if size > 0.02 { d.times(0.02 / size) } else { d };
@@ -247,7 +283,13 @@ fn refine(a: &[f32], b: &[f32], mut m: Mat, all: bool) -> (Mat, f64) {
             break;
         }
     }
-    (m, like)
+    Fit { turn: m, like, firm }
+}
+
+/// The same for two whole discs.
+fn lay(a: &[f32], b: &[f32], m: Mat, all: bool) -> (Mat, f64) {
+    let f = refine(&places(a, None), b, None, m, all);
+    (f.turn, f.like)
 }
 
 /// A measured angle between two of the key frames.
@@ -305,6 +347,11 @@ fn settle(n: usize, edges: &[Edge]) -> Vec<Option<f64>> {
     now
 }
 
+/// Where a turn's axis points to in the picture, in degrees from up, clockwise.
+fn direction(axis: Vec3) -> f64 {
+    axis.0[0].atan2(-axis.0[1]).to_degrees()
+}
+
 fn median(mut v: Vec<f64>) -> Option<f64> {
     v.sort_by(f64::total_cmp);
     v.get(v.len() / 2).copied()
@@ -329,7 +376,7 @@ pub fn measure(frames: &[Frame]) -> Option<Rolls> {
     let compare = |list: &[(usize, usize)], start: &(dyn Fn(usize, usize) -> Mat + Sync)| -> Vec<Edge> {
         list.par_iter()
             .filter_map(|(a, b)| {
-                let (m, like) = refine(&disc(keys[*a]).fine, &disc(keys[*b]).fine, start(*a, *b), false);
+                let (m, like) = lay(&disc(keys[*a]).fine, &disc(keys[*b]).fine, start(*a, *b), false);
                 (like > LIKE).then(|| Edge { a: *a, b: *b, angle: m.roll(), weight: like * like })
             })
             .collect()
@@ -349,8 +396,8 @@ pub fn measure(frames: &[Frame]) -> Option<Rolls> {
             let (x, y) = (rough[*a]?, rough[*b]?);
             let (p, q) = (disc(keys[*a]), disc(keys[*b]));
             // softer copies first: in three hours a feature moves further than it is wide
-            let (m, _) = refine(&blur(&p.fine, 3.5), &blur(&q.fine, 3.5), Mat::rolled(y - x), true);
-            let (m, like) = refine(&p.fine, &q.fine, m, true);
+            let (m, _) = lay(&blur(&p.fine, 3.5), &blur(&q.fine, 3.5), Mat::rolled(y - x), true);
+            let (m, like) = lay(&p.fine, &q.fine, m, true);
             let s = Mat::rolled(-y).then_after(&m).then_after(&Mat::rolled(x)).axis().times(1.0 / hours(keys[*a], keys[*b]));
             (like > LIKE).then_some((s.0[0].to_degrees(), s.0[1].to_degrees()))
         })
@@ -371,13 +418,16 @@ pub fn measure(frames: &[Frame]) -> Option<Rolls> {
         .par_iter()
         .filter_map(|p| {
             let start = part(p);
-            let (m, like) = refine(&disc(keys[p.0]).fine, &disc(keys[p.1]).fine, start, false);
+            let (m, like) = lay(&disc(keys[p.0]).fine, &disc(keys[p.1]).fine, start, false);
             let more = m.then_after(&start.back()).roll();
             let angle = rough[p.1]? - rough[p.0]? + more;
             (like > LIKE).then(|| Edge { a: p.0, b: p.1, angle: wrap(angle), weight: like * like })
         })
         .collect();
     let angles = settle(keys.len(), &edges);
+    // both begin at some key, but the axis is known for where the first ones begin
+    let apart = median(angles.iter().zip(&rough).filter_map(|(a, r)| Some((*a)? - (*r)?)).collect()).unwrap_or(0.0);
+    let angles: Vec<Option<f64>> = angles.into_iter().map(|a| a.map(|a| a - apart)).collect();
 
     // every frame against the keys before and after it
     let place = |i: usize| keys.partition_point(|k| *k <= i);
@@ -395,7 +445,7 @@ pub fn measure(frames: &[Frame]) -> Option<Rolls> {
                 }
                 let guess = search(disc(keys[k]), disc(i));
                 let start = turned(x, x + guess, hours(keys[k], i));
-                let (m, like) = refine(&disc(keys[k]).fine, &disc(i).fine, start, false);
+                let (m, like) = lay(&disc(keys[k]).fine, &disc(i).fine, start, false);
                 if like < LIKE {
                     continue;
                 }
@@ -422,7 +472,8 @@ pub fn measure(frames: &[Frame]) -> Option<Rolls> {
     let times: Vec<f64> = frames.iter().map(|f| f.time).collect();
     let (angles, noise) = smooth(&times, &found);
     let zero = angles[0];
-    Some(Rolls { angles: angles.iter().map(|a| a - zero).collect(), noise, measured: measured as f64 / frames.len() as f64 })
+    let axis = (spin.length() > 0.0).then(|| direction(spin) + zero);
+    Some(Rolls { angles: angles.iter().map(|a| a - zero).collect(), noise, measured: measured as f64 / frames.len() as f64, axis })
 }
 
 /// The field of a mount turns evenly over minutes, so the errors of single frames can be told from it. Where it does not (the camera was
@@ -535,6 +586,7 @@ mod tests {
         let r = measure(&frames).unwrap();
         println!("{:?} span {} noise {} measured {}", worst(&r.angles, &truth), r.span(), r.noise, r.measured);
         assert!(r.span() > 100.0 && r.measured == 1.0);
+        assert!((r.axis.unwrap() - HALPHA.north - altaz(0.0)).abs() < 5.0, "{:?}", r.axis);
         assert!(worst(&r.angles, &truth) < 0.4, "{}", worst(&r.angles, &truth));
     }
 

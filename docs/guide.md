@@ -187,7 +187,7 @@ On such a mount the camera stays level while the sky turns, so the Sun turns in 
 
 It is done by itself when the whole disc is in the picture and the field turned by a degree or more. *Frames* then says by how much, and *All settings for frames* has a button to leave them as recorded. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
 
-It needs something to go by: spots, filaments or other structure. A disc without any is left as it is. If only a part of the Sun is in the picture, nothing is measured either.
+It needs something to go by: spots, filaments or other structure. A disc without any is left as it is. If only a part of the Sun is in the picture, the turning is measured too, but the frames stay as recorded: they would lose their corners. *Measure* uses it to keep marks on their spots.
 
 > This was only tried on artificial pictures, because there was no recording from such a mount. There the angle was right to 0.15 degrees. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
 
@@ -425,13 +425,13 @@ On the Sun and the Moon you can measure, and show how large things are. Press *M
 
 The value stands beside the pointer before you click. The list below has everything that you measured, with a name if you give it one. The points can be dragged afterwards.
 
-**North** has to be set once for each day, for the grid, the arrows and *Place*. Press *Set north…* and turn the grid until it fits. A link opens a map of the Sun of that day in your browser, to compare the spots. If the picture is mirrored, as with a star diagonal, say so there.
+**North** has to be set once for each day, for the grid, the arrows and *Place*. Press *Set north…* and turn the grid until it fits. When the Sun was seen to turn, over an hour or more, the grid is already there to a few degrees. A link opens a map of the Sun of that day in your browser, to compare the spots. If the picture is mirrored, as with a star diagonal, say so there: if it is wrong, the regions are on the opposite side.
 
 **What moves:** if north is set, marks on the Sun move with it through the day. Otherwise they are shown only close to the time when they were measured, and so are heights, because a prominence changes. A mark that is not on the present frame is gray in the list; click on its time to go there.
 
 **What you laid over the picture stays with the day.** The video never shows it. Copies, finished pictures and a single frame can have it: tick *With the measurements*. The eye beside *Measure* hides it for a while.
 
-**How exact is it?** Values are rounded to what one recorded pixel is worth. Near the edge that is a lot, so farther than 80 degrees from the middle nothing is measured on the surface. In H-alpha the edge lies a little higher than the Sun's official one, so lengths may be too small by up to half a percent. With an equatorial mount that is not aligned well the picture turns a little over the day, and a mark can then be some pixels beside its spot after hours.
+**How exact is it?** Values are rounded to what one recorded pixel is worth. Near the edge that is a lot, so farther than 80 degrees from the middle nothing is measured on the surface. In H-alpha the edge lies a little higher than the Sun's official one, so lengths may be too small by up to half a percent. With an equatorial mount that is not aligned well the picture turns a little over the day. That is measured, and a mark is within two or three recorded pixels of its spot after five hours. Days from before this version know it after their stacks were read again.
 
 Planets cannot be measured yet.
 

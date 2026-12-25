@@ -17,7 +17,7 @@ The angle follows from the place, the time and the way the camera sits. The stac
 
 **Frames are compared across the day,** not only with their neighbors, so that small errors do not add up. The angles are then smoothed, without the frames that do not fit.
 
-**It is done by itself when the whole disc is in the picture and the field turned by a degree or more.** It can be switched off, or on for less. Days that show only a part of the disc are left alone, and their files stay valid.
+**It is done by itself when the whole disc is in the picture and the field turned by a degree or more.** It can be switched off, or on for less. Days that show only a part of the disc are left alone, and their files stay valid (since [ADR 0033](0033-the-field-is-measured-on-parts-of-the-disc.md) they are measured too, but not turned back).
 
 **Aligning and turning are one resampling,** from the stack to the aligned picture, around the disc's middle. The picture is a square around the disc. The first frame keeps its position.
 

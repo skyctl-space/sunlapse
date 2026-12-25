@@ -229,6 +229,9 @@ pub struct Session {
     /// How the planet turns, if it is known which one it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turning: Option<Turning>,
+    /// Where the Sun's axis points to in the first frame (see `Scan::axis`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis: Option<f64>,
     pub done: Vec<Done>,
     /// What is measured and laid over the pictures. No stage depends on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -264,7 +267,7 @@ pub fn fingerprint<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
     format!("{h:016x}")
 }
 
-fn median(mut v: Vec<f64>) -> f64 {
+pub(crate) fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);
     v.get(v.len() / 2).copied().unwrap_or(0.0)
 }
@@ -313,6 +316,7 @@ impl Session {
             balance: scan.balance,
             sky: scan.sky,
             turning: scan.turning,
+            axis: scan.axis,
             done: vec![],
             in_video: None,
             start: None,
@@ -401,6 +405,7 @@ impl Session {
         self.skipped = scan.skipped;
         self.pictures = scan.pictures;
         (self.subject, self.colored, self.balance, self.sky, self.turning) = (scan.subject, scan.colored, scan.balance, scan.sky, scan.turning);
+        self.axis = scan.axis;
         let even = self.light.even;
         self.light = Light { even, ..Light::of(&self.frames, self.subject) };
     }

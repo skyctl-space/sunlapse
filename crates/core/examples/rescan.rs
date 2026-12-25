@@ -9,6 +9,7 @@ fn main() {
     let t = std::time::Instant::now();
     let n = scan::scan(&s.source, &s.stacks, &s.rules, &|_, _| true).unwrap();
     println!("{} frames in {:.0?}, {:?}, eclipse {}", n.frames.len(), t.elapsed(), n.subject, n.eclipse);
+    println!("the field turned by {:.2}, the axis is at {:?}", scan::span(&n.frames), n.axis);
     if let Some(to) = std::env::args().nth(2) {
         std::fs::write(to, serde_json::to_vec(&n.frames).unwrap()).unwrap();
     }
