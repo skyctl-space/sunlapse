@@ -1065,7 +1065,10 @@ fn extras_json(s: &Session, e: &Extras) -> Value {
         .collect();
     let count = s.kept().count();
     let files = e.files.as_ref().map(|f| {
-        json!({ "how": f.how, "seconds": all, "current": e.files_are_current(s), "folder": place(&f.made), "count": count, "bytes": f.how.bytes(s) * count as u64 })
+        let (current, folder) = (e.files_are_current(s), place(&f.made));
+        // before they are there, as many as they would have without being compressed
+        let there = folder.as_ref().filter(|_| current).map(|d| names_in(d).iter().filter_map(|n| size_of(&d.join(n))).sum::<u64>());
+        json!({ "how": f.how, "seconds": all, "current": current, "folder": folder, "count": count, "bytes": there.unwrap_or(f.how.bytes(s) * count as u64) })
     });
     json!({ "copies": copies, "files": files })
 }
