@@ -318,7 +318,7 @@ function measureRows() {
       !n && el('button', { textContent: 'Set north…', disabled: !!bad, data: { id: 'north' }, onclick: () => useTool('north') })]),
     fold('measure more', 'More', 'every', '', () => [knob('Size of texts', 'Measure', c => c.size, (c, v) => { c.size = v; }, { min: .5, max: 3, least: .2, most: 10, step: .1, digits: 1 }), tick('Cover the disc', 'the cover', c => c.cover, (c, on) => { c.cover = on; }, 'In black, as in a telescope for the corona'),
       !isBlank(laid) && flat('Take everything out', 'lay nothing', () => { relay('all that was laid over the picture', l => { l.contents = { ...NOTHING, size: l.contents.size }; l.marks = []; }); refresh(); })]),
-    !isBlank(laid) && group('Take it with you', text('The full video stays without it.', 'soft'), flat('This picture as a file…', 'with still', () => oneFrame(true)), flat('A copy of the video…', 'with copy', withCopy))];
+    !isBlank(laid) && group('Take it with you', text('The full video stays without it.', 'soft'), flat('This picture as a file…', 'with still', () => oneFrame({ overlay: true })), flat('A copy of the video…', 'with copy', withCopy))];
 }
 /** Goes to the copies. The one that is there gets the measurements, or else the next one that is added. */
 function withCopy() { measure(false); station('video'); if (copyNow()) editCopy(o => { o.overlay = true; }); else carry = true; built = ''; refresh(); }

@@ -7,13 +7,14 @@ const MIDDLE = { detail: 0, grain: 0, bright: 0, prom: 0, sat: 100 };
 /** The adjustments of a day: with the look they began with and its sliders, if they did. */
 const lookOf = v => exact({ sharpening: v.looks.sharpening.settings, color: v.looks.color.settings, start: v.start && { id: v.start.id, base: v.start.base, dials: v.start.dials } });
 const lookArgs = l => exact({ sharpening: l.sharpening, color: l.color, ...(l.start && { start: l.start }) });
-/** What a control changes: one half of the look, the copy that is open, the files, or what is laid over the pictures. */
+/** What a control changes: one half of the look, the copy that is open, the files, one picture alone, or what is laid over the pictures. */
 let target = 'sharpening';
 const within = (t, make) => { const was = target; target = t; try { return make(); } finally { target = was; } };
-const state = t => t === 'copy' ? copyNow() : t === 'files' ? wants.files : t === 'laid' ? laid?.contents ?? NOTHING : look[t];
+const state = t => t === 'copy' ? copyNow() : t === 'files' ? wants.files : t === 'one' ? single?.how : t === 'laid' ? laid?.contents ?? NOTHING : look[t];
 /** Changes it. It is seen at once, and saved when the hand is still. */
 function edit(t, what, f) {
   if (t === 'copy' || t === 'files') return editCopy(f);
+  if (t === 'one') return single?.change(f);
   if (t === 'laid') return relay(what, l => f(l.contents));
   f(look[t]); look.start = null; touched(what);
 }
