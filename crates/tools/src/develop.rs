@@ -64,7 +64,7 @@ pub fn for_pixinsight(c: &Color, alone: bool, (w, h, d): (usize, usize, Vec<f32>
     picture::write_tiff(to, w, h, &c.for_pixinsight(&d, w, h, alone), "")
 }
 
-fn write_jpeg(target: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<()> {
+pub(crate) fn write_jpeg(target: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<()> {
     let part = target.with_extension("part");
     let mut e = jpeg_encoder::Encoder::new_file(&part, 100).with_context(|| format!("cannot write {}", part.display()))?;
     e.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);

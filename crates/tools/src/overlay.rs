@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use sunlapse_core::canvas::Canvas;
 use sunlapse_core::overlay::Laid;
 use sunlapse_core::picture;
-use sunlapse_core::session::{Frame, Session, Stage};
+use sunlapse_core::session::{Frame, Session};
 
 /// What is laid over the pictures of a day, ready to be drawn on any of them.
 pub(crate) struct Sheet {
@@ -30,10 +30,10 @@ impl Sheet {
     /// For pictures of this size that were made with the video.
     pub fn of_video(s: &Session, (w, h): (u32, u32)) -> Result<Option<Sheet>> {
         let Some(sheet) = Sheet::new(s, Canvas::of(s))? else { return Ok(None) };
-        let video = s.in_video.as_ref().context("there is no video yet")?;
+        ensure!(s.in_video.is_some(), "there is no video yet");
         let size = sheet.canvas.size;
         // the video has even numbers
-        let same = s.wanted_with(Stage::Calibrate, &video.looks) == video.calibrate && size.w.abs_diff(w) < 2 && size.h.abs_diff(h) < 2;
+        let same = s.is_video_aligned() && size.w.abs_diff(w) < 2 && size.h.abs_diff(h) < 2;
         ensure!(same, "the day was aligned in another way since the video was made, so the measurements do not fit it; update the video first");
         Ok(Some(sheet))
     }
@@ -109,7 +109,7 @@ mod tests {
     use sunlapse_core::crop::Size;
     use sunlapse_core::overlay::Noted;
     use sunlapse_core::scan::{Rules, Scan};
-    use sunlapse_core::session::{Disc, InVideo, Quality, Verdict};
+    use sunlapse_core::session::{Disc, InVideo, Quality, Stage, Verdict};
 
     /// Frames of 400 x 300 pixels half an hour apart, all in the video, the last one left out since.
     fn day() -> Session {

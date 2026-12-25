@@ -6,7 +6,7 @@
 
 use crate::canvas::Canvas;
 use crate::folder::Sort;
-use crate::session::{Frame, Session};
+use crate::session::{Frame, Session, Stage};
 use crate::subject::Subject;
 use disc_measure::{Body, Contents, Disc, Mark, North, Refusal, Scene, Time};
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,12 @@ impl Session {
     pub fn lay_over(&mut self, l: Option<Laid>) {
         let l = l.filter(|l| !l.is_empty() || l.north.is_some());
         self.overlay = l.map(|l| l.turned(&|name| self.frame(name).map_or(0.0, |f| self.stack_turned(f))));
+    }
+
+    /// Whether the pictures of the finished video lie as those of the day do now, so that the same places mean the same in both.
+    pub fn is_video_aligned(&self) -> bool {
+        let same = |v: &crate::session::InVideo| self.wanted_with(Stage::Calibrate, &v.looks) == v.calibrate;
+        self.in_video.as_ref().is_some_and(same) && self.is_current_for(Stage::Align)
     }
 
     /// What is laid over the pictures, with its places as they are in the aligned ones.

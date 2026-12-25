@@ -100,7 +100,7 @@ fn choose_pictures(
     let f = if let Some(frame) = still {
         let (own, name) = review(&r)?.still_name(date, &how, frame).map_err(|e| format!("{e:#}"))?;
         let d = d.set_title("Export this frame").set_directory(folder.unwrap_or(&own)).set_file_name(name);
-        d.add_filter(if how.is_tiff() { "TIFF" } else { "FITS" }, how.ends()).blocking_save_file()
+        d.add_filter(how.kind(), how.ends()).blocking_save_file()
     } else {
         let d = d.set_title("Choose where the folder with the pictures goes").set_can_create_directories(true);
         if let Some(f) = folder { d.set_directory(f) } else { d }.blocking_pick_folder()
@@ -137,6 +137,16 @@ fn to_pixinsight(program: &Path, file: &Path) -> Result<(), String> {
 fn open_page(page: &str) -> Result<(), String> {
     let p = PAGES.iter().find(|p| p.0 == page).ok_or("there is no such page")?;
     hand_over(Path::new(p.1), false)
+}
+
+/// Opens a map of the Sun of a day (YYYY-MM-DD) in the browser, to find north by it.
+#[tauri::command(async)]
+fn open_sun_map(day: &str) -> Result<(), String> {
+    let number: String = day.split('-').collect();
+    if day.len() != 10 || number.len() != 8 || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("the day of these pictures is not known".into());
+    }
+    hand_over(Path::new(&format!("https://solarmonitor.org/?date={number}")), false)
 }
 
 /// Gives a file to the program that opens such files, or shows it in the file manager.
@@ -271,6 +281,7 @@ fn main() {
             exported_in_pixinsight,
             open_in_pixinsight,
             open_page,
+            open_sun_map,
             open_extra,
             open_video,
             reveal,

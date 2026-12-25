@@ -327,7 +327,7 @@ fn pictures_as(stage: Option<StageOut>, format: Option<FormatArg>, part: Option<
     };
     anyhow::ensure!(far != Far::Finished || format != Some(FormatArg::Fits), "finished pictures are TIFF; FITS is for --stage aligned or sharpened");
     let tiff = format.map_or_else(|| last.get("tiff").is_some_and(|v| v == true), |f| f == FormatArg::Tiff);
-    let how = Pictures { stage: far, tiff, part, mark, overlay: false };
+    let how = Pictures { stage: far, tiff, part, mark, ..Pictures::default() };
     how.check()?;
     if stage.is_some() || format.is_some() {
         last.insert("stage".into(), serde_json::json!(far));
