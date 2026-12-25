@@ -11,8 +11,8 @@ const stepOf = id => s.plan.steps.find(x => x.id === id) ?? {};
 const lacking = () => [s.extras.copies.filter(c => !c.current).length, !!s.extras.files && !s.extras.files.current];
 const copiesAndFiles = () => { const [c, f] = lacking(); return c && f ? `${c === 1 ? 'copy' : 'copies'} and files` : f ? 'files' : c === 1 ? 'copy' : 'copies'; };
 
-/** The video has not all that was decided since. Without any frame there is nothing to make of it. */
-const behind = () => s.plan.todo || !kept().length;
+/** The video itself has not all that was decided since; a copy that lacks is another thing. Without any frame there is nothing to make of it. */
+const behind = () => s.plan.steps.some(x => x.todo && x.id !== 'more') || !kept().length;
 /** What is decided but not in the video yet, by the station where that was. */
 function news() {
   const n = {}; if (!s?.video) return n;

@@ -73,7 +73,7 @@ new ResizeObserver(() => { if (!s) return; paint(); timeline(); if (tab === 'loo
 async function begin() {
   try {
     mem = await call('remember'); if (RATES.some(r => r[0] === mem.rate)) rate = mem.rate;
-    await loadDays(); await poll();
+    await loadDays(); work = await call('work'); await poll(); // what ended before is no news
     const d = days?.find(d => d.date === mem.day && d.session);
     if (d && !(d.state === 'done' && days.some(d => d.state === 'new'))) return await open(d.date, true);
   } catch (e) { fail(e); }
