@@ -35,7 +35,7 @@ function settingRows() {
       say('A process icon of yours can color every frame. You choose it in Look.')], ask('pixinsight', 'program', 'Choose PixInsight'), pixinsight.chosen && clear('pixinsight', 'Find it again')),
     ffmpeg.own ? row(true, 'ffmpeg', ', makes the video file', say('Comes with SunLapse.')) : program('ffmpeg', ffmpeg, 'ffmpeg', ', makes the video file', ffmpeg.state !== 'ok' && say('It was not found, and no video can be made without it.', 'amber')),
     row(null, 'New versions', '', [updates(), say('GitHub is asked when SunLapse starts, and once a day. Nothing is installed before you say so.')]),
-    row(null, 'Help in the window', '', el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: mem.guide !== false, data: { id: 'set guide' }, onchange: e => { keep('guide', e.target.checked ? null : false); guide(); } }), 'Say what to do next, in the line below the path')));
+    row(null, 'Help in the window', '', el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: mem.guide !== false, data: { id: 'set guide' }, onchange: e => { keep('guide', e.target.checked ? null : false); path(); guide(); } }), 'Show the way: what to do now, and the buttons back and on')));
   $('set-file').textContent = `Kept in ${conf.file}`; $('set-file').title = conf.file;
 }
 /** The programs to open pictures with: those that were found, and the one that was chosen. The first one found is taken when nobody chooses. */

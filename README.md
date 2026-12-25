@@ -33,7 +33,7 @@ Planets are new. They were tried on Jupiter and Saturn, the Moon on one evening,
 ## Look first
 
 - **Play the day** and press `X` on a frame that disturbs you. Frames that were left out, or look worse than the others, are listed with the reason.
-- **Always know what comes next.** A path leads from the frames over the look to the finished video, and a line says what to do. You can go back to each step at any time.
+- **Always know the way.** A path in colors leads from the frames over the look to the finished video. One bright button leads on, another one back, and *Show me* explains what is on the screen.
 - **See every pixel** of any frame, as it will be in the video, before anything is made.
 - **Change your mind.** After a change, SunLapse shows what will be made again and how long it takes. The rest stays.
 - **Alt-azimuth mount?** With the whole Sun in the picture, the turning of the field over the day is measured and taken back. *This is new, and was only tried on artificial pictures; if you have such a day, please [tell](https://github.com/skyctl-space/sunlapse/issues) how it went.*

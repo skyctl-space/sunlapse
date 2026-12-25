@@ -25,8 +25,8 @@ function refresh() {
   const b = document.body; b.dataset.screen = s || opening ? 'day' : 'list'; b.dataset.tab = tab; b.toggleAttribute('data-opening', !s && !!opening);
   bar(); path(); guide();
   if (!s) { $('panel').replaceChildren(); built = ''; if (opening) paint(); else home(); return; }
-  panel(); tools(); foot(); if (playing) return;
-  show(); see(); draft(); tryStack();
+  panel(); tools(); foot(); if (playing) return meet();
+  show(); see(); draft(); tryStack(); meet();
   const now = { tab, frame: s.frames[at].name }; if (same(mem.places?.[s.date], now)) return;
   const { [s.date]: _, ...rest } = mem.places ?? {}; keep('places', Object.fromEntries([...Object.entries(rest).slice(-39), [s.date, now]])); // for the next time
 }
@@ -57,6 +57,7 @@ addEventListener('keydown', e => {
   if (key in moves) return did(() => go(moves[key](), e.shiftKey && tab !== 'done'));
   if (key === ' ') { if (on.tagName === 'BUTTON' && on.id !== 'play' || on.type === 'checkbox' || on.tagName === 'SUMMARY') return; return did(() => { if (!e.repeat) play(!playing); }); }
   if (key >= '1' && key <= '5') return did(() => station(stations()[key - 1]));
+  if (key === 'h' || key === '?') return did(() => tour());
   if (key === 'z') return did(() => zoomTo(zoom ? 0 : 1, pic.last));
   if ('+=-_'.includes(key)) return did(() => closer(key === '-' || key === '_' ? .8 : 1.25, pic.last));
   if (key === '0') return did(() => cropping() ? cropBy(0) : zoomTo(0));

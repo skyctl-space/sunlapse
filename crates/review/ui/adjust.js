@@ -23,7 +23,7 @@ function touched(what) {
   unsaved = true; words = what;
   if (showing !== 'processed' && showing !== 'calibrated') showing = 'processed';
   if (compare === 'old') compare = 'new';
-  sync(); path(); tools(); foot(); nudge(); later();
+  sync(); path(); guide(); tools(); foot(); nudge(); later();
 }
 /** Moves one of the five sliders. What they make of the look it began with is worked out by the Rust side. */
 function dial(id, v, what) {

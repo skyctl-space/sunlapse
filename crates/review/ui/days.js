@@ -79,10 +79,10 @@ function whereTo() {
   return to && el('div', { className: 'where-to' }, el('p', { className: tight ? 'amber' : 'soft' }, 'The videos, and all that they are made of, go to ', el('b', { className: 'path', textContent: to.path }), to.free != null ? `, where ${bytes(to.free)} are free. ${tight ? 'A day of 400 pictures needs 10 GB: choose another place.' : 'A day of 400 pictures needs about 10 GB.'}` : '.'), flat('Change…', 'place', () => chooseHome()));
 }
 function hello() {
-  return el('div', { className: 'hello' }, el('h2', { textContent: 'Where are your pictures?' }),
+  return el('div', { className: 'hello first' }, el('h2', { textContent: 'Where are your pictures?' }),
     el('button', { className: 'pri big', data: { id: 'folder' }, onclick: () => openFolder() }, icon('folder'), el('span', {}, el('b', { textContent: 'Open a folder…' }), el('small', { textContent: OPENS }))),
     el('button', { className: 'big', data: { id: 'skyctl' }, onclick: () => skyctl() }, icon('folder'), el('span', {}, el('b', { textContent: 'I record with SkyCtl…' }), el('small', { textContent: 'Choose its folder once, then its days appear here by themselves' }))),
-    text('Your pictures are only read, never changed.', 'soft'), whereTo());
+    text('Your pictures are only read, never changed.', 'soft'), whereTo(), el('h3', { textContent: 'How it goes' }), wayThere());
 }
 const chooseHome = attempt(async () => { const p = await pickPath('folder', 'Choose where the videos and working files go'); if (p) { conf = await call('set', { key: 'sessions', value: p }); await loadDays(); } });
 const skyctl = attempt(async () => { const p = await pickPath('folder', 'Choose SkyCtl’s data folder'); if (p) { conf = await call('set', { key: 'source', value: p }); await loadDays(); } });

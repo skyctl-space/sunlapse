@@ -16,7 +16,7 @@ const cutNow = () => copyNow() ?? (active === 'files' ? wants.files?.part ?? nul
 const cropping = () => tab === 'video' && !!s && !!(cutNow() || marked());
 function wanted(what, f) {
   if (playing) play(false);
-  f(wants); loose = true; wantWords = what; sync(); paint(); path(); laterCopies();
+  f(wants); loose = true; wantWords = what; sync(); paint(); path(); guide(); laterCopies();
 }
 const editCopy = f => wanted(active === 'files' ? 'the files' : 'the copy', () => f(copyNow() ?? wants.files));
 const editCut = f => wanted(active === 'files' ? 'the files' : 'the copy', () => f(cutNow()));
@@ -36,7 +36,7 @@ function addCopy(c) { carry = false; wanted('the copy', w => { w.copies.push(c);
 function removeCopy(i) { wanted('the copy', w => { w.copies.splice(i, 1); active = active === i ? w.copies.length ? Math.min(i, w.copies.length - 1) : null : active > i ? active - 1 : active; }); built = ''; panel(); refresh(); }
 const openCopy = i => { active = i; built = ''; panel(); refresh(); };
 let pace = null;                                           // the speed from before the slider moved
-const setPace = v => { pace ??= s.fps; s.fps = v; sync(); path(); clearTimeout(setPace.timer); setPace.timer = setTimeout(savePace, 500); };
+const setPace = v => { pace ??= s.fps; s.fps = v; sync(); path(); guide(); clearTimeout(setPace.timer); setPace.timer = setTimeout(savePace, 500); };
 const savePace = attempt(async () => {
   const old = pace, fps = s?.fps; pace = null; if (old == null || old === fps) return;
   await change('speed', { fps }); did('the speed', () => change('speed', { fps: old })); refresh();

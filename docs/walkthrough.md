@@ -22,7 +22,9 @@ Dark, cloudy and patchy frames are already out, and the frames after the meridia
 
 If something else disturbs you, press Space to stop, find the frame with the arrow keys, and press `X`.
 
-The line at the top always says what comes next. Press **Next: Look**.
+The line at the top always says what to do now, and the bright button at its right end leads on. *Back*, at the left end, leads back, and nothing is lost by it. If you wonder what a button is for, press **Show me**.
+
+Press **Next: Look**.
 
 ## 3. Choose a look
 
@@ -47,7 +49,7 @@ Drag the bright frame to the part you want, and drag its corners to zoom. You ca
 
 ## 5. Make the video
 
-Press **Make the video**. 400 frames take about five minutes on a recent Mac. It asks nothing more, and you can go on looking around, or have a coffee.
+Press **Make the video**, the yellow button. 400 frames take about five minutes on a recent Mac. It asks nothing more, and you can go on looking around, or have a coffee.
 
 ## 6. Finished
 

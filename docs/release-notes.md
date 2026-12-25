@@ -1,14 +1,20 @@
-**Go on with your pictures in PixInsight or any other program.** *Export* now also makes a folder with every frame, or one still.
+**A new window. You look first, then SunLapse works.** A small draft of your whole day plays after a few seconds. On it you leave out what disturbs you and choose a look. Then one button makes the video, and asks nothing more.
 
-- **Pictures** is a new folder with every frame of the video, in order. **One still** is the frame on the screen, and it opens in PixInsight with one click.
-- **You choose how far they are made:** aligned and linear, sharpened, or finished with their color.
-- **Nothing is lost on the way.** They are FITS files with 32 bits and all their headers, or TIFF with 16, in the size they were recorded, whole or a part of them. [More about the files](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#pictures-for-pixinsight-and-other-programs).
+- **A path in colors shows the way.** *Frames*, *Look*, *Video*, *Finished*: one bright button always leads on, another one leads back, and going back loses nothing. **Show me** points at the buttons and tells what they do. It opens by itself the first time.
+- **A look with one click.** Start with a small picture of your own day in one of several colors, then move five sliders. Every single setting is still there, in *All settings for the look*.
+- **Change your mind at any time.** SunLapse tells what will be made again and how long it takes. The rest stays.
+- **Copies in the same go.** Tick a copy for a phone, a post or a television before you start, and it is made together with the video. So are the files for other programs.
 
-**The Sun with its prominences, from a real recording.** Beta 5 could put the two exposures of SkyCtl's *+ Prominence* together, but had seen few real ones. Now a real recording went through it, and it came out well. [How to record them](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#several-exposures).
+**Measure, with the Earth for scale.** Put the Earth beside a prominence, measure its height, the length of a filament or the area of a spot, or lay a grid over the Sun or the Moon. A mark stays on its spot while the Sun turns. Copies and single pictures can show all of it. [How to measure](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#measuring).
 
-Do you come from beta 4 or earlier? [Beta 5](https://github.com/skyctl-space/sunlapse/releases/tag/v1.0.0-beta.5) brought a lot: own adjustments outside the disc, sharper planets, and stacks from your videos.
+**Also new**
 
-**If you have an earlier beta,** press *Get 1.0 beta 6* at the top of the window. It loads and installs this version, and starts again. Your days and settings stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
+- The Sun, the Moon and each planet of a night are days of their own in the list.
+- Videos of a planet: you look through the night first, and only the videos you keep are stacked (on a Mac).
+- Single pictures open in PixInsight, Siril, or any program you choose in *Settings*.
+- While you still record, new pictures are taken in within a second or two.
+
+**If you have an earlier beta,** press *Get 1.0 beta 7* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
 
 | Your computer | File |
 |---|---|
@@ -19,6 +25,6 @@ The files are not signed with a paid certificate, so the system warns you the fi
 
 Works on Windows in the automatic tests. **Nobody has made a whole video there yet.**
 
-New to SunLapse? [Your first timelapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md) goes through a day step by step.
+New to SunLapse? [Your first timelapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md) goes through a day step by step. Tell [what was hard to find](https://github.com/skyctl-space/sunlapse/issues): this window is new, and that helps most.
 
 ffmpeg is inside, under the GPL, version 3. The file `licences/ffmpeg.txt` in the app tells where it is from and where its source is.

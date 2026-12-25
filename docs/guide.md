@@ -36,7 +36,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 
 You look first, then SunLapse works. Choose a day from the list and press *Open*. After some seconds you see a small, moving draft of the whole day, aligned and in color. On it you decide everything. Then one button makes the video, which takes about five minutes for 400 frames on a recent Mac and asks nothing more.
 
-**The path** at the top has a station for each decision. Go to them in any order, and back again whenever you like. None of them has to be visited.
+**The path** at the top has a station for each decision, each with its number and color. Go to them in any order, and back again whenever you like. None of them has to be visited.
 
 | Station | What you decide there |
 |---|---|
@@ -46,9 +46,15 @@ You look first, then SunLapse works. Choose a day from the list and press *Open*
 | Video | its speed, copies in other sizes, and the frames as files |
 | Finished | the finished video, and what was made with it |
 
-**The line below it** says what comes next. *Settings* has a switch for it.
+**The line below it** says what to do now. At its right end, one bright button always leads on: to the next station, and from *Video* it makes the video. At its left end, *Back* leads back. Going back changes nothing. A button has the color of the station it leads to.
 
-**The bright button** makes everything that is missing: *Make the video*, and later *Update the video*. Beside the line you see what that is, and how long each part takes. After a change of a finished day, a blue dot marks the station where something is not in the video yet, and only what depends on it is made again.
+**Show me,** or `H`, explains the station you are at, with notes that point at the buttons. It opens by itself the first time you come to a station; any click closes it. *Help and keys* shows the whole way in four pictures.
+
+![Look, with notes that point at the looks, the sliders, the frames to check, the buttons on the picture, and the ways back and on](images/show.jpg)
+
+*Settings*, *Help in the window*, switches the line and the notes off. Then the button that makes the video is in the path.
+
+**Make the video** makes everything that is missing, and later *Update the video* does the same. Beside it you see what that is, and how long each part takes. If you need no more decisions, *Make it now* starts it from any station before. After a change of a finished day, a dot marks the station where something is not in the video yet, and only what depends on it is made again.
 
 **While it works** you can go on looking around, or open another day that was open before; a new one has to wait. What you change meanwhile goes into the next video. *Stop* keeps what is finished, and the next start goes on from there.
 
@@ -216,6 +222,7 @@ Taking back a frame in which the mount had moved makes the whole picture smaller
 | N, Shift + N | the next problem, the one before |
 | S | the sharpest, a typical and the poorest frame |
 | 1 to 5 | the stations of the path |
+| H | what is what on the screen |
 | Z, or a double click | every pixel, or the whole picture |
 | + and − | closer, away |
 | 0 | the whole picture |
