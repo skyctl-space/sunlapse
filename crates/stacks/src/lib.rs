@@ -5,6 +5,7 @@
 //! change the numbers here: change them in SkyCtl and copy the files again.
 #![allow(clippy::all)]
 
+pub mod colour;
 pub mod fits;
 mod image;
 pub mod measure;

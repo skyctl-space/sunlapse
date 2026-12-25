@@ -28,7 +28,7 @@ The days that SkyCtl recorded are found by themselves, the Sun, the Moon and pla
 
 *One of 400 frames, the stack of the sharpest 80, and the finished picture from the [timelapse of that night](https://skyctl.space/sunlapse/#planets), 24 December 2026.*
 
-Planets are new. They were tried on Jupiter and Saturn, the Moon on one evening, and eclipses only on drawn pictures, so please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.
+Planets are new. They were tried on Jupiter and Saturn, the Moon on one evening, an eclipse of the Sun on the one of 14 October 2023, and eclipses of the Moon only on drawn pictures, so please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes with yours.
 
 ## Look first
 

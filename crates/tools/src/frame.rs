@@ -66,7 +66,7 @@ pub fn write(s: &Session, f: &Frame, c: Option<&Canvas>, work: &Path, to: &Path)
     anyhow::ensure!(f.source.is_file(), "the stack of this frame is not there ({}). Is its drive connected?", f.source.display());
     let c = c.with_context(|| format!("{}'s edge was not found in the frames of this day", s.subject.called()))?;
     let prepared = work.join("prepared.fits");
-    fits::write_prepared_with(&f.source, &f.more, &prepared, f.rotate, s.light.gain(&f.quality))?;
+    fits::write_frame(f, &prepared, s.light.gain(&f.quality))?;
     let of = s.frames.iter().position(|x| x.name == f.name).context("there is no such frame")?;
     let others = neighbors(s, of).len() - 1;
     if others == 0 {
@@ -85,6 +85,6 @@ fn laid(s: &Session, f: &Frame, c: &Canvas) -> Result<Vec<f32>> {
         "This frame cannot be shown with the new settings: its stack is not there ({}). Is its drive connected?",
         f.source.display()
     );
-    let (w, h, d) = fits::read_prepared(&f.source, &f.more, f.rotate, s.light.gain(&f.quality))?;
+    let (w, h, d) = fits::read_frame(f, s.light.gain(&f.quality))?;
     c.lay(s, f, 1, (w, h, &d)).with_context(|| format!("{}'s edge was not found in this frame", s.subject.called()))
 }

@@ -98,7 +98,7 @@ fn make(s: &Session) -> Result<Vec<u8>> {
         let i = ImageReader::open(&made)?.with_guessed_format()?.decode()?.into_rgb8();
         encode(&narrow(&i, WIDTH as u32), 84)?
     } else if f.source.is_file() {
-        let (w, h, d) = fits::read_prepared(&f.source, &f.more, f.rotate, s.light.gain(&f.quality))?;
+        let (w, h, d) = fits::read_frame(f, s.light.gain(&f.quality))?;
         let k = (w / WIDTH).max(1);
         let (w, h, d) = shrink((w, h, &d), k);
         let disc = s.round_in_stack(f).map(|r| sunlapse_develop::Round { x: r.x / k as f64, y: r.y / k as f64, r: r.r / k as f64 });

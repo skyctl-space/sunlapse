@@ -178,6 +178,9 @@ enum Command {
         /// Whether red and blue are laid on green, which the air pulls apart (default: true)
         #[arg(long)]
         join_colors: Option<bool>,
+        /// Whether the whole pictures are used, also when the Sun or the Moon is small in them (default: false, only the part around it)
+        #[arg(long)]
+        whole: Option<bool>,
         /// Average each picture of a planet with those up to so many minutes before and after it; 0 leaves them alone
         #[arg(long, value_name = "MINUTES")]
         average: Option<f64>,
@@ -505,7 +508,23 @@ fn real_main() -> Result<()> {
     let events = |e: Event| printer.event(e);
     let p = Pipeline { config: &config, events: &events, stop: &NEVER };
     match Cli::parse().command {
-        Command::Run { day, folder, sort, minutes, subject, source, target, orient, rotate_after, derotate, join_colors, average, from, fps } => {
+        Command::Run {
+            day,
+            folder,
+            sort,
+            minutes,
+            subject,
+            source,
+            target,
+            orient,
+            rotate_after,
+            derotate,
+            join_colors,
+            whole,
+            average,
+            from,
+            fps,
+        } => {
             let mut folder = folder.map(|f| absolute(&f)).transpose()?;
             if let Some(f) = folder.as_mut().filter(|f| videos::has_only_videos(f)) {
                 // the second time with what was found or chosen the first time
@@ -572,6 +591,9 @@ fn real_main() -> Result<()> {
             }
             if let Some(j) = join_colors {
                 s.rules.join_colors = j;
+            }
+            if let Some(w) = whole {
+                s.use_whole(w);
             }
             if let Some(m) = average {
                 s.set_average(m)?;

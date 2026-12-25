@@ -91,6 +91,7 @@ On the command line, `sunlapse run 2026-12-22` makes a day at once, with the adj
 
 - **Files:** FITS, TIFF or PNG with 8, 16 or 32 bits, all in the folder itself. Folders inside it are not looked at.
 - **Monochrome or in color.** A picture with three equal color planes counts as monochrome.
+- **Single raw frames of a color camera** get their colors, if the header of the FITS file names the pattern of the filters (`BAYERPAT`). When all pixels see the same, the picture stays monochrome, whatever the header says.
 - **The edge of the Sun or the Moon has to be in the picture,** because the frames are aligned on it; a planet has to be there as a whole. Close-ups of the surface do not work yet.
 - **Not sharpened,** if you have the choice, because that is done here. AutoStakkert's `_conv` copies are passed over when the plain ones are there too.
 
@@ -146,9 +147,11 @@ What the pictures show is guessed from the names of the folder and the files, su
 
 | Pictures of | Aligned on | |
 |---|---|---|
-| the Sun | its edge | A partial eclipse is noticed by itself: the Moon in front does not disturb the alignment |
+| the Sun | its edge | An eclipse is noticed by itself: the Moon in front does not disturb the alignment. A frame is then compared with the ones around it, so a single cloud is left out, but not a long stretch of thin haze |
 | the Moon | the bright part of its edge | A frame is only compared with the ones around it. So clouds are left out, but not a lunar eclipse, and the shadow stays as dark as it was |
 | a planet | its outline, with rings or a phase | The whole planet has to be in every picture, at least 15 pixels wide |
+
+**A small Sun or Moon in a large sky,** as with a short telescope, is framed for you: only the part around it is used. It is larger in the video, and everything is quicker. *All settings for frames* has a button for the whole pictures; on the command line it is `--whole true`.
 
 A new day of the Sun or the Moon starts with the settings of the last one of the same kind, or else with mild sharpening. So does a planet, if the one before was about as large in the picture. Otherwise a planet starts with settings made for its size:
 
@@ -162,7 +165,7 @@ A new day of the Sun or the Moon starts with the settings of the last one of the
 
 On the command line it is `sunlapse run --folder FOLDER --subject moon` (or `sun`, or `planet`).
 
-> This was tried on real stacks of Saturn and Jupiter. Mars and Venus have a bright, hard edge that shows rings sooner: start with less deconvolution there. The Moon was tried on 62 stacks of one evening, with a part of its edge in the picture; eclipses only on drawn pictures. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
+> This was tried on real stacks of Saturn and Jupiter. Mars and Venus have a bright, hard edge that shows rings sooner: start with less deconvolution there. The Moon was tried on 62 stacks of one evening, with a part of its edge in the picture. An eclipse of the Sun was tried on the 734 raw color frames of one, of 14 October 2023; eclipses of the Moon only on drawn pictures. In an eclipse, clouds that cover only a part of the Sun are often not noticed: leave those frames out with `X`. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does with yours.
 
 ### Several exposures
 

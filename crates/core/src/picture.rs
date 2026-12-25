@@ -2,6 +2,7 @@
 //! A color picture has its red, green and blue planes one after the other.
 
 use crate::fits;
+use crate::part::Cut;
 use anyhow::{bail, ensure, Context, Result};
 use std::path::Path;
 
@@ -36,18 +37,33 @@ pub fn grey(n: usize, d: Vec<f32>) -> Vec<f32> {
     d
 }
 
+/// The width, the height, and the values of a picture.
+pub type Pixels = (usize, usize, Vec<f32>);
+
 /// The same with the color: `width x height` values, or three times as many.
 pub fn read_all(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
+    read_part(p, &|_, _, _| None).map(|r| r.0)
+}
+
+/// The same of a part of the picture, and which one that is.
+pub fn read_part(p: &Path, choose: fits::Choose) -> Result<(Pixels, Option<Cut>)> {
+    let whole = |r: Result<Pixels>| {
+        let (w, h, d) = r?;
+        Ok(match d.get(..w * h).and_then(|first| choose(w, h, first)) {
+            Some(c) => ((c.w, c.h, c.take((w, h), &d)), Some(c)),
+            None => ((w, h, d), None),
+        })
+    };
     let r = match rank(p) {
-        Some(r) if r < FITS => fits::read(p),
-        Some(r) if ENDS[r] == "png" => png(p),
-        Some(_) => tiff(p),
+        Some(r) if r < FITS => fits::read_part(p, choose),
+        Some(r) if ENDS[r] == "png" => whole(png(p)),
+        Some(_) => whole(tiff(p)),
         None => bail!("not a FITS, TIFF or PNG file"),
     };
-    let (w, h, mut d) = r?;
+    let ((w, h, mut d), cut) = r?;
     ensure!(w > 0 && h > 0 && (d.len() == w * h || d.len() == 3 * w * h), "the file has another number of pixels than it says");
     d.iter_mut().filter(|v| !v.is_finite()).for_each(|v| *v = 0.0);
-    Ok((w, h, d))
+    Ok(((w, h, d), cut))
 }
 
 /// Writes a PNG with 8 bits: colors, or with transparency as well when there are four values for each pixel.

@@ -22,6 +22,7 @@ use std::time::Instant;
 use sunlapse_core::folder::{self, is_day, is_name, Sort};
 use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::overlay::Laid;
+use sunlapse_core::part;
 use sunlapse_core::scan::{self, Derotate};
 use sunlapse_core::session::{Frame, Session, Stage, Verdict};
 use sunlapse_core::space;
@@ -158,6 +159,15 @@ impl Review {
                     ensure!(!on || scan::span(&s.frames) > 0.0, "no turning field was measured on this day");
                     ensure!(!on || scan::is_whole(&s.frames), "only pictures with the whole disc can be turned back");
                     s.rules.derotate = if on { Derotate::On } else { Derotate::Off };
+                    Ok(())
+                })
+            }
+            // whether the pictures are used as they were recorded, or only the part around a small disc
+            "whole" => {
+                let on = a["on"].as_bool().context("on or off?")?;
+                self.change(date()?, |s| {
+                    ensure!(part::is_small(&s.frames), "{} is not small in the pictures of this day", s.subject.called());
+                    s.use_whole(on);
                     Ok(())
                 })
             }
@@ -851,6 +861,7 @@ impl Review {
                 .map(|(n, made, f)| json!({ "folder": f, "count": n, "ways": videos::ways(), "how": made.as_ref().map(|m| m.how), "scores": made.map(|m| m.scores) })),
             "size": { "now": now, "aligned": then, "stack": s.frames.first().map(|f| f.size) }, "realign_gain": s.realign_gain(),
             "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns(), "can": scan::is_whole(&s.frames) },
+            "small": part::is_small(&s.frames).then(|| json!({ "whole": s.rules.whole, "of": s.frames.first().map(|f| f.part.map_or(f.size, |p| p.of)) })),
             "colors": s.colors_apart().map(|a| json!({ "red": a[0], "blue": a[1], "joined": s.rules.join_colors })),
             "average": (s.subject == Subject::Planet).then(|| json!({ "minutes": s.averages().unwrap_or(0.0), "turning": s.turning.is_some() })),
             "sharpest": s.by_sharpness(), "tune_on": s.to_tune_on(),
@@ -1119,6 +1130,7 @@ mod tests {
             roll: 0.0,
             apart: None,
             way: None,
+            part: None,
             verdict: if i == 1 { Verdict::auto("dark: level 10 %".into()) } else { Verdict::keep() },
         };
         let scan = Scan { frames: (0..4).map(frame).collect(), ..Scan::default() };

@@ -17,7 +17,7 @@ use sunlapse_core::looks::{self, Settings};
 use sunlapse_core::scan::Aligner;
 use sunlapse_core::session::{self, Frame, InVideo, Session, Stage, TRIES};
 use sunlapse_core::start::{self, Pair, Start, LAST, OWN};
-use sunlapse_core::{fits, folder, scan, space};
+use sunlapse_core::{fits, folder, many, scan, space};
 use sunlapse_develop::{Color, Kind};
 
 /// How often a long stage writes down which frames are finished, for the case that the program ends without a word.
@@ -328,6 +328,7 @@ impl Pipeline<'_> {
 
     pub(crate) fn blink(&self, s: &mut Session) -> Result<()> {
         let pixels: f64 = s.kept().map(|f| f.size.area()).sum();
+        let pixels = if s.colored { 3.0 * pixels } else { pixels };
         let (need, free) = ((pixels * 11.0) as u64 + (1 << 30), fs4::available_space(&s.dir).context("cannot read the free space")?);
         ensure!(free > need, "{} needs about {} GB and the drive has {} GB free", s.dir.display(), need >> 30, free >> 30);
         // a restored frame needs only its own copy; the others are there already
@@ -345,13 +346,20 @@ impl Pipeline<'_> {
         }
         let done = AtomicUsize::new(0);
         let written = Mutex::new(before.clone());
-        let r = todo.par_iter().try_for_each(|f| {
+        let at_once = many::at_once(todo.first().map(|f| &f.source));
+        let failed = AtomicBool::new(false);
+        let r = many::each(&todo, at_once, |f| {
             go_on(self.stop)?;
-            fits::write_prepared_with(&f.source, &f.more, &s.path(Stage::Blink, &f.name), f.rotate, s.light.gain(&f.quality))?;
+            if failed.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let made = fits::write_frame(f, &s.path(Stage::Blink, &f.name), s.light.gain(&f.quality));
+            made.inspect_err(|_| failed.store(true, Ordering::Relaxed))?;
             (self.events)(Event::Progress(Stage::Blink, 0.5 + 0.5 * (done.fetch_add(1, Ordering::Relaxed) + 1) as f64 / todo.len() as f64));
             written.lock().unwrap_or_else(|e| e.into_inner()).insert(f.name.clone());
             anyhow::Ok(())
         });
+        let r = r.into_iter().collect();
         s.set_done(Stage::Blink, written.into_inner().unwrap_or_else(|e| e.into_inner()));
         r
     }
@@ -606,6 +614,7 @@ mod tests {
             roll: 0.0,
             apart: None,
             way: None,
+            part: None,
             verdict: Verdict::keep(),
         };
         let scan = Scan { frames: (0..40).map(frame).collect(), ..Scan::default() };

@@ -66,7 +66,7 @@ fn whole(s: &Session, f: &Frame, canvas: Option<&Canvas>) -> Result<(Option<Roun
         return Ok((sun.then_some(c.round(1)), frame::aligned(s, f, c)?));
     }
     ensure!(f.source.is_file(), "This frame cannot be shown: its stack is not there ({}). Is its drive connected?", f.source.display());
-    Ok((s.round_in_stack(f), fits::read_prepared(&f.source, &f.more, f.rotate, s.light.gain(&f.quality))?))
+    Ok((s.round_in_stack(f), fits::read_frame(f, s.light.gain(&f.quality))?))
 }
 
 /// The sharpened picture of a frame with the settings in use, every pixel: from its file, or made now.

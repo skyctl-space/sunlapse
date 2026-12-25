@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use sunlapse_core::canvas::{shrink, Canvas};
 use sunlapse_core::fits;
 use sunlapse_core::session::{fingerprint, Frame, Session, Stage};
-use sunlapse_core::subject::Subject;
+use sunlapse_core::subject::{self, Subject};
 use sunlapse_develop::{scaled, Color, Round, Sharpening};
 use sunlapse_tools::frame::{mean, neighbors};
 
@@ -172,7 +172,7 @@ fn order(s: &Session, at: usize) -> Vec<usize> {
 
 fn read(s: &Session, f: &Frame, canvas: Option<&Canvas>, k: usize) -> Result<Small> {
     if f.source.is_file() {
-        let (w, h, d) = fits::read_prepared(&f.source, &f.more, f.rotate, s.light.gain(&f.quality))?;
+        let (w, h, d) = fits::read_frame(f, s.light.gain(&f.quality))?;
         return Ok(Small::new(shrink((w, h, &d), k), false));
     }
     let file = s.path(Stage::Align, &f.name);
@@ -428,11 +428,12 @@ impl Drafts {
             }
         };
         let order = order(s, at);
+        let like = sunlapse_core::many::at_once(s.frames.first().map(|f| &f.source));
         if s.averages().is_some() {
-            self.each(&order, &get);
-            self.each(&order, &make);
+            self.each(&order, like, &get);
+            self.each(&order, like, &make);
         } else {
-            self.each(&order, &|i| {
+            self.each(&order, like, &|i| {
                 get(i);
                 make(i);
             });
@@ -443,9 +444,11 @@ impl Drafts {
     }
 
     /// Does something for all frames in this order, on most of the processor: the window and a look at one frame need the rest.
-    fn each(&self, all: &[usize], f: &(dyn Fn(usize) + Sync)) {
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).max(1);
-        let pool = self.pool.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok());
+    /// No more than `like` at the same time: large pictures would not all be in the memory.
+    fn each(&self, all: &[usize], like: usize, f: &(dyn Fn(usize) + Sync)) {
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).max(1);
+        let pool = self.pool.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(cores).build().ok());
+        let threads = cores.min(like);
         let next = AtomicUsize::new(0);
         let go = || {
             while let Some(i) = all.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -469,19 +472,25 @@ impl Drafts {
         Ok(p.to_vec())
     }
 
-    /// The whole small stack of a frame, as it was recorded.
+    /// The whole small stack of a frame, as it was recorded, but without the green of a color camera.
     pub fn small(&self, date: &str, frame: &str) -> Result<Vec<u8>> {
-        let p = {
+        let (p, balance) = {
             let day = self.lock();
             let d = day.as_ref().filter(|d| d.date == date).context("this draft is gone")?;
             let i = d.session.frames.iter().position(|f| f.name == frame).context("there is no such frame")?;
             match &d.small[i] {
-                Some(Ok(p)) => p.clone(),
+                Some(Ok(p)) => (p.clone(), d.session.balance.unwrap_or([1.0; 3])),
                 Some(Err(e)) => anyhow::bail!("{e}"),
                 None => anyhow::bail!("this picture is not made yet"),
             }
         };
-        jpeg(Color::natural().apply(&p.pixels(), p.w, p.h), p.w, QUALITY)
+        let d = p.pixels();
+        let mut color = Color { balance: balance.map(|v| v as f32), ..Color::natural() };
+        if d.len() == 3 * p.w * p.h {
+            // or the balance would give a dark frame a red sky
+            color.sky = [0, 1, 2].map(|c| subject::sky(&d[c * p.w * p.h..][..p.w * p.h]));
+        }
+        jpeg(color.apply(&d, p.w, p.h), p.w, QUALITY)
     }
 
     /// The small aligned picture of a frame, for trying adjustments on it.

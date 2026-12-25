@@ -2,7 +2,9 @@
 
 use crate::crop::{self, Point, Size};
 use crate::folder::{self, Pictures, Sort};
+use crate::many;
 use crate::orient::{self, Halves, Small, Verdict as Match};
+use crate::part;
 use crate::picture;
 use crate::session::{Disc, Exposure, Frame, Quality, Verdict};
 use crate::subject::{self, Part, Subject, Turning};
@@ -61,6 +63,9 @@ pub struct Rules {
     pub derotate: Derotate,
     /// Lay red and blue on green, which the air pulls apart (ADR 0022).
     pub join_colors: bool,
+    /// Use the pictures as they were recorded, also when the disc is small in them (see `part`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
     /// Average each picture with those taken up to so many minutes before and after it, with a planet's rotation taken out (ADR 0024).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub average: Option<f64>,
@@ -88,6 +93,7 @@ impl Default for Rules {
             rotate_after: None,
             derotate: Derotate::Auto,
             join_colors: true,
+            whole: false,
             average: None,
             discard: ["dark", "dim", "patchy"].map(String::from).to_vec(),
             crop_budget: 0.01,
@@ -243,10 +249,14 @@ struct Read {
     halves: Option<Halves>,
     /// The brightness near the Sun's edge, and how many degrees of it are missing.
     rim: Option<(f64, usize)>,
+    /// The measures of what is left of the Sun, when a part of its edge is missing.
+    left: Option<Measure>,
 }
 
 /// A picture made smaller by averaging `k` x `k` pixels. Hundreds of them are kept, so each value has 16 bits, in parts of `most`.
 struct Reduced {
+    /// Where its first pixel is in the whole picture.
+    at: (f64, f64),
     k: usize,
     w: usize,
     h: usize,
@@ -255,12 +265,12 @@ struct Reduced {
 }
 
 impl Reduced {
-    fn new(w: usize, h: usize, d: &[f32], k: usize) -> Reduced {
+    fn new(w: usize, h: usize, d: &[f32], k: usize, at: (f64, f64)) -> Reduced {
         let (sw, sh) = (w / k, h / k);
         let mean = |i: usize| (0..k).map(|y| d[(i / sw * k + y) * w + i % sw * k..][..k].iter().sum::<f32>()).sum::<f32>() / (k * k) as f32;
         let data: Vec<f32> = (0..sw * sh).map(mean).collect();
         let most = data.iter().copied().filter(|v| v.is_finite()).fold(f32::MIN_POSITIVE, f32::max);
-        Reduced { k, w: sw, h: sh, most, data: data.into_iter().map(|v| (v / most * 65535.0).round() as u16).collect() }
+        Reduced { at, k, w: sw, h: sh, most, data: data.into_iter().map(|v| (v / most * 65535.0).round() as u16).collect() }
     }
 
     fn data(&self) -> Vec<f32> {
@@ -270,13 +280,13 @@ impl Reduced {
     /// The features of the disc at this place of the large picture.
     fn disc(&self, d: Disc) -> disc_roll::Disc {
         let at = |v: f64| (v - (self.k - 1) as f64 / 2.0) / self.k as f64;
-        disc_roll::Disc::new(self.w, self.h, &self.data(), at(d.x), at(d.y), d.r / self.k as f64)
+        disc_roll::Disc::new(self.w, self.h, &self.data(), at(d.x - self.at.0), at(d.y - self.at.1), d.r / self.k as f64)
     }
 
     /// The same for a disc that is not in the picture as a whole.
     fn part(&self, d: Disc, turned: bool) -> Option<disc_roll::part::Part> {
         let at = |v: f64| (v - (self.k - 1) as f64 / 2.0) / self.k as f64;
-        disc_roll::part::Part::new((self.w, self.h), &self.data(), (at(d.x), at(d.y), d.r / self.k as f64), turned)
+        disc_roll::part::Part::new((self.w, self.h), &self.data(), (at(d.x - self.at.0), at(d.y - self.at.1), d.r / self.k as f64), turned)
     }
 }
 
@@ -396,7 +406,14 @@ fn guess(source: &Path, dir: &Path, files: &[PathBuf]) -> Subject {
 
 /// `loose`: a picture from any program, in any folder.
 fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result<Read> {
-    let (w, h, all) = picture::read_all(path)?;
+    // most of a large picture may be sky: only what is around the light is looked at
+    let full = std::cell::Cell::new((0, 0));
+    let ((w, h, all), cut) = picture::read_part(path, &|w, h, d| {
+        full.set((w, h));
+        part::lit(w, h, d).filter(|_| subject != Subject::Planet)
+    })?;
+    let full = full.get();
+    let corner = cut.map_or((0.0, 0.0), |c| (c.x as f64, c.y as f64));
     ensure!(w.min(h) >= if subject == Subject::Planet { LEAST_PLANET } else { LEAST }, "only {w} x {h} pixels");
     let colored = all.len() > w * h;
     // the brightest color must not be cut off
@@ -406,7 +423,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
         color_align::against_green(w, h, &all).filter(|a| a.iter().any(Option::is_some)).map(|a| a.map(|s| s.map_or((0.0, 0.0), |s| (s.x, s.y))));
     let dark = colored.then(|| [0, 1, 2].map(|c| subject::usual_sky(&all[c * w * h..][..w * h])));
     let (data, over, tint) = if colored {
-        let light = picture::grey(w * h, all.clone());
+        let light = sunlapse_develop::grey(&all, w * h);
         let most = bright(&light);
         let tint = subject::tint(&all, &light, most);
         drop(all);
@@ -423,14 +440,25 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
     let told = measure::from_cards(&cards);
     let guess = loose && told.is_none();
     let mut measure = told.filter(|_| subject == Subject::Sun);
-    let n = if loose { Notes::default() } else { notes(source, path) };
-    let (mut near, mut edge, mut outline, mut halves, mut sun_rim) = (None, vec![], None, None, None);
+    let mut n = if loose { Notes::default() } else { notes(source, path) };
+    n.disc = n.disc.map(|d| Disc { x: d.x - corner.0, y: d.y - corner.1, ..d });
+    let (mut near, mut edge, mut outline, mut halves, mut sun_rim, mut left) = (None, vec![], None, None, None, None);
     match subject {
         Subject::Sun => {
-            measure = measure.or_else(|| measure::measure(w, h, &data, kept, false));
             let first = fit_disc(w, h, &data, bright(&data), n.disc).or(n.disc);
             (near, edge) = look_closer((w, h), &data, first.map(|d| Circle { x: d.x, y: d.y, r: d.r }), n.disc.map(|d| d.r), n.disc);
-            sun_rim = near.and_then(|c| rim(w, h, &data, c));
+            // the first guess can be some pixels away, where the Sun is darker
+            sun_rim = near.and_then(|c| rim(w, h, &data, limb_align::fit(&edge, c, None).map_or(c, |f| f.circle)));
+            // with much sky around a small disc, the sky would count as the usual brightness
+            let small = near.map(|c| Part::around(w, h, c.x, c.y, 1.05 * c.r)).filter(|p| 2 * (p.2 - p.0) * (p.3 - p.1) < w * h);
+            measure = measure.or_else(|| match small {
+                Some(Part(x, y, right, down)) => {
+                    let c = part::Cut { x, y, w: right - x, h: down - y };
+                    measure::measure(c.w, c.h, &c.take((w, h), &data), kept, false)
+                }
+                None => measure::measure(w, h, &data, kept, false),
+            });
+            left = near.filter(|_| sun_rim.is_some_and(|r| r.1 >= BITE)).and_then(|c| what_is_left(w, h, &data, c));
         }
         Subject::Moon => {
             let sky = subject::sky(&data);
@@ -450,9 +478,13 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
             }
         }
     }
-    let disc = near.map(|c| Disc { x: c.x, y: c.y, r: c.r, fitted: false });
     let free_radius = near.and_then(|c| limb_align::fit(&edge, c, None)).map(|f| f.circle.r);
     let whole = near.filter(|c| subject == Subject::Sun && is_within(w, h, *c));
+    let small = near.filter(|_| subject == Subject::Sun).map(|c| Arc::new(Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1), corner)));
+    // from here on places are those in the whole picture
+    let near = near.map(|c| Circle { x: c.x + corner.0, y: c.y + corner.1, ..c });
+    edge.iter_mut().for_each(|p| *p = (p.0 + corner.0, p.1 + corner.1));
+    let disc = near.map(|c| Disc { x: c.x, y: c.y, r: c.r, fitted: false });
     // guessed from a whole disc, a band along the tiles' edge is mostly the Sun's own structure moving over that place; the recorder's own
     // number for the band still counts
     if let Some(m) = measure.as_mut().filter(|_| whole.is_some()) {
@@ -462,7 +494,6 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
     if let Some(m) = measure.as_mut().filter(|_| guess) {
         (m.border_img, m.quilt_img) = (None, None);
     }
-    let small = near.filter(|_| subject == Subject::Sun).map(|c| Arc::new(Reduced::new(w, h, &data, ((c.r / 150.0) as usize).max(1))));
     let more = if loose { vec![] } else { longer(path) };
     let lane = path.parent().filter(|p| name_of(p).starts_with("lane-"));
     let mut name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -481,7 +512,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
             source: path.to_path_buf(),
             obs,
             time: header.unwrap_or(0.0),
-            size: Size { w: w as u32, h: h as u32 },
+            size: Size { w: full.0 as u32, h: full.1 as u32 },
             quality: Quality {
                 level: measure.map_or(0.0, |m| m.level),
                 sharp: measure.map_or(0.0, |m| m.sharp),
@@ -495,6 +526,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
             apart,
             verdict: Verdict::keep(),
             way: None,
+            part: None,
             name,
             more,
         },
@@ -514,6 +546,7 @@ fn read_one(source: &Path, path: &Path, loose: bool, subject: Subject) -> Result
         outline,
         halves,
         rim: sun_rim,
+        left,
     })
 }
 
@@ -643,19 +676,16 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     let lock = || BEFORE.lock().unwrap_or_else(|e| e.into_inner());
     let before = lock().take().filter(|b| (&*b.source, &*b.dir, b.subject) == (source, dir, subject)).map(|b| b.reads).unwrap_or_default();
     let (done, stopped) = (AtomicUsize::new(0), AtomicBool::new(false));
-    let results: Vec<_> = files
-        .par_iter()
-        .map(|p| {
-            if stopped.load(Ordering::Relaxed) {
-                return Err((String::new(), String::new()));
-            }
-            let r = read_again(source, p, loose, subject, &before).map(|r| (p.clone(), r));
-            if !progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len()) {
-                stopped.store(true, Ordering::Relaxed);
-            }
-            r.map_err(|e| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), format!("{e:#}")))
-        })
-        .collect();
+    let results: Vec<_> = many::each(&files, many::at_once(files.first()), |p| {
+        if stopped.load(Ordering::Relaxed) {
+            return Err((String::new(), String::new()));
+        }
+        let r = read_again(source, p, loose, subject, &before).map(|r| (p.clone(), r));
+        if !progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len()) {
+            stopped.store(true, Ordering::Relaxed);
+        }
+        r.map_err(|e| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), format!("{e:#}")))
+    });
     let reads = results.iter().flatten().cloned().collect();
     *lock() = Some(Before { source: source.into(), dir: dir.into(), subject, reads });
     ensure!(!stopped.load(Ordering::Relaxed), "stopped");
@@ -679,7 +709,7 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     if eclipse {
         measure_eclipse(&mut reads);
     }
-    grade(&mut reads, rules, subject);
+    grade(&mut reads, rules, subject, eclipse);
     if subject != Subject::Planet {
         fit_limbs(&mut reads, subject, eclipse);
     }
@@ -696,6 +726,9 @@ pub fn scan(source: &Path, dir: &Path, rules: &Rules, progress: &(dyn Fn(usize, 
     let balance = natural_color(&reads, subject, known).filter(|_| colored);
     let sky = middle_of(reads.iter().filter(|r| r.frame.verdict.keep).filter_map(|r| r.dark)).filter(|_| colored && subject == Subject::Planet);
     let mut frames: Vec<Frame> = reads.into_iter().map(|r| r.frame).collect();
+    if !rules.whole && subject != Subject::Planet {
+        part::around_the_disc(&mut frames);
+    }
     drop_bumps(&mut frames, rules);
     drop_misfits(&mut frames, rules);
     Ok(Scan { frames, cuts, skipped, pictures, subject, colored, balance, sky, turning, eclipse, axis })
@@ -764,9 +797,11 @@ fn names_of(source: &Path, dir: &Path, first: &Path) -> Vec<String> {
     vec![card("OBJECT"), name(Some(dir)), name(Some(source)), name(dir.parent()), name(Some(first)), card("ORIGFILE")]
 }
 
+/// So many degrees of its edge are missing when the Moon is before the Sun, or a cloud.
+const BITE: usize = 15;
+
 /// Whether the Moon covers a part of the Sun's edge in some frames one after the other. A cloud also hides it, but its shade is not as dark.
 fn is_eclipse(reads: &[Read]) -> bool {
-    const BITE: usize = 15;
     const FRAMES: usize = 3;
     // what is left of the Sun is as bright as ever, but through a thick cloud its edge is dark, and in pieces by the noise
     let usual = crate::session::median(reads.iter().filter_map(|r| r.rim).map(|x| x.0).collect());
@@ -776,39 +811,64 @@ fn is_eclipse(reads: &[Read]) -> bool {
 
 /// In an eclipse, the usual measures would take the Moon for a cloud: only what is left of the Sun counts, and its light near the edge.
 fn measure_eclipse(reads: &mut [Read]) {
-    reads.par_iter_mut().for_each(|r| {
+    let n = many::at_once(reads.first().map(|r| &r.frame.source));
+    many::change(reads, n, |r| {
         let (Some(c), Some((level, _))) = (r.near, r.rim) else { return };
-        let Ok((w, h, d)) = picture::read(&r.frame.source) else { return };
-        let m = subject::measure(w, &d, Part::around(w, h, c.x, c.y, c.r), subject::sky(&d), c.r);
-        r.measure = m.map(|m| Measure { level, ..m.0 });
+        let left = r.left.or_else(|| {
+            let ((w, h, d), at) = read_lit(&r.frame.source).ok()?;
+            what_is_left(w, h, &d, Circle { x: c.x - at.0, y: c.y - at.1, ..c })
+        });
+        r.measure = left.map(|m| Measure { level, ..m });
         (r.frame.quality.level, r.frame.quality.sharp) = r.measure.map_or((0.0, 0.0), |m| (m.level, m.sharp));
     });
+}
+
+/// The measures of the part of the Sun that the Moon leaves.
+fn what_is_left(w: usize, h: usize, d: &[f32], c: Circle) -> Option<Measure> {
+    subject::measure(w, d, Part::around(w, h, c.x, c.y, c.r), subject::sky(d), c.r).map(|m| m.0)
+}
+
+/// The part of a picture that has the light, in grey, and where it begins.
+fn read_lit(p: &Path) -> Result<(picture::Pixels, (f64, f64))> {
+    let ((w, h, d), cut) = picture::read_part(p, &part::lit)?;
+    Ok(((w, h, picture::grey(w * h, d)), cut.map_or((0.0, 0.0), |c| (c.x as f64, c.y as f64))))
 }
 
 /// Frames before and after one that it is compared with, together.
 const NEIGHBOURS: usize = 15;
 
+/// Below this part of the day's usual light a frame of an eclipsed Sun is not made better by its neighbors: they are clouds as well.
+const LEAST_LIGHT: f64 = 0.6;
+
 /// In an eclipse of the Moon its light goes down a thousandfold in an hour, and that is what the video is about. So a frame is compared
 /// with those around it that have the same exposure: a cloud still stands out. The brightness of the frames is only evened by as much.
-fn by_neighbours(reads: &mut [Read]) {
+///
+/// In an eclipse of the Sun its light stays, but the edge of the Moon comes and goes, which counts as sharpness. And nobody can record it
+/// again: a long stretch of thin, even haze is used, because its brightness can be evened, while a single cloud is left out.
+fn by_neighbours(reads: &mut [Read], subject: Subject) {
     let kind = |r: &Read| (r.exposure_us.map(|e| e.round() as i64), r.gain.map(|g| (g * 10.0).round() as i64));
+    let of = |some: &mut dyn Iterator<Item = &Read>, f: fn(&Measure) -> f64| {
+        let mut v: Vec<f64> = some.filter_map(|r| r.measure.as_ref()).map(f).collect();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().filter(|v| *v > 0.0)
+    };
     let usual: Vec<Option<[f64; 3]>> = (0..reads.len())
         .map(|i| {
             let mut near: Vec<usize> = (0..reads.len()).filter(|k| reads[*k].measure.is_some() && kind(&reads[*k]) == kind(&reads[i])).collect();
+            let day = of(&mut near.iter().map(|k| &reads[*k]), |m| m.level)?;
             near.sort_by_key(|k| k.abs_diff(i));
             near.truncate(NEIGHBOURS);
-            let mid = |f: fn(&Measure) -> f64| {
-                let mut v: Vec<f64> = near.iter().filter_map(|k| reads[*k].measure.as_ref()).map(f).collect();
-                v.sort_by(f64::total_cmp);
-                v.get(v.len() / 2).copied().filter(|v| *v > 0.0)
-            };
-            Some([mid(|m| m.level)?, mid(|m| m.sharp)?, mid(|m| m.noise)?])
+            let mid = |f: fn(&Measure) -> f64| of(&mut near.iter().map(|k| &reads[*k]), f);
+            let level = if subject == Subject::Sun { mid(|m| m.level)?.max(LEAST_LIGHT * day) } else { mid(|m| m.level)? };
+            Some([level, mid(|m| m.sharp)?, mid(|m| m.noise)?])
         })
         .collect();
     for (r, u) in reads.iter_mut().zip(usual) {
         if let (Some(m), Some([level, sharp, noise])) = (r.measure.as_mut(), u) {
             (m.level, m.sharp, m.noise) = (m.level / level, m.sharp / sharp, m.noise / noise);
-            r.frame.quality.level = m.level;
+            if subject == Subject::Moon {
+                r.frame.quality.level = m.level;
+            }
         }
     }
 }
@@ -858,9 +918,10 @@ fn judge_all(reads: &[Read]) -> Vec<Option<measure::Grade>> {
     of(true).into_iter().zip(of(false)).map(|(a, b)| a.or(b)).collect()
 }
 
-fn grade(reads: &mut [Read], rules: &Rules, subject: Subject) {
-    if subject == Subject::Moon {
-        by_neighbours(reads);
+fn grade(reads: &mut [Read], rules: &Rules, subject: Subject, eclipse: bool) {
+    let around = subject == Subject::Moon || eclipse;
+    if around {
+        by_neighbours(reads, subject);
     }
     let first = judge_all(reads);
     even_bands(reads);
@@ -872,7 +933,11 @@ fn grade(reads: &mut [Read], rules: &Rules, subject: Subject) {
     let normal = levels.get(levels.len() / 2).copied().unwrap_or(0.0);
     for (r, g) in reads.iter_mut().zip(grades) {
         let (Some(g), Some(m)) = (g, &r.measure) else { continue };
-        let (grade, reason) = really_dark(g.grade, &g.reason, m.level / normal);
+        let (grade, mut reason) = really_dark(g.grade, &g.reason, m.level / normal);
+        if around {
+            reason =
+                reason.replace("of this folder's median", "of the frames around it").replace("this folder's median", "that of the frames around it");
+        }
         if rules.discard.iter().any(|d| d == grade) {
             r.frame.verdict = Verdict::auto(format!("{grade}: {reason}"));
         }
@@ -899,17 +964,25 @@ fn fit_limbs(reads: &mut [Read], subject: Subject, covered: bool) {
     let radius = all.get(all.len() / 2).copied();
     if let Some(r0) = radius.filter(|_| covered || subject == Subject::Moon) {
         // also away from where the tracker held it: it may have followed what is left of the disc
-        reads.par_iter_mut().filter(|r| r.frame.verdict.keep).for_each(|r| {
+        let n = many::at_once(reads.first().map(|r| &r.frame.source));
+        many::change(reads, n, |r| {
+            if !r.frame.verdict.keep {
+                return;
+            }
             let (w, h) = (r.frame.size.w as usize, r.frame.size.h as usize);
             let fit = r.near.and_then(|c| limb_align::fit(&r.edge, c, radius));
             if fit.as_ref().is_some_and(|f| limb_align::seen(w, h, f) >= SEEN) {
                 return;
             }
-            let Ok((_, _, mut d)) = picture::read(&r.frame.source) else { return };
+            let Ok(((w, h, mut d), at)) = read_lit(&r.frame.source) else { return };
             let sky = subject::sky(&d);
             d.iter_mut().for_each(|v| *v -= sky);
             match limb_align::find(w, h, &d, radii(w, h, Some(r0))) {
-                Some((f, points)) if f.used > fit.map_or(0, |f| f.used) => (r.near, r.edge) = (Some(f.circle), points),
+                Some((f, points)) if f.used > fit.map_or(0, |f| f.used) => {
+                    let c = f.circle;
+                    r.near = Some(Circle { x: c.x + at.0, y: c.y + at.1, ..c });
+                    r.edge = points.into_iter().map(|p| (p.0 + at.0, p.1 + at.1)).collect();
+                }
                 _ => {}
             }
         });

@@ -1,8 +1,8 @@
 //! The copy must measure and grade exactly like SkyCtl does.
 #![cfg(unix)]
 
-use skyctl_stack::{fits as their_fits, measure as theirs};
-use sunlapse_stacks::{fits, measure as ours};
+use skyctl_stack::{colour as their_colour, fits as their_fits, measure as theirs};
+use sunlapse_stacks::{colour, fits, measure as ours};
 
 const W: usize = 900;
 const H: usize = 700;
@@ -67,4 +67,15 @@ fn files_and_their_measurements_are_read_like_skyctl_does() {
         assert_eq!(serde_json::to_value(mine).unwrap(), serde_json::to_value(original).unwrap());
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_mosaic_gets_its_colors_like_skyctl_does() {
+    let mosaic = disc(0.5, 0.1, 0.2, 0.0, 3);
+    for name in ["RGGB", "GRBG", "GBRG", "BGGR"] {
+        let (mine, original) = (colour::Bayer::from_name(name).unwrap(), their_colour::Bayer::from_name(name).unwrap());
+        for c in 0..3 {
+            assert_eq!(colour::channel_plane(&mosaic, W, H, mine, c), their_colour::channel_plane(&mosaic, W, H, original, c), "{name} {c}");
+        }
+    }
 }

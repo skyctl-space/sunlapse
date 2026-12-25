@@ -516,6 +516,7 @@ mod tests {
             roll: 0.0,
             apart: None,
             way: None,
+            part: None,
             verdict: if i == 1 { Verdict::auto("cloud".into()) } else { Verdict::keep() },
         };
         let scan = Scan { frames: (0..6).map(frame).collect(), ..Scan::default() };

@@ -5,6 +5,7 @@ use crate::crop::{self, Size};
 use crate::folder::Pictures;
 use crate::looks::{self, Looks, Used};
 use crate::overlay::Laid;
+use crate::part::Part;
 use crate::scan::{Cut, Rules};
 use crate::start::{Earlier, Pair, Start};
 use crate::subject::{Subject, Turning};
@@ -94,6 +95,9 @@ pub struct Frame {
     /// How SunLapse stacked it from a video. Without that it is the stack of another program, or only a rough one to begin with (ADR 0028).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub way: Option<String>,
+    /// Where the picture is in its file, when only a part of that is used. `size` and `disc` are those of the part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<Part>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -219,6 +223,9 @@ pub struct Session {
     /// What the pictures show, and whether they have color. Sessions of earlier versions all have a grey Sun.
     #[serde(default)]
     pub subject: Subject,
+    /// The Moon is in front of the Sun in some of the frames.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub eclipse: bool,
     #[serde(default)]
     pub colored: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -276,21 +283,29 @@ pub(crate) fn median(mut v: Vec<f64>) -> f64 {
 }
 
 impl Light {
-    pub fn of(frames: &[Frame], subject: Subject) -> Light {
+    pub fn of(frames: &[Frame], subject: Subject, eclipse: bool) -> Light {
         let all =
             |f: fn(&Quality) -> f64| -> Vec<f64> { frames.iter().filter(|x| x.verdict.keep).map(|x| f(&x.quality)).filter(|v| *v > 0.0).collect() };
-        // sharpening makes the brightest spots brighter, and these are what one looks at on a planet
+        let level = median(all(|q| q.level));
+        // so many of all are below it
+        let above = |mut v: Vec<f64>, part: usize, of: usize| {
+            v.sort_by(f64::total_cmp);
+            v.get(v.len().saturating_sub(1) * part / of).copied().unwrap_or(0.0)
+        };
         let peak = match subject {
+            // Most frames may have only the darker edge of the Sun: then the full Sun before and after it would be cut off, one color first.
+            // In a few of the others, a hot pixel is the brightest.
+            Subject::Sun if eclipse => {
+                let even = |q: &Quality| q.peak * if q.level > 0.0 { level / q.level } else { 1.0 };
+                above(frames.iter().filter(|f| f.verdict.keep).map(|f| even(&f.quality)).filter(|v| *v > 0.0).collect(), 9, 10)
+            }
             Subject::Sun => median(all(|q| q.peak)),
+            // sharpening makes the brightest spots brighter, and these are what one looks at on a planet
             Subject::Planet => 1.25 * median(all(|q| q.peak)),
             // the full light before and after an eclipse
-            Subject::Moon => {
-                let mut v = all(|q| q.peak);
-                v.sort_by(f64::total_cmp);
-                1.2 * v.get(v.len().saturating_sub(1) * 49 / 50).copied().unwrap_or(0.0)
-            }
+            Subject::Moon => 1.2 * above(all(|q| q.peak), 49, 50),
         };
-        Light { level: median(all(|q| q.level)), peak, even: true }
+        Light { level, peak, even: true }
     }
 
     pub fn gain(&self, q: &Quality) -> f64 {
@@ -307,7 +322,7 @@ impl Session {
             source: source.into(),
             stacks: stacks.into(),
             rules,
-            light: Light::of(&scan.frames, scan.subject),
+            light: Light::of(&scan.frames, scan.subject, scan.eclipse),
             looks: Looks::default(),
             video: Video::default(),
             frames: scan.frames,
@@ -315,6 +330,7 @@ impl Session {
             skipped: scan.skipped,
             pictures: scan.pictures,
             subject: scan.subject,
+            eclipse: scan.eclipse,
             colored: scan.colored,
             balance: scan.balance,
             sky: scan.sky,
@@ -409,9 +425,9 @@ impl Session {
         self.skipped = scan.skipped;
         self.pictures = scan.pictures;
         (self.subject, self.colored, self.balance, self.sky, self.turning) = (scan.subject, scan.colored, scan.balance, scan.sky, scan.turning);
-        (self.axis, self.field_known) = (scan.axis, true);
+        (self.axis, self.field_known, self.eclipse) = (scan.axis, true, scan.eclipse);
         let even = self.light.even;
-        self.light = Light { even, ..Light::of(&self.frames, self.subject) };
+        self.light = Light { even, ..Light::of(&self.frames, self.subject, self.eclipse) };
     }
 
     /// Whether it can still be found out how the field turns on this day.
@@ -442,7 +458,7 @@ impl Session {
             }
         }
         let even = self.light.even;
-        self.light = Light { even, ..Light::of(&self.frames, self.subject) };
+        self.light = Light { even, ..Light::of(&self.frames, self.subject, self.eclipse) };
     }
 
     /// Whether the frames have numbers, because the pictures do not tell when they were taken.
@@ -589,6 +605,7 @@ impl Session {
                     parts.push(format!("{} {} {:.6e}", f.name, f.rotate, self.light.gain(&f.quality)).into_bytes());
                     parts.extend(f.more.iter().map(|e| format!("with {:?} {:?}", e.source.file_name(), e.times).into_bytes()));
                     parts.extend(f.way.iter().map(|w| format!("stacked {w}").into_bytes()));
+                    parts.extend(f.part.iter().map(|p| format!("part {} {} {} {}", p.x, p.y, f.size.w, f.size.h).into_bytes()));
                     if stage == Stage::Align && self.turns() {
                         parts.push(format!("turned {:.3}", f.roll).into_bytes());
                     }
@@ -807,6 +824,16 @@ impl Session {
         }
     }
 
+    /// Uses the pictures as they were recorded, or only the part around a small disc.
+    pub fn use_whole(&mut self, on: bool) {
+        self.rules.whole = on;
+        if on {
+            crate::part::whole(&mut self.frames);
+        } else {
+            crate::part::around_the_disc(&mut self.frames);
+        }
+    }
+
     /// Whether the alignment also turns the pictures back.
     pub fn turns(&self) -> bool {
         crate::scan::turns(&self.frames, self.rules.derotate)
@@ -925,6 +952,7 @@ mod tests {
             roll: 0.0,
             apart: None,
             way: None,
+            part: None,
             verdict: Verdict::keep(),
         }
     }
@@ -1174,5 +1202,23 @@ mod tests {
         let l = Light { level: 40000.0, peak: 50000.0, even: true };
         let q = Quality { level: 20000.0, ..Quality::default() };
         assert!((l.gain(&q) * 20000.0 - 0.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_full_sun_is_not_cut_off_when_most_frames_have_only_its_edge() {
+        // more than half of the frames are a crescent, which has only the darker edge
+        let peak = |i: usize| {
+            if i == 7 {
+                65535.0
+            } else if i % 5 < 2 {
+                53000.0
+            } else {
+                38000.0
+            }
+        };
+        let with = |i: usize| Frame { quality: Quality { level: 25000.0, peak: peak(i), ..Quality::default() }, ..frame(i) };
+        let frames: Vec<Frame> = (0..50).map(with).collect();
+        let most = |eclipse: bool| 53000.0 * Light::of(&frames, Subject::Sun, eclipse).gain(&frames[0].quality);
+        assert!((most(true) - 1.0).abs() < 1e-9 && most(false) > 1.3);
     }
 }

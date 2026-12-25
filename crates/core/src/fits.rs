@@ -1,8 +1,9 @@
 //! Writing the `blinked` and `aligned` copies of a stack with its header kept.
 //! This works in file order, so row order never matters; `picture::read` gives the pixels with the rows from the top.
 
-use crate::session::Exposure;
-use crate::{hdr, picture};
+use crate::part::Cut;
+use crate::session::{Exposure, Frame};
+use crate::{hdr, mosaic, picture};
 use anyhow::{bail, ensure, Context, Result};
 use std::path::Path;
 
@@ -44,14 +45,32 @@ fn number(cards: &[&[u8]], name: &str) -> Option<f64> {
     std::str::from_utf8(&c[10..]).ok()?.split('/').next()?.trim().parse().ok()
 }
 
+/// The value of a line that has text, without its quotes.
+fn text(cards: &[&[u8]], name: &str) -> Option<String> {
+    let c = cards.iter().find(|c| key(c) == name && &c[8..10] == b"= ")?;
+    let v = String::from_utf8_lossy(&c[10..]).trim().trim_start_matches('\'').to_string();
+    Some(v.split(['\'', '/']).next()?.trim().to_string())
+}
+
+/// What a header says about the filters before the pixels of a color camera, which no longer holds when the picture has its colors.
+const FILTERS: [&str; 4] = ["BAYERPAT", "COLORTYP", "XBAYROFF", "YBAYROFF"];
+
 fn parse(bytes: &[u8]) -> Result<Parsed<'_>> {
+    parse_part(bytes, &|_, _, _| None).map(|p| p.0)
+}
+
+/// Tells which part of a picture is wanted, by its width, its height and its first plane with the rows from the top. `None` is all of it.
+pub type Choose<'a> = &'a dyn Fn(usize, usize, &[f32]) -> Option<Cut>;
+
+/// Only a part of the picture, and which one that is.
+fn parse_part<'a>(bytes: &'a [u8], choose: Choose) -> Result<(Parsed<'a>, Option<Cut>)> {
     let end = bytes.as_chunks::<CARD>().0.iter().position(|c| key(c) == "END").context("not a FITS file (no END card)")?;
-    let cards: Vec<&[u8]> = bytes[..end * CARD].as_chunks::<CARD>().0.iter().map(|c| c.as_slice()).collect();
+    let mut cards: Vec<&[u8]> = bytes[..end * CARD].as_chunks::<CARD>().0.iter().map(|c| c.as_slice()).collect();
     let need = |n: &str| number(&cards, n).with_context(|| format!("the FITS header has no {n}"));
     let (bitpix, axes) = (need("BITPIX")? as i64, need("NAXIS")? as i64);
     let bottom_up = cards.iter().any(|c| key(c) == "ROWORDER" && String::from_utf8_lossy(c).to_uppercase().contains("BOTTOM-UP"));
     ensure!(axes == 2 || axes == 3, "{axes} axes: there is no picture in the first part of the file");
-    let (w, h) = (need("NAXIS1")? as usize, need("NAXIS2")? as usize);
+    let (mut w, mut h) = (need("NAXIS1")? as usize, need("NAXIS2")? as usize);
     let planes = if axes == 3 { need("NAXIS3")? as usize } else { 1 };
     ensure!(planes == 1 || planes == 3, "{planes} planes: only one, or three for color, are supported");
     let n = w * h * planes;
@@ -67,20 +86,40 @@ fn parse(bytes: &[u8]) -> Result<Parsed<'_>> {
         -64 | -32 | 8 | 16 | 32 => bail!("the file is truncated"),
         other => bail!("BITPIX {other} is not supported"),
     };
+    let cut = if bottom_up { choose(w, h, &upside_down(&pixels[..w * h], w, h)) } else { choose(w, h, &pixels[..w * h]) };
+    // the same, counted from the first row in the file
+    let first = cut.map(|c| if bottom_up { Cut { y: h - c.y - c.h, ..c } } else { c });
+    if let Some(c) = first {
+        pixels = c.take((w, h), &pixels);
+        (w, h) = (c.w, c.h);
+    }
     if planes == 3 {
         pixels = picture::planes(w * h, |p, i| pixels[p * w * h + i]);
+    } else {
+        let begins = |n: &str| number(&cards, n).map_or(0, |v| v.rem_euclid(2.0) as usize);
+        let (x, y) = first.map_or((0, 0), |c| (c.x, c.y));
+        let filters = FILTERS[..2].iter().find_map(|n| mosaic::named(&text(&cards, n)?, begins("XBAYROFF") + x, begins("YBAYROFF") + y));
+        if let Some(all) = filters.and_then(|b| mosaic::planes(b, (w, h), &pixels)) {
+            pixels = all;
+            cards.retain(|c| !FILTERS.contains(&key(c)));
+        }
     }
-    Ok(Parsed { cards, w, h, bottom_up, pixels })
+    Ok((Parsed { cards, w, h, bottom_up, pixels }, cut))
 }
 
 /// The pixels with the rows from the top. Without a word about it, the first row in the file is taken for the top one.
 pub fn read(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
+    read_part(p, &|_, _, _| None).map(|r| r.0)
+}
+
+/// The same of a part of the picture, and which one that is.
+pub fn read_part(p: &Path, choose: Choose) -> Result<(picture::Pixels, Option<Cut>)> {
     let bytes = std::fs::read(p).with_context(|| format!("cannot read {}", p.display()))?;
-    let Parsed { w, h, bottom_up, mut pixels, .. } = parse(&bytes)?;
+    let (Parsed { w, h, bottom_up, mut pixels, .. }, cut) = parse_part(&bytes, choose)?;
     if bottom_up {
         pixels = upside_down(&pixels, w, h);
     }
-    Ok((w, h, pixels))
+    Ok(((w, h, pixels), cut))
 }
 
 /// The rows of each plane from the last to the first.
@@ -142,14 +181,19 @@ fn write_as(
 
 /// Copies a stack as 32-bit float, multiplied by `gain` and limited to 0..1, rotated if asked (ADR 0006).
 pub fn write_prepared(source: &Path, target: &Path, rotate: bool, gain: f64) -> Result<()> {
-    write_prepared_with(source, &[], target, rotate, gain)
+    write_stack(source, &[], None, target, rotate, gain)
+}
+
+/// Chooses this part of every picture that is large enough for it.
+fn same(cut: Option<Cut>) -> impl Fn(usize, usize, &[f32]) -> Option<Cut> {
+    move |w, h, _| cut.filter(|c| c.x + c.w <= w && c.y + c.h <= h)
 }
 
 /// Puts the light of longer exposures into a stack that is read already (ADR 0021). `bottom_up`: its rows begin at the bottom.
-fn add_longer(pixels: &mut [f32], (w, h): (usize, usize), more: &[Exposure], bottom_up: bool) -> Result<Vec<String>> {
+fn add_longer(pixels: &mut [f32], (w, h): (usize, usize), more: &[Exposure], cut: Option<Cut>, bottom_up: bool) -> Result<Vec<String>> {
     let mut history = vec![];
     for e in more {
-        let (w2, h2, mut d) = picture::read_all(&e.source).with_context(|| e.source.display().to_string())?;
+        let ((w2, h2, mut d), _) = picture::read_part(&e.source, &same(cut)).with_context(|| e.source.display().to_string())?;
         ensure!((w2, h2, d.len()) == (w, h, pixels.len()), "{} has another size than the shorter exposure", e.source.display());
         if bottom_up {
             d = upside_down(&d, w, h);
@@ -162,21 +206,26 @@ fn add_longer(pixels: &mut [f32], (w, h): (usize, usize), more: &[Exposure], bot
     Ok(history)
 }
 
-/// The same with longer exposures put into it.
-pub fn write_prepared_with(source: &Path, more: &[Exposure], target: &Path, rotate: bool, gain: f64) -> Result<()> {
+/// The same for a frame: only the part of it that is used, and with its longer exposures put into it.
+pub fn write_frame(f: &Frame, target: &Path, gain: f64) -> Result<()> {
+    write_stack(&f.source, &f.more, Cut::of(f), target, f.rotate, gain)
+}
+
+fn write_stack(source: &Path, more: &[Exposure], cut: Option<Cut>, target: &Path, rotate: bool, gain: f64) -> Result<()> {
     let bytes;
     let own: Vec<Vec<u8>>;
     let (cards, w, h, bottom_up, mut pixels) = if picture::is_fits(source) {
         bytes = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
-        let p = parse(&bytes).with_context(|| source.display().to_string())?;
+        let p = parse_part(&bytes, &same(cut)).with_context(|| source.display().to_string())?.0;
         (p.cards, p.w, p.h, p.bottom_up, p.pixels)
     } else {
-        let (w, h, d) = picture::read_all(source).with_context(|| source.display().to_string())?;
+        let ((w, h, d), _) = picture::read_part(source, &same(cut)).with_context(|| source.display().to_string())?;
         // the lines about the size and the kind are filled in when it is written
         own = ["SIMPLE  =                    T", "BITPIX  =", "NAXIS   =", "NAXIS1  =", "NAXIS2  =", "ROWORDER= 'TOP-DOWN'"].map(card).to_vec();
         (own.iter().map(Vec::as_slice).collect(), w, h, false, d)
     };
-    let mut history = add_longer(&mut pixels, (w, h), more, bottom_up)?;
+    let mut history = add_longer(&mut pixels, (w, h), more, cut, bottom_up)?;
+    history.extend(cut.map(|c| format!("the part from {} {} on, {} x {} pixels", c.x, c.y, c.w, c.h)));
     history.push(format!("values multiplied by {gain:.6e}, limited to 0..1"));
     if rotate {
         rotate180(&mut pixels, w * h);
@@ -304,10 +353,14 @@ pub fn read_sharpened(p: &Path) -> Result<(usize, usize, Vec<f32>)> {
     Ok((w, h, pixels))
 }
 
-/// The pixels of a stack as `write_prepared_with` would write them, with the rows from the top.
-pub fn read_prepared(source: &Path, more: &[Exposure], rotate: bool, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
-    let (w, h, mut v) = picture::read_all(source)?;
-    add_longer(&mut v, (w, h), more, false)?;
+/// The pixels of a frame as `write_frame` would write them, with the rows from the top.
+pub fn read_frame(f: &Frame, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
+    read_stack(&f.source, &f.more, Cut::of(f), f.rotate, gain)
+}
+
+fn read_stack(source: &Path, more: &[Exposure], cut: Option<Cut>, rotate: bool, gain: f64) -> Result<(usize, usize, Vec<f32>)> {
+    let ((w, h, mut v), _) = picture::read_part(source, &same(cut))?;
+    add_longer(&mut v, (w, h), more, cut, false)?;
     if rotate {
         rotate180(&mut v, w * h);
     }
@@ -369,6 +422,35 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_picture_of_a_color_camera_has_its_colors_also_in_a_part() {
+        let d = tmp("mosaic");
+        let (w, h) = (48, 40);
+        // RGGB from the first row of the file on, which is the bottom one here
+        let seen = |x: usize, y: usize| [600.0, 1000.0, 1000.0, 300.0][(h - 1 - y) % 2 * 2 + x % 2] * (1.0 + x as f32 / 100.0);
+        let data: Vec<f32> = (0..w * h).map(|i| seen(i % w, i / w)).collect();
+        let (src, dst) = (d.join("raw.fits"), d.join("blinked.fits"));
+        let extra = [("BAYERPAT".to_string(), "'RGGB    '".to_string(), "".to_string()), ("GAIN".to_string(), "7".to_string(), "".to_string())];
+        sunlapse_stacks::fits::write(&src, w, h, &data, false, &extra).unwrap();
+        let (_, _, all) = read(&src).unwrap();
+        assert_eq!(all.len(), 3 * w * h);
+        let at = |c: usize| all[(c * h + 20) * w + 25] / 1.25;
+        assert!((at(0) - 600.0).abs() < 3.0 && (at(1) - 1000.0).abs() < 3.0 && (at(2) - 300.0).abs() < 3.0, "{} {} {}", at(0), at(1), at(2));
+        // a part has the same colors, wherever it begins
+        for (x, y) in [(10, 8), (11, 8), (10, 9), (11, 9)] {
+            let cut = Cut { x, y, w: 20, h: 16 };
+            let part = read_stack(&src, &[], Some(cut), false, 1.0 / 2000.0).unwrap().2;
+            let whole: Vec<f32> = cut.take((w, h), &all).iter().map(|v| v / 2000.0).collect();
+            let inside = |i: &usize| (1..19).contains(&(i % 20)) && (1..15).contains(&(i / 20 % 16));
+            assert!((0..part.len()).filter(inside).all(|i| (part[i] - whole[i]).abs() < 1e-6), "{x} {y}");
+            write_stack(&src, &[], Some(cut), &dst, false, 1.0 / 2000.0).unwrap();
+            assert_eq!(read(&dst).unwrap(), (20, 16, part));
+        }
+        let cards = sunlapse_stacks::fits::read_cards(&dst).unwrap();
+        assert!(cards.iter().any(|c| c.0 == "GAIN") && !cards.iter().any(|c| c.0 == "BAYERPAT"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn a_window_is_counted_from_the_top_of_the_picture() {
         let d = tmp("win");
         let (src, one, two) = (sample(&d), d.join("1.fits"), d.join("2.fits"));
@@ -397,7 +479,7 @@ mod tests {
         for (k, v) in [("GAIN", "71"), ("BITPIX", "16"), ("BZERO", "32768"), ("ROWORDER", "BOTTOM-UP")] {
             assert_eq!(cards.iter().filter(|c| c.0 == k).map(|c| c.1.as_str()).collect::<Vec<_>>(), [v], "{k}");
         }
-        let (_, _, p) = read_prepared(&src, &[], false, 0.0005).unwrap();
+        let (_, _, p) = read_stack(&src, &[], None, false, 0.0005).unwrap();
         assert_eq!(p, a);
         // as ImPPG wrote it: the same data without a word about the rows
         let bytes = std::fs::read(&two).unwrap();
@@ -471,7 +553,7 @@ mod tests {
                 let to = d.join("copy.fits");
                 write_prepared(source, &to, rotate, 1e-5).unwrap();
                 let (w, h, a) = sunlapse_stacks::fits::read(&to).unwrap();
-                assert_eq!((w, h, a), read_prepared(source, &[], rotate, 1e-5).unwrap());
+                assert_eq!((w, h, a), read_stack(source, &[], None, rotate, 1e-5).unwrap());
                 let cards = sunlapse_stacks::fits::read_cards(&to).unwrap();
                 assert!(cards.iter().any(|c| c.0 == "NAXIS" && c.1 == "2") && cards.iter().all(|c| c.0 != "NAXIS3"));
             }
@@ -502,7 +584,7 @@ mod tests {
                 v.to_vec()
             })
             .unwrap();
-            let (_, _, all) = read_prepared(&source, &[], true, 1.0).unwrap();
+            let (_, _, all) = read_stack(&source, &[], None, true, 1.0).unwrap();
             let (ow, oh, v) = read_sharpened(&three).unwrap();
             assert_eq!((ow, oh, v.len()), (70, 60, 3 * 70 * 60));
             for (i, v) in v.iter().enumerate() {

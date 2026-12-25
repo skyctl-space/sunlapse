@@ -38,3 +38,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0032](0032-every-target-is-a-day.md) | Everything recorded on a date is a day of its own | Accepted |
 | [0033](0033-the-field-is-measured-on-parts-of-the-disc.md) | The turning of the field is also measured on parts of the disc | Accepted |
 | [0034](0034-the-path-has-colors.md) | The path has colors, and the window can explain itself | Accepted |
+| [0035](0035-raw-color-frames-and-a-small-sun.md) | Raw color frames get their colors, and only the part around a small Sun is used | Accepted |

@@ -128,6 +128,7 @@ mod tests {
             roll: 0.0,
             apart: None,
             way: None,
+            part: None,
             verdict: Verdict::keep(),
         };
         let scan = Scan { frames: (0..4).map(frame).collect(), ..Scan::default() };
