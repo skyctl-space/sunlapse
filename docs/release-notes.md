@@ -1,4 +1,8 @@
-**Adjusting while you look closer stays quick.** The rest of the picture no longer gets in the way of your next change.
+**Show me is easier to read.** Its heading no longer covers the path at the top.
+
+- ***Show me*:** on a finished video with the time or the Earth on it, the heading lay on the path. It is below now, and in a narrow window no note covers the list on the right.
+
+**If you come from beta 10 or earlier, adjusting while you look closer also stays quick.** The rest of the picture no longer gets in the way of your next change.
 
 - **Closer views:** SunLapse adjusts what is on the screen first. The rest of the picture follows when you pause, move the picture or zoom, and is given up when you change something again. Before, it was always finished, which made the next change slow, above all on older computers.
 - **Outside the disc:** it could keep an old result when *Less grain* was changed while its own sharpening was off. It follows now.
@@ -16,7 +20,7 @@ In an eclipse, clouds that cover only a part of the Sun are often not noticed: s
 
 **If you come from beta 6 or earlier,** the window is new as well: you look first, then SunLapse works. A small draft of your whole day plays after a few seconds, a path in colors leads to the finished video, and **Show me** explains the buttons. You can also [measure, with the Earth for scale](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#measuring).
 
-**If you have an earlier beta,** press *Get 1.0 beta 11* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
+**If you have an earlier beta,** press *Get 1.0 beta 12* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
 
 | Your computer | File |
 |---|---|
