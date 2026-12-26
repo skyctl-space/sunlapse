@@ -39,7 +39,12 @@ function pointAt() {
   const wide = notes[0]?.offsetWidth ?? 0, aside = $('tools').getBoundingClientRect(), beside = aside.left - wide - 34, room = beside > 2 * 10 + wide, column = [], put = (i, x, y) => { i.x = clamp(x, 10, W - wide - 10); i.y = y; };
   items.forEach((i, k) => {
     i.e = notes[k]; i.h = notes[k].offsetHeight; const a = i.at, middle = a.x + a.w / 2;
-    if (a.y >= foot.top - 6) put(i, a.w > W / 2 ? W * .16 : middle - wide / 2, a.y - 20 - i.h);
+    if (a.y >= foot.top - 6) {
+      put(i, a.w > W / 2 ? W * .16 : middle - wide / 2, a.y - 20 - i.h);
+      if (items.some(({ at: b }) => b.x > st.right - 6 && b.y < i.y + i.h && b.y + b.h > i.y && b.x < i.x + wide)) { // not over what is shown in the panel
+        i.x = st.right - wide - 34; for (const o of items.slice(0, k)) if (o.at.y >= foot.top - 6) o.x = clamp(o.x, 10, Math.max(10, i.x - wide - 12));
+      }
+    }
     else if (a.y + a.h <= st.top + 6 && middle < W * .55) { put(i, a.w > 300 ? Math.min(middle - wide / 2, st.right - 2 * wide - 48) : a.x, a.y + a.h + 20); if (i.x < head.offsetLeft + head.offsetWidth + 20) i.under = true; }
     else if (room && a.x + a.w > aside.left && a.y + a.h <= st.top + 6 && items.some(t => t.tools)) put(i, beside, st.top + 12);
     else if (i.tools) put(i, beside, st.top + 24 + (items.at(-1).h ?? notes.at(-1).offsetHeight));
@@ -48,7 +53,9 @@ function pointAt() {
   column.sort((a, b) => a.wish - b.wish); let y = items.some(t => t.tools) ? aside.bottom + 12 : st.top + 12; const low = st.bottom - 12;
   for (const i of column) { put(i, st.right - wide - 34, Math.max(y, i.wish)); y = i.y + i.h + 10; }
   let end = low; for (const i of [...column].reverse()) { if (i.y + i.h > end) i.y = end - i.h; end = i.y - 10; }
-  head.style.top = `${Math.max($('see').getBoundingClientRect().bottom, ...items.filter(i => i.under).map(i => i.y + i.h)) + 24}px`;
+  // the heading is under the label on the picture, if that is there, and in a low window over the note at the line of the day
+  const above = Math.max(st.top, $('see').getBoundingClientRect().bottom, ...items.filter(i => i.under).map(i => i.y + i.h)) + 24, under = items.filter(i => i.at.y >= foot.top - 6 && i.x < head.offsetLeft + head.offsetWidth + 10).map(i => i.y);
+  head.style.top = `${Math.max(st.top + 10, Math.min(above, ...under.map(y => y - head.offsetHeight - 8)))}px`;
   for (const i of items) {
     i.e.style.left = `${i.x}px`; i.e.style.top = `${i.y}px`; const a = i.at, cx = i.x + wide / 2, cy = i.y + i.h / 2, up = a.y + a.h < i.y, down = a.y > i.y + i.h, side = (column.includes(i) || i.tools) && !up;
     const [x1, y1] = side ? [i.x + wide, cy] : up ? [clamp(a.x + a.w / 2, i.x + 24, i.x + wide - 24), i.y] : [clamp(a.x + a.w / 2, i.x + 24, i.x + wide - 24), i.y + i.h];
