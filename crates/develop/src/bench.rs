@@ -34,6 +34,10 @@ pub struct Bench {
     light: Vec<f32>,
     /// Where the Sun's disc is, when that is known.
     disc: Option<Round>,
+    /// Of a part: the light around the disc in the whole picture, which the part alone would tell wrong.
+    glow: Option<Vec<f32>>,
+    /// The same for the noise.
+    noise: Option<(f32, f32)>,
     /// The input without its noise, and the brightness of that; empty when the noise stays.
     calm: Step<f32>,
     calm_light: Vec<f32>,
@@ -64,6 +68,8 @@ impl Bench {
             input,
             light,
             disc: None,
+            glow: None,
+            noise: None,
             calm: Step::new(),
             calm_light: vec![],
             deconvolved: Step::new(),
@@ -78,6 +84,24 @@ impl Bench {
     /// With the Sun's disc at this place.
     pub fn with_disc(self, disc: Option<Round>) -> Bench {
         Bench { disc, ..self }
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        (self.w, self.light.len() / self.w.max(1))
+    }
+
+    /// A part of the picture to try adjustments on: left, top, width, height. Near its edge it differs from the whole picture, so it should be
+    /// larger than what is looked at. Only wavelets measure the noise in the part alone.
+    pub fn part(&self, [x, y, w, h]: [usize; 4]) -> Bench {
+        let (wide, high) = self.size();
+        let rows = |p: usize| (y..y + h).map(move |r| p * wide * high + r * wide + x);
+        let input = (0..self.input.len() / (wide * high)).flat_map(rows).flat_map(|i| self.input[i..i + w].iter().copied()).collect();
+        // as it was sharpened last, or not at all: that changes the glow little
+        let from = if self.outside.d.is_empty() { &self.light } else { &self.outside.d };
+        let glow = self.disc.map(|at| crate::outside::glow(from, wide, at));
+        let disc = self.disc.map(|at| Round { x: at.x - x as f64, y: at.y - y as f64, ..at });
+        let noise = stack_denoise::noise(&self.light, wide);
+        Bench { disc, glow, noise, ..Bench::new(w, h, input) }
     }
 
     /// What everything after the noise reduction starts from, and its brightness.
@@ -124,7 +148,7 @@ impl Bench {
         let w = self.w;
         let mut light = None;
         let new = self.calm.update(s.denoise, false, || {
-            let (d, l) = s.calm(&self.input, &self.light, w).unwrap_or_default();
+            let (d, l) = s.calm(&self.input, &self.light, w, self.noise).unwrap_or_default();
             light = Some(l);
             d
         });
@@ -144,7 +168,10 @@ impl Bench {
             let mut d = self.masked.d.clone();
             tone_curves::apply(&mut d, &s.tone.curve());
             if let Some((o, at)) = outside {
-                o.place(&mut d, &self.outside.d, w, at);
+                match &self.glow {
+                    Some(g) => o.place_in(&mut d, g, &self.outside.d, w, at),
+                    None => o.place(&mut d, &self.outside.d, w, at),
+                }
             }
             d
         });
@@ -166,6 +193,27 @@ mod tests {
         let one: Vec<f32> = (0..60 * 50).map(|i| 0.4 + 0.3 * ((i % 60) as f32 * 0.4).sin() * ((i / 60) as f32 * 0.3).cos()).collect();
         let three = [0.9, 1.0, 1.1].iter().flat_map(|k| one.iter().map(move |v| v * k)).collect();
         [one.clone(), three].into_iter().for_each(changes);
+    }
+
+    #[test]
+    fn a_part_looks_as_it_does_in_the_whole_picture() {
+        let (w, h, at) = (400, 300, Round { x: 200.0, y: 420.0, r: 300.0 });
+        let far = |i: usize| ((i % w) as f64 - at.x).hypot((i / w) as f64 - at.y) - at.r;
+        let detail = |i: usize| 0.1 * ((i % w) as f32 * 0.5).sin() * ((i / w) as f32 * 0.4).cos();
+        let input: Vec<f32> = (0..w * h).map(|i| if far(i) < 0.0 { 0.6 + detail(i) } else { 0.02 * (-far(i) / 40.0).exp() as f32 }).collect();
+        for denoise in [0.0, 1.0] {
+            let (s, c) = (Sharpening { denoise, outside: Some(Outside::default()), ..Sharpening::default() }, Color::default());
+            let mut whole = Bench::new(w, h, input.clone()).with_disc(Some(at));
+            let all = whole.shot(&s, &c).rgb;
+            let [x, y, pw, ph] = [60, 20, 260, 240];
+            let mut part = whole.part([x, y, pw, ph]);
+            assert_eq!(part.size(), (pw, ph));
+            let of = part.shot(&s, &c).rgb;
+            for (r, q) in (64..ph - 64).flat_map(|r| (64 * 3..(pw - 64) * 3).map(move |q| (r, q))) {
+                let (a, b) = (of[r * pw * 3 + q], all[((r + y) * w + x) * 3 + q]);
+                assert!(a.abs_diff(b) <= 3, "{r} {q}: {a} instead of {b}");
+            }
+        }
     }
 
     fn changes(input: Vec<f32>) {

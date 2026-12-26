@@ -264,7 +264,7 @@ impl Review {
                     (serde_json::from_value(a["sharpening"].clone())?, serde_json::from_value(a["color"].clone())?);
                 sharpening.check()?;
                 color.check()?;
-                let _first = self.drafts.look();
+                let _first = if a["trying"] == true { self.drafts.hold() } else { self.drafts.look() };
                 let s = self.opened(date()?)?;
                 let i = index(&s, a["frame"].as_str().context("which frame?")?)?;
                 let aligned = a["show"] == "aligned";
@@ -272,7 +272,13 @@ impl Review {
                 let shown = a.get("shown").map(|v| serde_json::from_value(v.clone())).transpose()?.unwrap_or_default();
                 // PixInsight takes its time: here is our own color in its place
                 let grey = aligned || a["show"] == "calibrated";
-                let how = live::Wanted { sharpening: &sharpening, color: (!grey).then_some(&color), shown, full: a["full"] == true };
+                let how = live::Wanted {
+                    sharpening: &sharpening,
+                    color: (!grey).then_some(&color),
+                    shown,
+                    full: a["full"] == true,
+                    area: serde_json::from_value(a["area"].clone())?,
+                };
                 // the draft may not have read this frame yet: then it is made from the stack itself
                 let small = if a["small"] == true { self.drafts.input(&s, i) } else { None };
                 let (f, rough) = self.best(&s, &s.frames[i], how_of(&a["how"])?)?;
@@ -1389,6 +1395,13 @@ mod tests {
         assert_eq!((i.width(), i.height()), (100, 80));
         let (two, _) = live(json!({ "iterations": 5 }), "processed");
         assert!(one != two && one != live(json!(Sharpening::default()), "calibrated").0);
+        // only what is on the screen: it starts with a block of the JPEG, and the answer tells where it lies
+        let a = json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": {}, "color": Color::default(), "show": "processed", "full": true, "area": [0.4, 0.25, 0.8, 0.5] });
+        let v = r.call("live", &a).unwrap();
+        assert_eq!(v["area"], json!([0.32, 0.2, 0.8, 0.5]));
+        let i = r.picture("2026-12-22", FIRST, "live", &v["id"].to_string(), Size::Preview, false).unwrap();
+        let i = image::load_from_memory(&i).unwrap();
+        assert_eq!((i.width(), i.height()), (48, 24));
         // saved: it is the session's version 1, and nothing was made
         let v = r.call("adjust", &json!({ "date": "2026-12-22", "sharpening": { "iterations": 5 }, "color": Color::default() })).unwrap();
         assert_eq!((&v["looks"]["sharpening"]["now"], &v["looks"]["sharpening"]["settings"]["iterations"]), (&json!(1), &json!(5)));

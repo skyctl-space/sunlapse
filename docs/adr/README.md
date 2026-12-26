@@ -40,3 +40,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0034](0034-the-path-has-colors.md) | The path has colors, and the window can explain itself | Accepted |
 | [0035](0035-raw-color-frames-and-a-small-sun.md) | Raw color frames get their colors, and only the part around a small Sun is used | Accepted |
 | [0036](0036-a-gif-fits-a-size.md) | A copy can be a GIF, which is made to fit a size | Accepted |
+| [0037](0037-only-what-is-on-the-screen.md) | While one looks closer, only what is on the screen is adjusted | Accepted |

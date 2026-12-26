@@ -82,6 +82,8 @@ function live(i, l, large, more) {
   const a = { date: s.date, frame: s.frames[i].name, show: step(), sharpening: l.sharpening, color: l.color, ...(large ? { full: true } : { small: true }), ...(partly() && { shown }), ...more };
   return { i, kind: 'live', cut: 'draft', large, live: a, key: JSON.stringify([a, edition, s.subject, s.field, s.colors?.joined, s.average?.minutes && s.average.minutes + s.frames.map(f => +f.verdict.keep).join(''), s.videos?.new && [s.videos.how, isStacked(i)]]) };
 }
+/** The same while an adjustment moves: the draft waits for it. */
+const asTrial = p => ({ ...p, live: { ...p.live, trying: true } });
 const broken = new Set();                                  // the ones that could not be made
 const withPixInsight = l => showing === 'processed' && !!l.color.pixinsight;
 function source(i, large, old) {
@@ -99,13 +101,13 @@ const drafted = (i, d) => i < 0 ? null : pictureOf(i, 'draft', 'draft', false, '
 /** A frame as it was before the look was changed: it is there at once. */
 function former(i) { const d = [...sets.values()].reverse().find(d => d.show === step() && d.ready.size); return drafted(nearest(d, i), d); }
 
-const caches = { quick: { blobs: new Map(), maps: new Map(), keep: [1700, 64] }, large: { blobs: new Map(), maps: new Map(), keep: [40, 14] } };
-const cacheOf = p => caches[p.large ? 'large' : 'quick'];
+const caches = { quick: { blobs: new Map(), maps: new Map(), keep: [1700, 64] }, large: { blobs: new Map(), maps: new Map(), keep: [40, 14] }, part: { blobs: new Map(), maps: new Map(), keep: [8, 3] } };
+const cacheOf = p => caches[p.live?.area ? 'part' : p.large ? 'large' : 'quick'];
 function blob(p) {
   const c = cacheOf(p);
   if (!c.blobs.has(p.key)) {
     const slow = AbortSignal.timeout(p.live ? 60000 : 15000), get = async u => { const r = await fetch(u, { signal: slow }); if (!r.ok) throw await r.text(); return r.blob(); };
-    const b = (p.live ? call('live', p.live).then(v => { learn(p, v); return get(address(p.i, 'live', v.id)); }) : get(p.url))
+    const b = (p.live ? call('live', p.live).then(v => { if (!p.live.area) learn(p, v); return get(address(p.i, 'live', v.id)).then(b => Object.assign(b, { area: v.area })); }) : get(p.url))
       .catch(e => { throw slow.aborted ? 'The picture does not arrive. Is the drive it is on connected and awake?' : e; });
     b.catch(() => c.blobs.delete(p.key));
     c.blobs.set(p.key, b); drop(c.blobs, c.keep[0]);
@@ -116,7 +118,7 @@ function bitmap(p) {
   const c = cacheOf(p), b = blob(p); let m = c.maps.get(p.key);
   if (m) c.maps.delete(p.key);                             // the ones used last are kept longest
   else {
-    m = { ready: null, promise: b.then(createImageBitmap).then(x => (m.ready = x)) };
+    m = { ready: null, promise: b.then(async b => (m.ready = Object.assign(await createImageBitmap(b), { area: b.area }))) }; // of a part: where it lies
     m.promise.catch(() => c.maps.delete(p.key));
   }
   c.maps.set(p.key, m); drop(c.maps, c.keep[1], o => o.promise.then(x => x.close(), () => {}));
@@ -171,13 +173,25 @@ function enlarge(l, wait) {
     else { fail(bad); see(); }
   }, wait);
 }
-/** While an adjustment moves: a small picture with what the panel has now, some 30 times a second. */
+/** What one sees of the picture while one looks closer, as parts of it: left, top, right, bottom. */
+function inView(l) { const [x, y, w, h] = place(l), c = $('picture'); return [-x / w, -y / h, (c.clientWidth - x) / w, (c.clientHeight - y) / h].map(v => +clamp(v, 0, 1).toFixed(5)); }
+const costs = [];                                          // milliseconds for a million pixels of such a part, the last few times
+const costly = () => costs.length < 5 ? 0 : [...costs].sort((a, b) => a - b)[2]; // one that had to wait for something else does not count
+/** While one looks closer at a frame that is there with every pixel, an adjustment changes what is on the screen, also with every pixel. Not if that takes too long. */
+async function nudgeSeen(i) {
+  if (!zoom || cropping() || drawn?.i !== i || !drawn.main.large || drawn.main.cut !== 'draft' || !ready(drawn)) return false;
+  const base = drawn, area = inView(base), b = there(base.main), size = (area[2] - area[0]) * (area[3] - area[1]) * b.width * b.height / 1e6; if (size <= 0 || costly() * size > 250) return false;
+  const p = asTrial(live(i, look, true, { area })), t = performance.now(); await bitmap(p); costs.push((performance.now() - t) / size); if (costs.length > 5) costs.shift();
+  if (s && i === at && !playing && drawn?.main === base.main) put({ ...base, over: p }); return true;
+}
+/** While an adjustment moves: a small picture with what the panel has now, some 30 times a second, or a part of the large one. */
 const nudge = latest(async () => {
   if (!s || !unsaved || playing) return;
   if (dialing || dialer) await dialed();
   if (!s || !unsaved) return;
-  const i = at, l = rejected(s.frames[i]) ? layer(i, false) : { i, main: live(i, look, false), old: null };
-  try { await load(l); if (s && i === at && !playing) put(l); } catch { /* the one with every pixel tells what is wrong */ }
+  const i = at, l = rejected(s.frames[i]) ? layer(i, false) : { i, main: asTrial(live(i, look, false)), old: null };
+  let seen = false; try { seen = !rejected(s.frames[i]) && await nudgeSeen(i); } catch { /* the small one goes on */ }
+  if (!seen) try { await load(l); if (s && i === at && !playing) put(l); } catch { /* the one with every pixel tells what is wrong */ }
   if (s && unsaved && !playing && i === at && !pressed) enlarge(layer(at, true), 220); // not while the slider is held: it would only wait for this
 });
 /** Another day, or its pictures were made again. */
@@ -223,6 +237,8 @@ function paint() {
   const p = place(l), [x, y, iw, ih] = inner(p, l);
   if (cut) { const [fx, fy, fw, fh] = cropOf(iw, ih); g.fillStyle = '#000'; g.fillRect(x + fx, y + fy, fw, fh); frame(x + fx, y + fy, fw, fh); }
   g.drawImage(a, ...p);
+  const over = l.over && there(l.over);
+  if (over) { const [x0, y0, x1, y1] = over.area; g.drawImage(over, p[0] + x0 * p[2], p[1] + y0 * p[3], (x1 - x0) * p[2], (y1 - y0) * p[3]); }
   if (b) { g.save(); g.beginPath(); g.rect(0, 0, W * splitAt, H); g.clip(); g.clearRect(0, 0, W, H); g.drawImage(b, ...p); g.restore(); }
   if (tab !== 'done' && l.main.cut === 'draft' && smallerArea()) { // what is outside will not be in the video
     g.beginPath(); g.rect(0, 0, W, H); g.rect(x, y, iw, ih); g.fillStyle = '#000000a0'; g.fill('evenodd');
@@ -334,7 +350,7 @@ function zoomTo(k, e) {
     aimed = { p, at, time };
     if (k) { const W = W0 * k, H = W * h / w; middle([at[0] + (b.width / 2 - p[0]) / W, at[1] + (b.height / 2 - p[1]) / H], W, H); }
   }
-  zoom = k; tools(); if (!playing) { paint(); show(); }
+  zoom = k; costs.length = 0; tools(); if (!playing) { paint(); show(); }
 }
 /** Sets what is in the middle of the view, as far as the picture goes. */
 function middle(c, w, h) { const half = [$('picture').clientWidth / 2 / w, $('picture').clientHeight / 2 / h]; centre = c.map((c, i) => half[i] >= .5 ? .5 : clamp(c, half[i], 1 - half[i])); }

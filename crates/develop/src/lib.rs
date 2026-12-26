@@ -370,9 +370,10 @@ impl Sharpening {
     }
 
     /// The picture and its brightness without noise, for everything that follows; `None` when that is not wanted.
-    fn calm(&self, d: &[f32], light: &[f32], w: usize) -> Option<(Vec<f32>, Vec<f32>)> {
+    /// `noise` is what is known of it already.
+    fn calm(&self, d: &[f32], light: &[f32], w: usize, noise: Option<(f32, f32)>) -> Option<(Vec<f32>, Vec<f32>)> {
         (self.denoise > 0.0).then(|| {
-            let d = stack_denoise::denoise(d, light, w, self.denoise);
+            let d = stack_denoise::denoise_as(d, light, w, self.denoise, || noise.or_else(|| stack_denoise::noise(light, w)));
             let light = grey(&d, light.len());
             (d, light)
         })
@@ -420,7 +421,7 @@ impl Sharpening {
     /// The same when it is known where the Sun's disc is: then what is outside gets its own adjustments, if there are any.
     pub fn apply_at(&self, d: &[f32], w: usize, h: usize, disc: Option<Round>) -> Vec<f32> {
         let light = grey(d, w * h);
-        if let Some((d, light)) = self.calm(d, &light, w) {
+        if let Some((d, light)) = self.calm(d, &light, w, None) {
             return self.apply_to(&d, &light, w, disc);
         }
         self.apply_to(d, &light, w, disc)

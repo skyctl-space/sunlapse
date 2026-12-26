@@ -32,7 +32,7 @@ struct Shots {
 #[derive(Default)]
 pub struct Live {
     /// By what the picture is made from.
-    benches: Mutex<VecDeque<(String, Bench)>>,
+    benches: Mutex<VecDeque<(String, Ready)>>,
     shots: Mutex<Shots>,
 }
 
@@ -44,6 +44,39 @@ pub struct Wanted<'a> {
     pub shown: Shown,
     /// Every pixel, or small enough to follow the hand.
     pub full: bool,
+    /// Only what is on the screen: left, top, right and bottom as parts of the picture. With every pixel it follows the hand, too.
+    pub area: Option<[f64; 4]>,
+}
+
+/// So many pixels around what is on the screen are made with it, because they have an effect on it. More change nothing that one could see.
+const AROUND: f64 = 64.0;
+
+/// A JPEG is made of blocks of this size. A part that starts with one loses the same as the whole picture does, so nothing flickers when that
+/// takes its place.
+const BLOCK: f64 = 16.0;
+
+/// A frame that is ready to be adjusted.
+struct Ready {
+    bench: Bench,
+    /// Of a part: what is on the screen, in the pixels of the bench and as parts of the picture.
+    view: Option<([usize; 4], [f64; 4])>,
+}
+
+impl Ready {
+    fn part(whole: &Bench, area: [f64; 4], around: f64) -> Ready {
+        let (w, h) = whole.size();
+        let span = |a: f64, b: f64, n: usize| {
+            let from = ((a.clamp(0.0, 1.0) * n as f64).min(n as f64 - 1.0) / BLOCK).floor() * BLOCK;
+            (from, (b.clamp(0.0, 1.0) * n as f64).ceil().max(from + 1.0))
+        };
+        let (l, r) = span(area[0], area[2], w);
+        let (t, b) = span(area[1], area[3], h);
+        let (x, y) = ((l - around).max(0.0), (t - around).max(0.0));
+        let (right, low) = ((r + around).min(w as f64), (b + around).min(h as f64));
+        let bench = whole.part([x, y, right - x, low - y].map(|v| v as usize));
+        let (fw, fh) = (w as f64, h as f64);
+        Ready { bench, view: Some(([l - x, t - y, r - l, b - t].map(|v| v as usize), [l / fw, t / fh, r / fw, b / fh])) }
+    }
 }
 
 /// Width, height, and one plane or three.
@@ -80,40 +113,66 @@ pub fn sharpened(s: &Session, f: &Frame, canvas: Option<&Canvas>) -> Result<(usi
 }
 
 impl Live {
+    fn take(&self, key: &str) -> Option<Ready> {
+        let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
+        all.iter().position(|b| b.0 == key).and_then(|i| all.remove(i)).map(|b| b.1)
+    }
+
+    fn keep(&self, key: String, ready: Ready) {
+        let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|b| b.0 != key);
+        all.push_front((key, ready));
+        all.truncate(BENCHES);
+    }
+
     /// Makes the picture and tells its number, to fetch it with, and the histograms that belong behind the curves.
     pub fn make(&self, s: &Session, f: &Frame, canvas: Option<&Canvas>, small: Option<Input>, how: &Wanted) -> Result<Value> {
         let is_small = small.is_some();
         let key = small.as_ref().map_or_else(|| format!("{} {canvas:?}", draft::made_from(s, f)), |i| i.key.clone());
         // a small picture must not wait until a large one is done: each has its frame for itself while it works
-        let known = {
-            let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
-            all.iter().position(|b| b.0 == key).and_then(|i| all.remove(i))
-        };
         let k = small.as_ref().map_or(1, |i| i.k);
-        let mut bench = match known {
-            Some(b) => b.1,
+        // levels go by the darkest and the brightest pixel of the whole picture
+        let area = how.area.filter(|_| !is_small && how.sharpening.normalize.is_none());
+        let widest = how.sharpening.masks.iter().fold(0.0, |m: f32, x| m.max(x.sigma)) as f64;
+        let around = AROUND.max((2.0 * widest).ceil());
+        let part = area.map(|a| (format!("{key} {a:?} {around}"), a));
+        let (key, mut ready) = match part.as_ref().and_then(|(k, _)| Some((k.clone(), self.take(k)?))) {
+            Some(known) => known,
             None => {
-                let (disc, (w, h, d)) = match small {
-                    Some(i) => (i.disc, i.picture),
-                    None => whole(s, f, canvas)?,
+                let ready = match self.take(&key) {
+                    Some(r) => r,
+                    None => {
+                        let (disc, (w, h, d)) = match small {
+                            Some(i) => (i.disc, i.picture),
+                            None => whole(s, f, canvas)?,
+                        };
+                        Ready { bench: Bench::new(w, h, d).with_disc(disc), view: None }
+                    }
                 };
-                Bench::new(w, h, d).with_disc(disc)
+                match part {
+                    Some((of_part, a)) => {
+                        let p = Ready::part(&ready.bench, a, around);
+                        self.keep(key, ready);
+                        (of_part, p)
+                    }
+                    None => (key, ready),
+                }
             }
         };
+        let bench = &mut ready.bench;
         let (sharpening, color) = scaled(how.sharpening, how.color.unwrap_or(&Color::natural()), k);
         let mut shot = match how.color {
             Some(_) => bench.shot(&sharpening, &color),
             None => bench.sharpened(&sharpening),
         };
         bench.cover(&mut shot, how.shown);
-        {
-            let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
-            all.retain(|b| b.0 != key);
-            all.push_front((key, bench));
-            all.truncate(BENCHES);
-        }
+        let view = ready.view;
+        self.keep(key, ready);
         let (w, h) = (shot.w as u32, (shot.rgb.len() / 3 / shot.w) as u32);
         let mut picture = RgbImage::from_raw(w, h, shot.rgb).context("the picture has a wrong size")?;
+        if let Some(([x, y, w, h], _)) = view {
+            picture = image::imageops::crop_imm(&picture, x as u32, y as u32, w as u32, h as u32).to_image();
+        }
         if !how.full && w > WIDTH as u32 {
             picture = narrow(&picture, WIDTH as u32);
         }
@@ -126,7 +185,9 @@ impl Live {
             shots.all.pop_front();
         }
         let bars = |h: &[u32]| json!({ "even": bars(h, 1.0), "wide": bars(h, WIDE) });
-        Ok(json!({ "id": id, "small": is_small, "before_tone": bars(&shot.before_tone), "before_color": bars(&shot.before_color) }))
+        Ok(
+            json!({ "id": id, "small": is_small, "area": view.map_or([0.0, 0.0, 1.0, 1.0], |v| v.1), "before_tone": bars(&shot.before_tone), "before_color": bars(&shot.before_color) }),
+        )
     }
 
     pub fn picture(&self, id: &str) -> Result<Vec<u8>> {

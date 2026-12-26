@@ -214,6 +214,8 @@ Taking back a frame in which the mount had moved makes the whole picture smaller
 
 **To look closer,** press *Closer*, pinch on the trackpad, or turn the wheel with Cmd (Ctrl on Windows). Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
 
+**Adjusting while you look closer** changes only what is on the screen, with every pixel, so it follows the slider quickly. The closer you are, the quicker it is. The rest of the picture follows when you let go.
+
 **What the picture shows** can be changed at its top right: the finished frame, or an earlier step of it, also as it was recorded. *Faint tiles and smudges* shows these with much more contrast.
 
 | Key | What it does |

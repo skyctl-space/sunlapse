@@ -120,11 +120,15 @@ pub struct Drafts {
 struct Looks {
     now: usize,
     last: Option<Instant>,
+    /// When an adjustment moved the last time.
+    tried: Option<Instant>,
 }
 
 /// So long after the last look the draft goes on, and it never waits longer than the second time for its next frame.
 const PAUSE: Duration = Duration::from_millis(300);
 const LONGEST: Duration = Duration::from_millis(1500);
+/// While an adjustment moves it always waits, and so long after that: when the hand lets go, another draft is wanted anyway.
+const HELD: Duration = Duration::from_millis(700);
 
 /// While it is there, the draft waits.
 pub struct Look<'a>(&'a Drafts);
@@ -379,13 +383,20 @@ impl Drafts {
         Look(self)
     }
 
+    /// The same while an adjustment is being tried.
+    pub fn hold(&self) -> Look<'_> {
+        crate::lock(&self.looks).tried = Some(Instant::now());
+        self.look()
+    }
+
     fn wait(&self, go_on: &dyn Fn() -> bool) {
         let begun = Instant::now();
         let looking = || {
             let l = crate::lock(&self.looks);
-            l.now > 0 || l.last.is_some_and(|t| t.elapsed() < PAUSE)
+            let held = l.tried.is_some_and(|t| t.elapsed() < HELD);
+            held || begun.elapsed() < LONGEST && (l.now > 0 || l.last.is_some_and(|t| t.elapsed() < PAUSE))
         };
-        while go_on() && begun.elapsed() < LONGEST && looking() {
+        while go_on() && looking() {
             std::thread::sleep(Duration::from_millis(15));
         }
     }

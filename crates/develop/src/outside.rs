@@ -107,7 +107,11 @@ impl Outside {
 
     /// Puts what is outside, from `sharp`, around the disc of a finished picture.
     pub(crate) fn place(&self, disc: &mut [f32], sharp: &[f32], w: usize, at: Round) {
-        let glow = glow(sharp, w, at);
+        self.place_in(disc, &glow(sharp, w, at), sharp, w, at);
+    }
+
+    /// The same with the glow that is known already.
+    pub(crate) fn place_in(&self, disc: &mut [f32], glow: &[f32], sharp: &[f32], w: usize, at: Round) {
         let (light, faint) = (self.light, self.faint);
         let tone = |v: f32| {
             let v = (v * light).max(0.0);
@@ -130,7 +134,7 @@ impl Outside {
 }
 
 /// The light around the disc for each pixel of distance, beginning `INSIDE` the edge.
-fn glow(d: &[f32], w: usize, at: Round) -> Vec<f32> {
+pub(crate) fn glow(d: &[f32], w: usize, at: Round) -> Vec<f32> {
     let mut rings: Vec<Vec<f32>> = vec![];
     for (i, v) in d.iter().enumerate() {
         let k = at.far(i, w) + INSIDE;

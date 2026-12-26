@@ -60,11 +60,16 @@ pub fn noise(light: &[f32], w: usize) -> Option<(f32, f32)> {
 /// `d` has one plane or several of the same size, one after the other, and `light` is their brightness: it decides which places are alike, for
 /// all planes together. 0 for `strength` changes nothing, 1 is usual.
 pub fn denoise(d: &[f32], light: &[f32], w: usize, strength: f32) -> Vec<f32> {
+    denoise_as(d, light, w, strength, || noise(light, w))
+}
+
+/// The same with the noise as `of` tells it: for a part of a picture that was measured as a whole.
+pub fn denoise_as(d: &[f32], light: &[f32], w: usize, strength: f32, of: impl FnOnce() -> Option<(f32, f32)>) -> Vec<f32> {
     let n = light.len();
     if w == 0 || n == 0 || !d.len().is_multiple_of(n) || strength.is_nan() || strength <= 0.0 {
         return d.to_vec();
     }
-    let Some((sigma, level)) = noise(light, w) else { return d.to_vec() };
+    let Some((sigma, level)) = of() else { return d.to_vec() };
     // the noise of light grows with its square root; what the camera adds is there in the dark as well
     let variance: Vec<f32> = {
         let (_, soft) = wavelet_layers::split(light, w, 2);
