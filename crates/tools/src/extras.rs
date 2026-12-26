@@ -245,6 +245,7 @@ impl Pipeline<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export::Page;
 
     fn of(width: u32, zoom: f64) -> Export {
         Export { width, zoom, ..Export::default() }
@@ -273,7 +274,7 @@ mod tests {
         e.want(vec![of(1080, 1.0), gif(640)], None);
         assert_eq!(files(&e), [None, Some("c".into())]);
         // and so does a web page, also with another title
-        let page = |width, title: &str| Export { page: Some(title.into()), ..of(width, 1.0) };
+        let page = |width, title: &str| Export { page: Some(Page { title: title.into(), zone: None }), ..of(width, 1.0) };
         e.want(vec![page(1080, ""), gif(640)], None);
         assert_eq!(files(&e), [None, Some("c".into())]);
         e.copies[0].made = made("d");
@@ -285,7 +286,7 @@ mod tests {
     fn a_web_page_is_there_only_with_the_page_in_its_folder() {
         let dir = std::env::temp_dir().join(format!("sunlapse-page-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let page = Export { page: Some(String::new()), ..Export::default() };
+        let page = Export { page: Some(Page::default()), ..Export::default() };
         assert!(!is_there(&dir, &page) && !is_there(&dir, &Export::default()));
         std::fs::write(dir.join(crate::page::INDEX), "x").unwrap();
         assert!(is_there(&dir, &page) && !is_there(&dir, &Export::default()));

@@ -33,7 +33,7 @@ const saveCopies = attempt(() => (wanting = wanting.catch(() => {}).then(async (
   refresh();
 })));
 const PLAIN = { zoom: 1, x: .5, y: .5, fps: null, mark: null };
-/** A copy in this size, or of another `kind`, {gif: megabytes} or {page: title}: as the last one of its kind was, but in the middle. */
+/** A copy in this size, or of another `kind`, {gif: megabytes} or {page: {title, zone}}: as the last one of its kind was, but in the middle. */
 const freshCopy = (width, height, kind) => ({ width, height, ...PLAIN, ...kind, ...(carry && { overlay: true }), ...(({ zoom, fps, mark, gif: most } = {}) => ({ ...(zoom && { zoom }), ...(fps && { fps }), ...(mark && { mark }), ...(most != null && { gif: most }) }))((mem.copies ?? []).find(c => !kind ? isSize(c, width, height) : 'gif' in kind ? isGif(c) : isPage(c))) });
 /** A GIF is small, and has all of the picture. A web page has it too, as large as a window. */
 const wholeSize = side => { const { w, h } = sizeNow(), k = Math.min(1, side / Math.max(w, h)); return [even(w * k), even(h * k)]; };
@@ -171,6 +171,16 @@ function markRows() {
     t !== 'one' && text('Drag the logo on the picture to move it. The blue dot or a pinch changes its size.', 'soft')];
 }
 const cutButtons = () => el('div', { className: 'pair' }, el('button', { textContent: 'Fill', title: 'As much of the picture as possible, without bars', data: { id: 'crop fill' }, onclick: () => cropTo(1) }), canHaveBars() && el('button', { textContent: 'Whole picture', title: 'All of it, with black bars where it does not reach', data: { id: 'crop whole' }, onclick: () => cropTo(wholeZoom()) }), el('button', { textContent: 'Center', data: { id: 'crop center' }, onclick: () => cropTo(zoomOut(), .5, .5) }));
+/** A new page has the time zone of the last one, but not its title. */
+const freshPage = () => { const zone = (mem.copies ?? []).find(isPage)?.page.zone; return { title: '', ...(zone && { zone }) }; };
+/** In which time zone the page tells its times. For another one than where it was recorded, the day has to know them in UTC. */
+function zoneRow(c) {
+  if (!s.utc) return null;
+  const now = c.page.zone ?? '', names = Intl.supportedValuesOf?.('timeZone').filter(z => z !== 'UTC') ?? [], one = (value, words) => el('option', { value, textContent: words }), few = [['', 'As recorded'], ['UTC', 'UTC'], ['viewer', 'Of whoever looks at it']];
+  if (now && !few.some(z => z[0] === now) && !names.includes(now)) names.unshift(now);
+  const pick = el('select', { data: { id: 'copy zone' }, title: 'The time zone of the times on the page', onchange: () => editCopy(o => { if (pick.value) o.page.zone = pick.value; else delete o.page.zone; }) }, few.map(z => one(...z)), el('optgroup', { label: 'Time zones' }, names.map(z => one(z, z.replaceAll('_', ' ')))));
+  pick.value = now; return el('label', { className: 'row' }, el('span', { textContent: 'Times' }), pick);
+}
 /** What can be set for the copy that is open. */
 function copyRows(c) {
   const box = (key, label) => {
@@ -186,8 +196,8 @@ function copyRows(c) {
   });
   const most = isGif(c) && [el('div', { className: 'row' }, el('span', { textContent: 'At most, MB' }), choices('The most megabytes', 'copy most', MOST.map(m => [m, m ? String(m) : 'Any', m ? `${m} megabytes` : 'As many bytes as it takes. The Sun can have a hundred megabytes']), () => copyNow()?.gif, v => { editCopy(o => { o.gif = v; }); panel(); })),
     text(c.gif ? 'To fit, it gets fewer colors, fewer frames a second and, if that is not enough, fewer pixels.' : 'Many places refuse a large GIF.', c.gif ? 'soft' : 'amber')];
-  const title = isPage(c) && el('input', { type: 'text', maxLength: 200, value: c.page, placeholder: 'What it is, and the date', data: { id: 'copy title' }, oninput: () => editCopy(o => { o.page = title.value; }) });
-  const page = title && [text('A folder with the video, and a line of the day to play it and drag through it. Open it on your computer, or put the folder on your web site.', 'soft'), el('label', { className: 'row' }, el('span', { textContent: 'Title' }), title)];
+  const title = isPage(c) && el('input', { type: 'text', maxLength: 200, value: c.page.title, placeholder: 'What it is, and the date', data: { id: 'copy title' }, oninput: () => editCopy(o => { o.page.title = title.value; }) });
+  const page = title && [text('A folder with the video, and a line of the day to play it and drag through it. Open it on your computer, or put the folder on your web site.', 'soft'), el('label', { className: 'row' }, el('span', { textContent: 'Title' }), title), zoneRow(c)];
   return [most, page, text('Drag the frame on the picture, or its corners, to choose the part.', 'soft'),
     knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, places: 2, tip: '1 fills the copy with as much of the picture as possible' }), cutButtons(), note,
     el('div', { className: 'wh' }, box('width', 'Width in pixels'), '×', box('height', 'Height in pixels'), el('span', { className: 'soft', textContent: 'pixels' }), el('span', { className: 'gap' }), el('button', { textContent: 'Turn', title: 'Upright instead of wide, or back', data: { id: 'copy turn' }, onclick: () => { editCopy(o => { [o.width, o.height] = [o.height, o.width]; }); cropTo(cutNow().zoom); panel(); } })),
@@ -246,11 +256,11 @@ PANELS.video = {
       return el('div', { className: 'copy' + (on ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' }, box, el('span', { textContent: name }), el('span', { className: 'soft num', textContent: about })), el('span', { className: 'gap' }), c && !on && flat('Show', 'show copy ' + i, () => openCopy(i), { aria: { label: `Show the part of the copy ${name}` } })), on && el('div', { className: 'inside' }, within('copy', () => copyRows(c))));
     };
     const presets = SIZES.map(([name, wide, high]) => row(name, wide, high, w.copies.findIndex(c => isSize(c, wide, high))));
-    presets.push(row('GIF', ...wholeSize(640), w.copies.findIndex(isGif), { gif: 10 }), row('Web page', ...wholeSize(1280), w.copies.findIndex(isPage), { page: '' }));
+    presets.push(row('GIF', ...wholeSize(640), w.copies.findIndex(isGif), { gif: 10 }), row('Web page', ...wholeSize(1280), w.copies.findIndex(isPage), { page: freshPage() }));
     return [el('div', { className: 'h' }, el('h2', { textContent: 'Video' }), len),
       text(`The full video is always made: ${pixels({ w: filmSize()[0], h: filmSize()[1] })}, every frame, nothing cut.`),
       el('label', { className: 'slide pace' }, el('span', { textContent: 'Speed' }), range, out),
-      group('Make copies, too', !w.copies.length && last.length > 0 && flat(`As last time: ${listed(last.map(copyWord))}`, 'copies last', () => { wanted('the copies', x => { x.copies = last.map(({ overlay, ...c }) => ({ ...PLAIN, ...copyOf(c), ...(isPage(c) && { page: '' }), ...(overlay && !isBlank(laid) && { overlay }), x: .5, y: .5 })); active = 0; }); panel(); refresh(); }),
+      group('Make copies, too', !w.copies.length && last.length > 0 && flat(`As last time: ${listed(last.map(copyWord))}`, 'copies last', () => { wanted('the copies', x => { x.copies = last.map(({ overlay, ...c }) => ({ ...PLAIN, ...copyOf(c), ...(isPage(c) && { page: { ...c.page, title: '' } }), ...(overlay && !isBlank(laid) && { overlay }), x: .5, y: .5 })); active = 0; }); panel(); refresh(); }),
         presets, w.copies.map((c, i) => !used.has(i) && row(nameOfCopy(i), c.width, c.height, i, isGif(c) ? { gif: c.gif } : isPage(c) ? { page: c.page } : null)), flat('Another size…', 'copy own', () => addCopy({ width: 1600, height: 1200, ...PLAIN }))),
       group(s.editor ? `For ${s.editor} and other programs` : 'For other programs', el('div', { className: 'copy' + (active === 'files' && w.files ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' },
         el('input', { type: 'checkbox', checked: !!w.files, data: { id: 'files' }, onchange: e => { const on = e.target.checked; wanted('the files', x => { x.files = on ? freshFiles() : null; active = on ? 'files' : x.copies.length ? 0 : null; }); panel(); refresh(); } }),

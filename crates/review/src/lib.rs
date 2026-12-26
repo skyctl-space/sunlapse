@@ -885,9 +885,9 @@ impl Review {
         };
         let extras = Extras::load(&s.dir);
         let again: f64 = [Stage::Blink, Stage::Align, Stage::Calibrate].into_iter().map(|t| s.seconds_each(t) * kept.len() as f64).sum();
-        let videos: u64 = names_in(&s.dir).iter().filter(|n| n.starts_with("SunLapse ")).filter_map(|n| size_of(&s.dir.join(n))).sum();
+        let videos: u64 = names_in(&s.dir).iter().filter(|n| n.starts_with("SunLapse ")).filter_map(|n| all_of(&s.dir.join(n))).sum();
         let mut view = json!({
-            "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames,
+            "date": s.date, "dir": s.dir, "fps": s.video.fps, "frames": frames, "utc": s.knows_utc(),
             "flips": s.cuts.iter().filter(|c| c.flip == Some(true)).filter_map(|c| first_after(s, &c.after)).collect::<Vec<_>>(),
             "skipped": s.skipped, "subject": s.subject, "colored": s.colored, "balance": s.balance, "sky": s.prepared_sky(), "hdr": s.is_hdr(),
             "pictures": s.pictures.as_ref().map(|p| json!({

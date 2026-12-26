@@ -16,6 +16,8 @@ SunLapse's own web page shows a timelapse with a line of the day under it: when 
 
 **The page has what is in the video,** not the latest choices in the window: the frames, their local times and how sharp they are. A frame that is not in the video is a red mark. A night goes on after midnight, and pictures without times have their numbers.
 
+**The times can be in another time zone:** UTC, any one by its name, or that of whoever looks at the page. The browser knows the zones and their summer time, so SunLapse needs no list of them. The difference is taken once, at the first picture: a clock that changes in the night would make a gap or an overlap in the line. A day whose pictures do not know their time in UTC keeps the times that they have.
+
 **Its video is made for dragging:** a whole picture every 12 frames, where a video usually has one in 250, so that every place is shown at once. It is always calculated by x264 with a quality of 26. We measured a day of the Sun, 443 frames of 1280 × 1000 pixels:
 
 | | MB |
@@ -37,4 +39,4 @@ At 26 the finest grain is softer and the structures are all there; at 28 they be
 ## Consequences
 
 - When the video changes, the page is made again in the same folder. Other files that somebody put there stay, but changes in `index.html` are lost.
-- The local times of the recording are in the page. Together with the date they tell roughly in which part of the world it was made, as they do in the name of a stack.
+- Times as recorded tell roughly in which part of the world the page was made. With another zone, they are not in the page.

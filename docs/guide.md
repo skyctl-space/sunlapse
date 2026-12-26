@@ -375,7 +375,7 @@ The full video is always made, with every frame and every pixel. *Speed* says ho
 - **On your web site,** upload the whole folder. If you call it `sun`, the page is at `your-site/sun/`. It needs nothing else, and loads nothing from other sites.
 - **Inside another page,** `<iframe src="sun/" width="100%" height="700" style="border:0"></iframe>` shows it.
 
-Type a *Title*, or leave it empty for one with the date. The video in it is made small, about 13 MB for a day of the Sun. The page is made again with the next video, so if you change something in `index.html`, keep a copy elsewhere.
+Type a *Title*, or leave it empty for one with the date. *Times* are as recorded, in UTC, in any other time zone, or in that of whoever looks at the page; for these the page also tells the zone and the date there. If your pictures only have a time in their names, their time in UTC is not known, and they stay as recorded. The video in it is made small, about 13 MB for a day of the Sun. The page is made again with the next video, so if you change something in `index.html`, keep a copy elsewhere.
 
 All other copies are H.264 in MP4, which plays everywhere. A copy is in the folder of the day, and *Finished* has a button to show it. If you take a copy out again, its file stays. *Save this copy somewhere else…* makes one from the finished video in a place of your choice; SunLapse does not follow what becomes of that file.
 
@@ -383,7 +383,7 @@ On the command line:
 
 ```
 sunlapse export 2026-12-22 --as gif --most 25
-sunlapse export 2026-12-22 --as page --title "Prominences in the west"
+sunlapse export 2026-12-22 --as page --title "Prominences in the west" --zone UTC
 sunlapse export 2026-12-22 --help
 ```
 

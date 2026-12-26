@@ -14,7 +14,7 @@ use sunlapse_core::session::{Frame, Session, Stage};
 use sunlapse_core::space;
 use sunlapse_core::subject::Subject;
 use sunlapse_develop::{Color, Kind};
-use sunlapse_tools::export::{Export, Mark};
+use sunlapse_tools::export::{Export, Mark, Page};
 use sunlapse_tools::pictures::{self, Far, Pictures};
 use sunlapse_tools::videos::{self, best, How, Score};
 use sunlapse_tools::{state, Config, Event, Pipeline};
@@ -293,6 +293,9 @@ enum Command {
         /// The title of a web page (default: what was recorded, and the date)
         #[arg(long)]
         title: Option<String>,
+        /// The time zone of the times on a web page: UTC, viewer for that of whoever looks at it, or a name like Europe/Madrid (default: as recorded)
+        #[arg(long)]
+        zone: Option<String>,
         /// 1 fills the frame with as much of the picture as possible, 2 with half of that; less than 1 leaves black bars
         #[arg(long, default_value_t = 1.0)]
         zoom: f64,
@@ -670,6 +673,7 @@ fn real_main() -> Result<()> {
             size,
             most,
             title,
+            zone,
             zoom,
             center: (x, y),
             fps,
@@ -694,14 +698,18 @@ fn real_main() -> Result<()> {
             let gif = (what == ExportArg::Gif || what == ExportArg::Video && to.as_ref().is_some_and(is_gif)).then_some(most);
             anyhow::ensure!(gif.is_none() || to.as_ref().is_none_or(is_gif), "the name of a GIF ends with .gif");
             let is_page = what == ExportArg::Page;
-            anyhow::ensure!(is_page || title.is_none(), "--title is for a web page: add --as page");
+            anyhow::ensure!(is_page || title.is_none() && zone.is_none(), "--title and --zone are for a web page: add --as page");
+            anyhow::ensure!(
+                zone.is_none() || s.knows_utc() && !s.is_numbered(),
+                "this day does not know its times in UTC, so they can only be as recorded"
+            );
             let (width, height) = match size {
                 Some(z) => z,
                 None if is_page => p.whole_shape(&s, 1280.0)?,
                 None if gif.is_some() => p.whole_shape(&s, 640.0)?,
                 None => (1920, 1080),
             };
-            let page = is_page.then(|| title.unwrap_or_default());
+            let page = is_page.then(|| Page { title: title.unwrap_or_default(), zone });
             let how = Export { width, height, zoom, x, y, fps, mark, overlay: false, gif, page };
             let (r, to) = if matches!(what, ExportArg::Video | ExportArg::Gif | ExportArg::Page) {
                 let plain = stage.is_none() && format.is_none() && !part;

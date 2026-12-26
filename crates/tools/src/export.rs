@@ -31,9 +31,21 @@ pub struct Export {
     /// A GIF instead of a video, of at most so many megabytes; with 0 it may have any size. To fit, it gets fewer colors, pictures and pixels.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gif: Option<u32>,
-    /// A web page with the video and a line of the day, in a folder of its own. This is its title; without one it has the date.
+    /// A web page with the video and a line of the day, in a folder of its own.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub page: Option<String>,
+    pub page: Option<Page>,
+}
+
+/// What is told on a web page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Page {
+    /// Without one it is called after what was recorded, and the date.
+    pub title: String,
+    /// In which time zone its times are: "UTC", a name like "Europe/Madrid", or "viewer" for that of whoever looks at it. Without one they are as they
+    /// were where it was recorded, and so they are if the day does not know its time in UTC.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
 }
 
 /// What a copy is, whatever its size.
@@ -143,7 +155,12 @@ impl Export {
         ensure!(self.fps.is_none_or(|f| (1.0..=60.0).contains(&f)), "the speed is out of range: 1 to 60 frames per second are possible");
         ensure!(self.gif.is_none_or(|m| m <= 1000), "a GIF can have at most 1000 MB, or any size with 0");
         ensure!(self.gif.is_none() || self.page.is_none(), "a copy is a GIF or a web page, not both");
-        ensure!(self.page.as_ref().is_none_or(|t| t.chars().count() <= 200), "the title of the page is too long");
+        if let Some(p) = &self.page {
+            ensure!(p.title.chars().count() <= 200, "the title of the page is too long");
+            // the browser knows the zones; here it only has to look like one
+            let good = |z: &String| (1..=64).contains(&z.len()) && z.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c));
+            ensure!(p.zone.as_ref().is_none_or(good), "a time zone is UTC, viewer, or a name like Europe/Madrid");
+        }
         let part = |v: f64| (0.0..=1.0).contains(&v);
         ensure!(part(self.x) && part(self.y), "the frame is outside of the picture");
         if let Some(m) = &self.mark {

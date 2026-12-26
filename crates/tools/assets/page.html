@@ -45,13 +45,24 @@ button:focus-visible,.line:has(input:focus-visible){outline:3px solid var(--past
 <script>
 'use strict';
 // fps: pictures of the day in a second of the video. clock: whether they have times. all: for each picture its time in seconds since midnight, or its
-// number, and how sharp it is, 0 to 1; one that is not in the video has only its time. flips: where the view turned.
+// number, and how sharp it is, 0 to 1; one that is not in the video has only its time. flips: where the view turned. zone: the time zone that is shown,
+// "UTC", a name like "Europe/Madrid", or "viewer" for that of whoever looks at it; null for the times where it was recorded.
+// With a zone, the times are in UTC, and midnight is where they begin, in seconds since 1970.
 const day = {{DATA}};
-const all = day.all.map(([t, v]) => ({ t, v })), kept = all.filter(p => p.v !== undefined), first = all[0].t, last = Math.max(all[all.length - 1].t, first + 1);
+let shift = 0, zone = '';
+if (day.zone) { // what its clocks are called, and by how much they differ; a zone that the browser does not know is shown in UTC
+  const clocks = timeZone => new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  let how; try { how = clocks(day.zone === 'viewer' ? undefined : day.zone); } catch { how = clocks('UTC'); }
+  const is = Object.fromEntries(how.formatToParts((day.midnight + day.all[0][0]) * 1000).map(p => [p.type, p.value])), there = Date.UTC(is.year, is.month - 1, is.day, is.hour, is.minute, is.second) / 1000;
+  // from the midnight before the first picture there
+  zone = is.timeZoneName; day.midnight = Math.floor(there / 86400) * 86400; shift = there - day.midnight - day.all[0][0];
+}
+const all = day.all.map(([t, v]) => ({ t: t + shift, v })), kept = all.filter(p => p.v !== undefined), first = all[0].t, last = Math.max(all[all.length - 1].t, first + 1);
 const $ = id => document.getElementById(id), film = $('film'), at = $('at'), line = $('line'), pen = line.getContext('2d'), two = n => String(n).padStart(2, '0');
 const [bar, out, past, ink, soft] = ['--bar', '--out', '--past', '--ink', '--soft'].map(n => getComputedStyle(document.documentElement).getPropertyValue(n).trim());
 const hour = t => two(Math.floor(t / 3600) % 24) + ':' + two(Math.floor(t / 60) % 60), quick = last - first < 1800;
 const name = p => day.clock ? hour(p.t) + (quick ? ':' + two(Math.floor(p.t) % 60) : '') : `${p.t} of ${last}`;
+const date = t => new Date((day.midnight + t) * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 at.min = first; at.max = last; at.value = first;
 $('kept').textContent = `${kept.length} pictures in the video, taller when sharper`; $('gone').textContent = `${all.length - kept.length} left out`; $('none').hidden = all.length === kept.length;
 
@@ -70,13 +81,13 @@ function draw() {
   pen.font = `12px ${getComputedStyle(document.body).fontFamily}`; pen.fillStyle = soft;
   for (let n = step(), t = Math.ceil(first / n) * n; t <= last; t += n) { const s = day.clock ? hour(t) : String(t), w = pen.measureText(s).width; pen.fillText(s, Math.min(x(t), width - w), 91); }
   for (const t of day.flips) {
-    const p = x(t), note = 'meridian flip', w = pen.measureText(note).width; pen.strokeStyle = soft; pen.lineWidth = 1; pen.setLineDash([3, 3]); pen.beginPath(); pen.moveTo(p, 0); pen.lineTo(p, base + 11); pen.stroke(); pen.setLineDash([]);
+    const p = x(t + shift), note = 'meridian flip', w = pen.measureText(note).width; pen.strokeStyle = soft; pen.lineWidth = 1; pen.setLineDash([3, 3]); pen.beginPath(); pen.moveTo(p, 0); pen.lineTo(p, base + 11); pen.stroke(); pen.setLineDash([]);
     pen.fillText(note, p + 6 + w < width ? p + 6 : p - 6 - w, 10);
   }
   pen.fillStyle = ink; pen.fillRect(Math.max(0, Math.min(x(here), width - 2)), 0, 2, base + 11);
 }
 const frame = () => Math.min(kept.length - 1, Math.floor(film.currentTime * day.fps + .01));
-function tell() { now = frame(); const s = name(kept[now]); $('time').textContent = s; if (!held) at.value = kept[now].t; at.setAttribute('aria-valuetext', s); draw(); }
+function tell() { now = frame(); const s = name(kept[now]); $('time').textContent = s; if (zone) $('hint').textContent = `${zone}, ${date(kept[now].t)}`; if (!held) at.value = kept[now].t; at.setAttribute('aria-valuetext', s); draw(); }
 
 // Only the newest wish counts, so that dragging stays smooth.
 let wish = null, held = false, resume = false;

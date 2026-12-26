@@ -59,7 +59,14 @@ fn times(s: &Session) -> Vec<u32> {
 
 /// The text of the page. `fps` is how many frames of the day are shown in a second.
 fn text(s: &Session, how: &Export, fps: f64) -> String {
-    let times = times(s);
+    let mut times = times(s);
+    // for another zone all times are in UTC, from the midnight before: those of the place would tell where it is
+    let zone = how.page.as_ref().and_then(|p| p.zone.as_ref()).filter(|_| s.knows_utc());
+    let midnight = zone.and(s.frames.first()).map(|f| {
+        let (first, was) = (f.time.max(0.0) as u64, times[0]);
+        times.iter_mut().for_each(|t| *t = (first % 86400) as u32 + t.saturating_sub(was));
+        first / 86400 * 86400
+    });
     let inside = |name: &String| s.in_video.as_ref().is_some_and(|v| v.frames.contains(name));
     let most = s.frames.iter().filter(|f| inside(&f.name)).map(|f| f.quality.sharp).fold(0.0, f64::max);
     let part = |v: f64| if most > 0.0 { (v / most).clamp(0.0, 1.0) } else { 0.5 };
@@ -68,8 +75,10 @@ fn text(s: &Session, how: &Export, fps: f64) -> String {
         .collect();
     let flips: Vec<u32> = (s.frames.windows(2).zip(&times[1..])).filter(|(f, _)| f[0].rotate != f[1].rotate).map(|(_, t)| *t).collect();
     // it is inside of a script, which must not end early
-    let data = json!({ "fps": fps, "clock": !s.is_numbered(), "all": all, "flips": flips }).to_string().replace('<', "\\u003c");
-    let title = how.page.as_deref().map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| title(s), str::to_string);
+    let data = json!({ "fps": fps, "clock": !s.is_numbered(), "zone": zone, "midnight": midnight, "all": all, "flips": flips })
+        .to_string()
+        .replace('<', "\\u003c");
+    let title = how.page.as_ref().map(|p| p.title.trim()).filter(|t| !t.is_empty()).map_or_else(|| title(s), str::to_string);
     let shape = format!("{:.4}", how.width as f64 / how.height as f64);
     // the title is last, so that nothing in it is taken for a place to fill in
     PAGE.replace("{{SHAPE}}", &shape).replace("{{DATA}}", &data).replace("{{TITLE}}", &escaped(&title))
@@ -101,7 +110,9 @@ fn fill(ffmpeg: &Path, s: &Session, from: &Source, how: &Export, to: &Path, stop
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export::Page;
     use sunlapse_core::crop::Size;
+    use sunlapse_core::folder::{Pictures, Sort};
     use sunlapse_core::scan::{Rules, Scan};
     use sunlapse_core::session::{Frame, InVideo, Quality, Verdict};
 
@@ -136,7 +147,7 @@ mod tests {
         let mut s = day("2026-12-24", &[("235950", 2.0), ("235940", 1.0), ("000010", 4.0), ("000050", 1.0)], &["000050"]);
         s.frames[2].rotate = true;
         s.frames[3].rotate = true;
-        let how = Export { width: 1200, height: 800, page: Some(" ".into()), ..Export::default() };
+        let how = Export { width: 1200, height: 800, page: Some(Page { title: " ".into(), zone: None }), ..Export::default() };
         let t = text(&s, &how, 20.0);
         // the last one is not in the video, and has no sharpness
         assert!(t.contains(r#""all":[[86390,0.5],[86380,0.25],[86410,1.0],[86450]]"#), "{t}");
@@ -145,10 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn times_are_told_in_another_zone_if_they_are_known_in_utc() {
+        let mut s = day("2026-12-24", &[("235950", 1.0), ("000010", 1.0)], &[]);
+        s.frames[0].time = 1_798_178_390.0;
+        let text = |s: &Session, zone: Option<&str>| {
+            text(s, &Export { page: Some(Page { zone: zone.map(str::to_string), ..Page::default() }), ..Export::default() }, 24.0)
+        };
+        assert!(text(&s, None).contains(r#""midnight":null,"zone":null"#));
+        // 05:59:50 in UTC, and nothing of the time at the place
+        let t = text(&s, Some("Europe/Madrid"));
+        assert!(t.contains(r#""all":[[21590,1.0],[21610,1.0]]"#) && t.contains(r#""midnight":1798156800,"zone":"Europe/Madrid""#), "{t}");
+        s.pictures = Some(Pictures { by: Sort::Clock, can: vec![], day: None });
+        assert!(text(&s, Some("Europe/Madrid")).contains(r#""zone":null"#));
+        let bad = |z: &str| Export { page: Some(Page { zone: Some(z.into()), ..Page::default() }), ..Export::default() }.check().is_err();
+        assert!(bad("") && bad("Europe/Madrid\"") && !bad("viewer") && !bad("Etc/GMT+6"));
+    }
+
+    #[test]
     fn a_title_is_only_text() {
         let s = day("Eclipse", &[("120000", 1.0)], &[]);
         assert_eq!(title(&s), "Eclipse");
-        let t = text(&s, &Export { page: Some("</title><script>\"{{DATA}}\" & more".into()), ..Export::default() }, 24.0);
+        let t = text(&s, &Export { page: Some(Page { title: "</title><script>\"{{DATA}}\" & more".into(), zone: None }), ..Export::default() }, 24.0);
         assert!(t.contains("<h1>&lt;/title&gt;&lt;script&gt;&quot;{{DATA}}&quot; &amp; more</h1>"), "{t}");
         assert_eq!(t.matches("<script>").count(), 1);
     }
