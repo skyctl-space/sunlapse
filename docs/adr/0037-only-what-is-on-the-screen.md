@@ -12,7 +12,7 @@ All steps for a whole frame of 1732 × 1355 pixels take about 0.15 s on a Mac wi
 
 ## Decision
 
-**While one looks closer, only what is on the screen is made,** with every pixel. The rest of the picture follows when the slider is let go.
+**While one looks closer, only what is on the screen is made,** with every pixel. The rest of the picture follows when the hand is still.
 
 | On an M4 | Time for a picture |
 |---|---|
@@ -31,6 +31,18 @@ The difference in a real frame is 0.2 of 255 on average. In single pixels it is 
 **Where it does not help, the small picture is used as before:** when one sees the whole picture, when levels are normalized, which depends on the darkest and the brightest pixel of all, and on a computer that needs more than a quarter of a second for the part.
 
 **The draft waits while an adjustment moves.** It would take the processor away, and another one is wanted afterwards anyway.
+
+**Added on 2026-12-26: nor does the rest of the picture stand in the way.** On a Surface the next adjustment became slow while the rest was still being made for the one before. Now:
+
+- The rest is made after 0.9 s without a change, or at once when one moves the picture or looks from further away.
+- When an adjustment moves again, a whole picture that is still being made is given up after the step it is at.
+- A new part waits for the frame that is in use, and does not read it from the disk again.
+
+| One adjustment of the part, with two threads of an M4 | Before | Now |
+|---|---|---|
+| Nothing else is made | 80 ms | 80 ms |
+| While a whole picture is made | 302 ms | 132 ms |
+| While three are made | 326 to 489 ms | 128 ms |
 
 ## Alternatives considered
 

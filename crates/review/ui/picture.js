@@ -102,12 +102,13 @@ const drafted = (i, d) => i < 0 ? null : pictureOf(i, 'draft', 'draft', false, '
 function former(i) { const d = [...sets.values()].reverse().find(d => d.show === step() && d.ready.size); return drafted(nearest(d, i), d); }
 
 const caches = { quick: { blobs: new Map(), maps: new Map(), keep: [1700, 64] }, large: { blobs: new Map(), maps: new Map(), keep: [40, 14] }, part: { blobs: new Map(), maps: new Map(), keep: [8, 3] } };
+const GIVEN_UP = 'Another adjustment came first.';           // the whole picture of the one before is not wanted any more
 const cacheOf = p => caches[p.live?.area ? 'part' : p.large ? 'large' : 'quick'];
 function blob(p) {
   const c = cacheOf(p);
   if (!c.blobs.has(p.key)) {
     const slow = AbortSignal.timeout(p.live ? 60000 : 15000), get = async u => { const r = await fetch(u, { signal: slow }); if (!r.ok) throw await r.text(); return r.blob(); };
-    const b = (p.live ? call('live', p.live).then(v => { if (!p.live.area) learn(p, v); return get(address(p.i, 'live', v.id)).then(b => Object.assign(b, { area: v.area })); }) : get(p.url))
+    const b = (p.live ? call('live', p.live).then(v => { if (v.given_up) throw GIVEN_UP; if (!p.live.area) learn(p, v); return get(address(p.i, 'live', v.id)).then(b => Object.assign(b, { area: v.area })); }) : get(p.url))
       .catch(e => { throw slow.aborted ? 'The picture does not arrive. Is the drive it is on connected and awake?' : e; });
     b.catch(() => c.blobs.delete(p.key));
     c.blobs.set(p.key, b); drop(c.blobs, c.keep[0]);
@@ -143,7 +144,7 @@ function learn({ i, key }, v) {
 }
 
 // ---- showing it ------------------------------------------------------------------------------------------------------------------
-let drawn = null, coming = '', still = 0, waits = false;
+let drawn = null, coming = '', still = 0, due = null, waits = false;
 function put(l) { drawn = l; paint(); see(); }
 /** Shows the frame: at once as it is in the draft, then with every pixel. */
 function show() {
@@ -153,7 +154,7 @@ function show() {
   if (ready(l)) { clearTimeout(still); coming = ''; waits = false; return put(l); }
   const i = at, q = layer(i, false), sign = q?.sign, old = q?.main.kind === 'live' && drawn?.i !== i && former(i);
   if (old) { const o = { i, main: old, old: null, sign: old.key }; load(o).then(() => { if (s && !playing && at === i && drawn?.i !== i) put(o); }, () => {}); }
-  if (q && drawn?.sign !== sign && !(drawn?.main.large && drawn.i === at && coming === l.sign)) {
+  if (q && drawn?.sign !== sign && drawn?.upTo !== l.sign && !(drawn?.main.large && drawn.i === at && coming === l.sign)) {
     if (ready(q)) put(q); else load(q).then(() => { if (s && !playing && !unsaved && !(drawn?.i === at && drawn.main.large && ready(layer(at, true))) && layer(at, false)?.sign === sign) put(q); }, () => {});
   }
   enlarge(l, 150);
@@ -162,17 +163,22 @@ function show() {
 function enlarge(l, wait) {
   if (coming === l.sign) return;
   clearTimeout(still); coming = l.sign; waits = false;
-  still = setTimeout(async () => {
+  const bring = async () => {
+    clearTimeout(still); due = null;
     const slow = setTimeout(() => { waits = true; see(); }, 250); let bad = null;
     try { await load(l); } catch (e) { bad = e; }
     clearTimeout(slow);
     if (coming !== l.sign) return;
     coming = ''; waits = false; if (!s || playing) return;
+    if (bad === GIVEN_UP) return enlarge(l, 220);
     if (!bad) put(l);
     else if (l.main.live && !broken.has(l.main.key)) { broken.add(l.main.key); if (!filed(at, true)) fail(bad); show(); }
     else { fail(bad); see(); }
-  }, wait);
+  };
+  due = bring; still = setTimeout(bring, wait);
 }
+/** What lies beside the adjusted part is wanted now: one looks somewhere else. */
+const hurry = () => { if (drawn?.over) due?.(); };
 /** What one sees of the picture while one looks closer, as parts of it: left, top, right, bottom. */
 function inView(l) { const [x, y, w, h] = place(l), c = $('picture'); return [-x / w, -y / h, (c.clientWidth - x) / w, (c.clientHeight - y) / h].map(v => +clamp(v, 0, 1).toFixed(5)); }
 const costs = [];                                          // milliseconds for a million pixels of such a part, the last few times
@@ -181,18 +187,19 @@ const costly = () => costs.length < 5 ? 0 : [...costs].sort((a, b) => a - b)[2];
 async function nudgeSeen(i) {
   if (!zoom || cropping() || drawn?.i !== i || !drawn.main.large || drawn.main.cut !== 'draft' || !ready(drawn)) return false;
   const base = drawn, area = inView(base), b = there(base.main), size = (area[2] - area[0]) * (area[3] - area[1]) * b.width * b.height / 1e6; if (size <= 0 || costly() * size > 250) return false;
-  const p = asTrial(live(i, look, true, { area })), t = performance.now(); await bitmap(p); costs.push((performance.now() - t) / size); if (costs.length > 5) costs.shift();
-  if (s && i === at && !playing && drawn?.main === base.main) put({ ...base, over: p }); return true;
+  const p = asTrial(live(i, look, true, { area })), upTo = layer(i, true).sign, t = performance.now(); await bitmap(p); costs.push((performance.now() - t) / size); if (costs.length > 5) costs.shift();
+  if (s && i === at && !playing && drawn?.main === base.main) put({ ...base, over: p, upTo }); return true;
 }
 /** While an adjustment moves: a small picture with what the panel has now, some 30 times a second, or a part of the large one. */
 const nudge = latest(async () => {
   if (!s || !unsaved || playing) return;
+  clearTimeout(still); due = null; coming = ''; waits = false; // the rest of the picture is made after the last change
   if (dialing || dialer) await dialed();
   if (!s || !unsaved) return;
   const i = at, l = rejected(s.frames[i]) ? layer(i, false) : { i, main: asTrial(live(i, look, false)), old: null };
   let seen = false; try { seen = !rejected(s.frames[i]) && await nudgeSeen(i); } catch { /* the small one goes on */ }
   if (!seen) try { await load(l); if (s && i === at && !playing) put(l); } catch { /* the one with every pixel tells what is wrong */ }
-  if (s && unsaved && !playing && i === at && !pressed) enlarge(layer(at, true), 220); // not while the slider is held: it would only wait for this
+  if (s && unsaved && !playing && i === at && !pressed) enlarge(layer(at, true), seen ? 900 : 220); // not while the slider is held: it would only wait for this
 });
 /** Another day, or its pictures were made again. */
 function forget() { sets.clear(); asked = null; drawn = null; coming = ''; clearTimeout(still); waits = false; facts = { i: -1 }; broken.clear(); roughs.clear(); read.clear(); for (const c of Object.values(caches)) c.blobs.clear(); }
@@ -272,6 +279,7 @@ function see() {
   else if (own && d?.running && !waits && !unsaved) [a, b] = [`Draft, ${Math.round(d.part * 100)} % ready`, 'It plays already, a little rougher.'];
   else if (own) [a, b] = rough ? ['Rough draft, a few pictures of each', 'Shows motion and bad videos. Stop to see one stacked.'] : waits ? ['Every pixel…', 'It comes in a moment.'] : ['Draft, small and quick', playing ? 'Shows motion, clouds, edges, color. Stop to see every pixel.' : 'Every pixel comes in a moment.'];
   else if (night && !isStacked(p.i)) [a, b] = [now ? 'Stacking this one video…' : rough ? 'Rough, a few pictures of this video' : 'With the stack of the video', now ? `About ${seconds(s.videos.seconds_each)}. ${rough ? 'This is the rough one.' : 'This one has the old way.'}` : rough ? 'All of it is stacked when the video is made.' : 'The new way comes when the video is made.'];
+  else if (drawn.over && !night) [a, b] = ['What you see, every pixel', 'The rest of the picture follows when you pause.'];
   else [a, b] = night && s.frames[p.i].rough ? ['Trial stack of this video, every pixel', 'Judge detail and grain here. Play shows the motion.'] : [p.kind === 'tried' ? 'This frame, colored by PixInsight' : 'This frame, every pixel', showing === 'processed' ? 'As it will be in the video. Play shows the motion.' : `${big(SHOWS[showing])}. The video gets all steps.`];
   box.dataset.kind = kind; if (box.dataset.sign === a + b) return;
   box.dataset.sign = a + b; box.replaceChildren(el('b', { textContent: a }), el('span', { textContent: b }));
@@ -350,7 +358,7 @@ function zoomTo(k, e) {
     aimed = { p, at, time };
     if (k) { const W = W0 * k, H = W * h / w; middle([at[0] + (b.width / 2 - p[0]) / W, at[1] + (b.height / 2 - p[1]) / H], W, H); }
   }
-  zoom = k; costs.length = 0; tools(); if (!playing) { paint(); show(); }
+  zoom = k; costs.length = 0; tools(); if (!playing) { paint(); show(); hurry(); }
 }
 /** Sets what is in the middle of the view, as far as the picture goes. */
 function middle(c, w, h) { const half = [$('picture').clientWidth / 2 / w, $('picture').clientHeight / 2 / h]; centre = c.map((c, i) => half[i] >= .5 ? .5 : clamp(c, half[i], 1 - half[i])); }
@@ -361,7 +369,7 @@ const pic = $('picture'), stage = $('stage'); let grab = null, pinch = 0, onLogo
 pic.onpointerdown = e => { if (zoom && ready(drawn) && !cropping() && !e.button) { const [, , w, h] = place(drawn); grab = [e.clientX + centre[0] * w, e.clientY + centre[1] * h, w, h]; pic.setPointerCapture(e.pointerId); } };
 pic.onpointermove = e => {
   pic.last = e; if (!grab) return;
-  const [x, y, w, h] = grab; middle([(x - e.clientX) / w, (y - e.clientY) / h], w, h); if (!playing) paint();
+  const [x, y, w, h] = grab; middle([(x - e.clientX) / w, (y - e.clientY) / h], w, h); if (!playing) { paint(); hurry(); }
 };
 pic.onpointerup = pic.onpointercancel = () => (grab = null); pic.onpointerleave = () => (pic.last = null);
 stage.ondblclick = e => { if (s && !cropping() && !e.target.closest('button, select, #crop')) zoomTo(zoom ? 0 : 1, e); };
@@ -374,7 +382,7 @@ stage.addEventListener('wheel', e => {
   e.preventDefault(); const unit = e.deltaMode ? 16 : 1, k = Math.exp(-clamp(e.deltaY * unit, -30, 30) * .01);
   if (e.ctrlKey || e.metaKey) return pinch ? null : cropping() && e.target === mark ? logoTo(marked().size * k) : closer(k, e);
   if (cropping() || !zoom || !ready(drawn)) return;
-  const [, , w, h] = place(drawn); middle([centre[0] + e.deltaX * unit / w, centre[1] + e.deltaY * unit / h], w, h); if (!playing) paint();
+  const [, , w, h] = place(drawn); middle([centre[0] + e.deltaX * unit / w, centre[1] + e.deltaY * unit / h], w, h); if (!playing) { paint(); hurry(); }
 }, { passive: false });
 const touches = new Map(); let apart = 0;                  // two fingers on the screen itself
 stage.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touches.set(e.pointerId, e); apart = 0; if (touches.size > 1) grab = null; } }, true);

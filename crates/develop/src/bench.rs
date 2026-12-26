@@ -1,6 +1,7 @@
 //! One picture to try adjustments on. What an adjustment does not change is not calculated again, so that a curve follows the hand.
 
 use crate::{Color, Contrast, Levels, Mask, Outside, Round, Sharpening, Shown, Tone, Wavelets};
+use std::cell::OnceCell;
 use tone_curves::histogram;
 
 /// Fine enough to show the darkest hundredth of the brightness on its own.
@@ -17,13 +18,18 @@ impl<K: PartialEq> Step<K> {
         Step { of: None, d: vec![] }
     }
 
-    /// Makes the step again if its settings, or what it is made from, changed. Tells whether it did.
-    fn update(&mut self, of: K, before: bool, make: impl FnOnce() -> Vec<f32>) -> bool {
-        let new = before || self.of.as_ref() != Some(&of);
+    /// Makes the step again if its settings changed, or if what it is made from did (see `outdate`). Tells whether it did.
+    fn update(&mut self, of: K, make: impl FnOnce() -> Vec<f32>) -> bool {
+        let new = self.of.as_ref() != Some(&of);
         if new {
             (self.of, self.d) = (Some(of), make());
         }
         new
+    }
+
+    /// What it is made from is another one now. This is noted at once, so the work can stop between two steps and go on later.
+    fn outdate(&mut self) {
+        self.of = None;
     }
 }
 
@@ -36,8 +42,8 @@ pub struct Bench {
     disc: Option<Round>,
     /// Of a part: the light around the disc in the whole picture, which the part alone would tell wrong.
     glow: Option<Vec<f32>>,
-    /// The same for the noise.
-    noise: Option<(f32, f32)>,
+    /// How strong the noise is, once that was asked for; of a part, what it is in the whole picture.
+    noise: OnceCell<Option<(f32, f32)>>,
     /// The input without its noise, and the brightness of that; empty when the noise stays.
     calm: Step<f32>,
     calm_light: Vec<f32>,
@@ -69,7 +75,7 @@ impl Bench {
             light,
             disc: None,
             glow: None,
-            noise: None,
+            noise: OnceCell::new(),
             calm: Step::new(),
             calm_light: vec![],
             deconvolved: Step::new(),
@@ -100,8 +106,12 @@ impl Bench {
         let from = if self.outside.d.is_empty() { &self.light } else { &self.outside.d };
         let glow = self.disc.map(|at| crate::outside::glow(from, wide, at));
         let disc = self.disc.map(|at| Round { x: at.x - x as f64, y: at.y - y as f64, ..at });
-        let noise = stack_denoise::noise(&self.light, wide);
+        let noise = OnceCell::from(self.noise());
         Bench { disc, glow, noise, ..Bench::new(w, h, input) }
+    }
+
+    fn noise(&self) -> Option<(f32, f32)> {
+        *self.noise.get_or_init(|| stack_denoise::noise(&self.light, self.w))
     }
 
     /// What everything after the noise reduction starts from, and its brightness.
@@ -115,26 +125,27 @@ impl Bench {
 
     /// The sharpened picture, before its color is changed.
     pub fn sharpened(&mut self, s: &Sharpening) -> Shot {
-        self.sharpen(s);
-        let (input, light) = self.start();
-        Shot {
-            w: self.w,
-            rgb: Color::natural().color(input, light, &self.toned.d),
-            before_tone: histogram(&self.masked.d, BINS),
-            before_color: vec![],
-        }
+        self.make(s, None, &|| true).expect("nothing stops it")
     }
 
     pub fn shot(&mut self, s: &Sharpening, c: &Color) -> Shot {
-        let (w, new) = (self.w, self.sharpen(s));
-        self.local.update(c.contrast.clone(), new, || c.local(&self.toned.d, w));
-        let (input, light) = self.start();
-        Shot {
-            w,
-            rgb: c.color(input, light, &self.local.d),
-            before_tone: histogram(&self.masked.d, BINS),
-            before_color: histogram(&self.local.d, BINS),
+        self.make(s, Some(c), &|| true).expect("nothing stops it")
+    }
+
+    /// One of these, without a color the first. It is given up between two steps when `go_on` says no; what was done until then is kept.
+    pub fn make(&mut self, s: &Sharpening, c: Option<&Color>, go_on: &dyn Fn() -> bool) -> Option<Shot> {
+        self.sharpen(s, go_on)?;
+        let w = self.w;
+        if let Some(c) = c {
+            self.local.update(c.contrast.clone(), || c.local(&self.toned.d, w));
+            go_on().then_some(())?;
         }
+        let (input, light) = self.start();
+        let before_tone = histogram(&self.masked.d, BINS);
+        Some(match c {
+            Some(c) => Shot { w, rgb: c.color(input, light, &self.local.d), before_tone, before_color: histogram(&self.local.d, BINS) },
+            None => Shot { w, rgb: Color::natural().color(input, light, &self.toned.d), before_tone, before_color: vec![] },
+        })
     }
 
     /// Leaves only the disc or only its surroundings of a picture, when it is known where the disc is.
@@ -144,27 +155,42 @@ impl Bench {
         }
     }
 
-    fn sharpen(&mut self, s: &Sharpening) -> bool {
+    fn sharpen(&mut self, s: &Sharpening, go_on: &dyn Fn() -> bool) -> Option<()> {
         let w = self.w;
         let mut light = None;
-        let new = self.calm.update(s.denoise, false, || {
-            let (d, l) = s.calm(&self.input, &self.light, w, self.noise).unwrap_or_default();
+        let noise = if s.denoise > 0.0 { self.noise() } else { None };
+        if self.calm.update(s.denoise, || {
+            let (d, l) = s.calm(&self.input, &self.light, w, noise).unwrap_or_default();
             light = Some(l);
             d
-        });
-        if let Some(l) = light {
-            self.calm_light = l;
+        }) {
+            self.calm_light = light.unwrap_or_default();
+            self.deconvolved.outdate();
+            self.masked.outdate();
+            self.outside.outdate();
         }
+        go_on().then_some(())?;
         let input = if self.calm.d.is_empty() { &self.light } else { &self.calm_light };
-        let calmed = new;
-        let new = self.deconvolved.update((s.normalize, s.sigma, s.iterations, s.prevent_ringing), new, || s.deconvolve(input, w));
-        let new = self.layered.update(s.wavelets.clone(), new, || s.layered(&self.deconvolved.d, w));
-        let new = self.masked.update((s.masks.clone(), s.dark), new, || s.mask(&self.layered.d, input, w));
+        if self.deconvolved.update((s.normalize, s.sigma, s.iterations, s.prevent_ringing), || s.deconvolve(input, w)) {
+            self.layered.outdate();
+        }
+        go_on().then_some(())?;
+        if self.layered.update(s.wavelets.clone(), || s.layered(&self.deconvolved.d, w)) {
+            self.masked.outdate();
+        }
+        go_on().then_some(())?;
+        if self.masked.update((s.masks.clone(), s.dark), || s.mask(&self.layered.d, input, w)) {
+            self.toned.outdate();
+        }
+        go_on().then_some(())?;
         let outside = s.outside.zip(self.disc);
         if let Some((o, _)) = outside {
-            self.outside.update((o.sigma, o.iterations, o.mask), calmed, || o.sharpen(input, w));
+            if self.outside.update((o.sigma, o.iterations, o.mask), || o.sharpen(input, w)) {
+                self.toned.outdate();
+            }
+            go_on().then_some(())?;
         }
-        let new = self.toned.update((s.tone.clone(), s.outside), new, || {
+        let toned = self.toned.update((s.tone.clone(), s.outside), || {
             let mut d = self.masked.d.clone();
             tone_curves::apply(&mut d, &s.tone.curve());
             if let Some((o, at)) = outside {
@@ -175,11 +201,10 @@ impl Bench {
             }
             d
         });
-        // the next color has to start from this
-        if new {
-            self.local.of = None;
+        if toned {
+            self.local.outdate();
         }
-        new
+        go_on().then_some(())
     }
 }
 
@@ -214,6 +239,42 @@ mod tests {
                 assert!(a.abs_diff(b) <= 3, "{r} {q}: {a} instead of {b}");
             }
         }
+    }
+
+    #[test]
+    fn work_that_was_given_up_goes_on_later() {
+        let input: Vec<f32> = (0..60 * 50).map(|i| 0.4 + 0.3 * ((i % 60) as f32 * 0.4).sin() * ((i / 60) as f32 * 0.3).cos()).collect();
+        let at = Some(Round { x: 30.0, y: 60.0, r: 40.0 });
+        let fresh = |s: &Sharpening, c: &Color| Bench::new(60, 50, input.clone()).with_disc(at).shot(s, c).rgb;
+        let (c, a) = (Color::default(), Sharpening { outside: Some(Outside::default()), ..Sharpening::default() });
+        let b = Sharpening {
+            denoise: 1.0,
+            wavelets: Some(Wavelets { layers: vec![Layer { amount: 2.0, noise: 0.5 }; 3], keep_edge: true }),
+            ..a.clone()
+        };
+        for steps in 0..7 {
+            let mut bench = Bench::new(60, 50, input.clone()).with_disc(at);
+            bench.shot(&a, &c);
+            let left = std::cell::Cell::new(steps);
+            assert!(bench.make(&b, Some(&c), &|| left.replace(left.get() - 1) > 0).is_none(), "{steps}");
+            // neither the one that was given up nor the one before it gets anything old
+            let of = if steps % 2 == 0 { &a } else { &b };
+            assert_eq!(bench.shot(of, &c).rgb, fresh(of, &c), "{steps}");
+            assert_eq!(bench.shot(&b, &c).rgb, fresh(&b, &c), "{steps}");
+        }
+    }
+
+    #[test]
+    fn the_outside_follows_what_changed_while_it_was_off() {
+        let input: Vec<f32> = (0..60 * 50).map(|i| 0.4 + 0.3 * ((i % 60) as f32 * 0.4).sin() * ((i / 60) as f32 * 0.3).cos()).collect();
+        let bench = || Bench::new(60, 50, input.clone()).with_disc(Some(Round { x: 30.0, y: 60.0, r: 40.0 }));
+        let (c, on) = (Color::default(), Sharpening { outside: Some(Outside::default()), ..Sharpening::default() });
+        let last = Sharpening { denoise: 2.0, ..on.clone() };
+        let mut b = bench();
+        for s in [&on, &Sharpening { outside: None, ..last.clone() }] {
+            b.shot(s, &c);
+        }
+        assert_eq!(b.shot(&last, &c).rgb, bench().shot(&last, &c).rgb);
     }
 
     fn changes(input: Vec<f32>) {

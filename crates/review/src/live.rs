@@ -6,7 +6,8 @@ use anyhow::{ensure, Context, Result};
 use image::RgbImage;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use sunlapse_core::canvas::Canvas;
 use sunlapse_core::fits;
 use sunlapse_core::session::{Frame, Session, Stage};
@@ -30,10 +31,39 @@ struct Shots {
 }
 
 #[derive(Default)]
+struct Benches {
+    /// By what the picture is made from, the one used last in front.
+    all: VecDeque<(String, Ready)>,
+    /// The ones that are being worked with.
+    out: Vec<String>,
+}
+
+#[derive(Default)]
 pub struct Live {
-    /// By what the picture is made from.
-    benches: Mutex<VecDeque<(String, Ready)>>,
+    benches: Mutex<Benches>,
+    back: Condvar,
     shots: Mutex<Shots>,
+    /// How many pictures for a moving adjustment were asked for.
+    trials: AtomicUsize,
+}
+
+/// A frame that somebody works with. Who else wants it waits until it is put back, which happens in any case.
+struct Taken<'a> {
+    live: &'a Live,
+    key: String,
+    ready: Option<Ready>,
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        let mut b = self.live.benches();
+        b.out.retain(|k| *k != self.key);
+        if let Some(r) = self.ready.take() {
+            b.all.push_front((std::mem::take(&mut self.key), r));
+            b.all.truncate(BENCHES);
+        }
+        self.live.back.notify_all();
+    }
 }
 
 /// What to make of a frame.
@@ -44,6 +74,8 @@ pub struct Wanted<'a> {
     pub shown: Shown,
     /// Every pixel, or small enough to follow the hand.
     pub full: bool,
+    /// An adjustment is moving. The whole picture with every pixel that is being made for an earlier one is given up for it.
+    pub trying: bool,
     /// Only what is on the screen: left, top, right and bottom as parts of the picture. With every pixel it follows the hand, too.
     pub area: Option<[f64; 4]>,
 }
@@ -113,16 +145,19 @@ pub fn sharpened(s: &Session, f: &Frame, canvas: Option<&Canvas>) -> Result<(usi
 }
 
 impl Live {
-    fn take(&self, key: &str) -> Option<Ready> {
-        let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
-        all.iter().position(|b| b.0 == key).and_then(|i| all.remove(i)).map(|b| b.1)
+    fn benches(&self) -> MutexGuard<'_, Benches> {
+        self.benches.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn keep(&self, key: String, ready: Ready) {
-        let mut all = self.benches.lock().unwrap_or_else(|e| e.into_inner());
-        all.retain(|b| b.0 != key);
-        all.push_front((key, ready));
-        all.truncate(BENCHES);
+    /// The frame with this key, if it is there.
+    fn take(&self, key: String) -> Taken<'_> {
+        let mut b = self.benches();
+        while b.out.contains(&key) {
+            b = self.back.wait(b).unwrap_or_else(|e| e.into_inner());
+        }
+        let ready = b.all.iter().position(|x| x.0 == key).and_then(|i| b.all.remove(i)).map(|x| x.1);
+        b.out.push(key.clone());
+        Taken { live: self, key, ready }
     }
 
     /// Makes the picture and tells its number, to fetch it with, and the histograms that belong behind the curves.
@@ -136,38 +171,38 @@ impl Live {
         let widest = how.sharpening.masks.iter().fold(0.0, |m: f32, x| m.max(x.sigma)) as f64;
         let around = AROUND.max((2.0 * widest).ceil());
         let part = area.map(|a| (format!("{key} {a:?} {around}"), a));
-        let (key, mut ready) = match part.as_ref().and_then(|(k, _)| Some((k.clone(), self.take(k)?))) {
-            Some(known) => known,
-            None => {
-                let ready = match self.take(&key) {
-                    Some(r) => r,
-                    None => {
-                        let (disc, (w, h, d)) = match small {
-                            Some(i) => (i.disc, i.picture),
-                            None => whole(s, f, canvas)?,
-                        };
-                        Ready { bench: Bench::new(w, h, d).with_disc(disc), view: None }
-                    }
+        // the hand must not wait for a picture that nobody will look at
+        let turn = self.trials.fetch_add(how.trying as usize, Ordering::Relaxed);
+        let go_on = || how.trying || is_small || self.trials.load(Ordering::Relaxed) == turn;
+        let whole = || -> Result<Taken> {
+            let mut t = self.take(key.clone());
+            if t.ready.is_none() {
+                let (disc, (w, h, d)) = match small {
+                    Some(i) => (i.disc, i.picture),
+                    None => whole(s, f, canvas)?,
                 };
-                match part {
-                    Some((of_part, a)) => {
-                        let p = Ready::part(&ready.bench, a, around);
-                        self.keep(key, ready);
-                        (of_part, p)
-                    }
-                    None => (key, ready),
+                t.ready = Some(Ready { bench: Bench::new(w, h, d).with_disc(disc), view: None });
+            }
+            Ok(t)
+        };
+        let mut taken = match part {
+            None => whole()?,
+            Some((of_part, a)) => {
+                let mut t = self.take(of_part);
+                if t.ready.is_none() {
+                    t.ready = whole()?.ready.as_ref().map(|r| Ready::part(&r.bench, a, around));
                 }
+                t
             }
         };
-        let bench = &mut ready.bench;
+        let Ready { bench, view } = taken.ready.as_mut().context("the frame is there")?;
         let (sharpening, color) = scaled(how.sharpening, how.color.unwrap_or(&Color::natural()), k);
-        let mut shot = match how.color {
-            Some(_) => bench.shot(&sharpening, &color),
-            None => bench.sharpened(&sharpening),
+        let Some(mut shot) = go_on().then(|| bench.make(&sharpening, how.color.map(|_| &color), &go_on)).flatten() else {
+            return Ok(json!({ "given_up": true }));
         };
         bench.cover(&mut shot, how.shown);
-        let view = ready.view;
-        self.keep(key, ready);
+        let view = *view;
+        drop(taken);
         let (w, h) = (shot.w as u32, (shot.rgb.len() / 3 / shot.w) as u32);
         let mut picture = RgbImage::from_raw(w, h, shot.rgb).context("the picture has a wrong size")?;
         if let Some(([x, y, w, h], _)) = view {
@@ -197,7 +232,7 @@ impl Live {
 
     /// Lets go of the frames: their files are about to be removed, or another day is looked at.
     pub fn clear(&self) {
-        self.benches.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.benches().all.clear();
     }
 }
 

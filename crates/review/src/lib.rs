@@ -277,6 +277,7 @@ impl Review {
                     color: (!grey).then_some(&color),
                     shown,
                     full: a["full"] == true,
+                    trying: a["trying"] == true,
                     area: serde_json::from_value(a["area"].clone())?,
                 };
                 // the draft may not have read this frame yet: then it is made from the stack itself
