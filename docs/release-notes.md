@@ -1,4 +1,10 @@
-**Videos take about half the time.** We changed the code that sharpens every picture, so this is one more beta before 1.0: tell us if a picture looks different from before.
+**Adjusting while you look closer stays quick.** The rest of the picture no longer gets in the way of your next change.
+
+- **Closer views:** SunLapse adjusts what is on the screen first. The rest of the picture follows when you pause, move the picture or zoom, and is given up when you change something again. Before, it was always finished, which made the next change slow, above all on older computers.
+- **Outside the disc:** it could keep an old result when *Less grain* was changed while its own sharpening was off. It follows now.
+- **On a Mac,** the disk image has a picture that shows where SunLapse goes.
+
+**New since beta 10: videos take about half the time.** The code that sharpens every picture changed for that, so tell us if a picture looks different from before.
 
 - **Sharpening and *Less grain* are faster,** about twice on a Mac and three to four times on a Surface from 2017. A day of 443 pictures, from the sharpening to the finished video, takes under three minutes on a Mac with an M4 instead of almost six.
 - **On a Mac, its own video encoder writes the videos,** and a copy takes seconds. The full video has the same quality and size as before; copies are about a third larger. If you want them smaller, write `encoder = "software"` in the [settings file](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#settings).
@@ -10,7 +16,7 @@ In an eclipse, clouds that cover only a part of the Sun are often not noticed: s
 
 **If you come from beta 6 or earlier,** the window is new as well: you look first, then SunLapse works. A small draft of your whole day plays after a few seconds, a path in colors leads to the finished video, and **Show me** explains the buttons. You can also [measure, with the Earth for scale](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#measuring).
 
-**If you have an earlier beta,** press *Get 1.0 beta 10* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
+**If you have an earlier beta,** press *Get 1.0 beta 11* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
 
 | Your computer | File |
 |---|---|
