@@ -9,4 +9,5 @@ repository.workspace = true
 
 [dependencies]
 rayon = "1"
+pixel-lanes.workspace = true
 wavelet-layers.workspace = true

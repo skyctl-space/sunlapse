@@ -1,15 +1,16 @@
 //! Gaussian blur of a picture. Narrow kernels are summed up, wide ones use the recursive filter of I. T. Young and L. J. van Vliet,
 //! "Recursive implementation of the Gaussian filter", Signal Processing 44 (1995), whose time does not depend on the width.
 
+use crate::rows::{End, Kernel, Line, Ring};
+use crate::BAND;
+use pixel_lanes::{Block, Lanes, Loop, BLOCK};
 use rayon::prelude::*;
 
-/// The widest kernel that is summed up, in pixels from its middle.
-const MAX_REACH: usize = 6;
-/// Columns that the recursive filter takes together.
-const STRIPE: usize = 64;
+/// Columns, or rows, that the recursive filter takes together.
+const STRIPE: usize = 2 * BLOCK;
 
 /// The kernel from its middle outwards, cut just inside three sigma, with sum 1.
-fn kernel(sigma: f32) -> Vec<f32> {
+pub(crate) fn kernel(sigma: f32) -> Vec<f32> {
     let reach = ((3.0 * sigma).ceil() as usize).max(2) - 1;
     let g: Vec<f64> = (0..=reach).map(|i| (-((i * i) as f64) / (2.0 * sigma as f64 * sigma as f64)).exp()).collect();
     let sum = 2.0 * g.iter().sum::<f64>() - g[0];
@@ -19,13 +20,14 @@ fn kernel(sigma: f32) -> Vec<f32> {
 /// A blur of one width, for pictures of one size. Beyond the edges the picture goes on with its last pixel.
 pub struct Blur {
     w: usize,
+    h: usize,
     kind: Kind,
     between: Vec<f32>,
 }
 
 enum Kind {
     None,
-    Sum(Vec<f32>),
+    Sum(Kernel),
     Recursive([f32; 4]),
 }
 
@@ -34,64 +36,50 @@ impl Blur {
         let kind = if sigma.is_nan() || sigma <= 0.0 {
             Kind::None
         } else {
-            let k = kernel(sigma);
-            if k.len() <= MAX_REACH + 1 {
-                Kind::Sum(k)
-            } else {
-                Kind::Recursive(recursive(sigma as f64))
-            }
+            Kernel::new(&kernel(sigma)).map_or_else(|| Kind::Recursive(recursive(sigma as f64)), Kind::Sum)
         };
-        Blur { w, kind, between: vec![0.0; w * h] }
+        Blur { w, h, kind, between: vec![] }
+    }
+
+    /// The kernel, if it is summed up.
+    pub(crate) fn narrow(&self) -> Option<&Kernel> {
+        match &self.kind {
+            Kind::Sum(k) => Some(k),
+            _ => None,
+        }
     }
 
     pub fn run(&mut self, from: &[f32], to: &mut [f32]) {
         let w = self.w;
-        assert!(from.len() == self.between.len() && to.len() == from.len());
+        assert!(from.len() == w * self.h && to.len() == from.len());
         if from.is_empty() {
             return;
         }
         match &self.kind {
             Kind::None => to.copy_from_slice(from),
             Kind::Sum(k) => {
-                self.between.par_chunks_mut(w).zip(from.par_chunks(w)).for_each(|(o, i)| along(i, o, k));
-                let (between, h) = (&self.between, from.len() / w);
-                to.par_chunks_mut(w).enumerate().for_each(|(y, o)| {
-                    let row = |y: usize| &between[y * w..][..w];
-                    o.iter_mut().zip(row(y)).for_each(|(o, v)| *o = v * k[0]);
-                    for (d, k) in k.iter().enumerate().skip(1) {
-                        let (a, b) = (row(y.saturating_sub(d)), row((y + d).min(h - 1)));
-                        o.iter_mut().zip(a).zip(b).for_each(|((o, a), b)| *o += k * (a + b));
-                    }
-                });
+                to.par_chunks_mut(w * BAND).enumerate().for_each(|(i, to)| narrow(from, w, k, i * BAND, to));
             }
             Kind::Recursive(c) => {
-                self.between.par_chunks_mut(w).zip(from.par_chunks(w)).for_each(|(o, i)| {
-                    o.copy_from_slice(i);
-                    there_and_back(o, 1, c);
-                });
+                self.between.resize(from.len(), 0.0);
+                along(from, &mut self.between, w, c);
                 down(&self.between, to, w, c);
             }
         }
     }
 }
 
-fn along(i: &[f32], o: &mut [f32], k: &[f32]) {
-    let (n, reach) = (i.len(), k.len() - 1);
-    let one = |x: usize| {
-        let at = |x: isize| i[x.clamp(0, n as isize - 1) as usize];
-        k[0] * i[x] + (1..=reach).map(|d| k[d] * (at(x as isize - d as isize) + at(x as isize + d as isize))).sum::<f32>()
-    };
-    if n <= 2 * reach {
-        o.iter_mut().enumerate().for_each(|(x, o)| *o = one(x));
-        return;
-    }
-    for x in (0..reach).chain(n - reach..n) {
-        o[x] = one(x);
-    }
-    let (inner, m) = (&mut o[reach..n - reach], n - 2 * reach);
-    inner.iter_mut().zip(&i[reach..]).for_each(|(o, v)| *o = v * k[0]);
-    for (d, k) in k.iter().enumerate().skip(1) {
-        inner.iter_mut().zip(&i[reach - d..][..m]).zip(&i[reach + d..][..m]).for_each(|((o, a), b)| *o += k * (a + b));
+/// Blurs the rows from `top` on with a narrow kernel.
+fn narrow(from: &[f32], w: usize, k: &Kernel, top: usize, to: &mut [f32]) {
+    let (h, end, reach) = (from.len() / w, top + to.len() / w, k.reach);
+    let (mut ring, mut line, mut o) = (Ring::new(w, k), Line::new(w), top);
+    for y in top.saturating_sub(reach)..(end + reach).min(h) {
+        line.row().copy_from_slice(&from[y * w..][..w]);
+        ring.put(y, &mut line);
+        while o < end && (o + reach).min(h - 1) <= y {
+            ring.get(o, h, &from[o * w..][..w], &mut to[(o - top) * w..][..w], End::Blur);
+            o += 1;
+        }
     }
 }
 
@@ -105,43 +93,74 @@ fn recursive(s: f64) -> [f32; 4] {
     [(1.0 - b1 - b2 - b3) as f32, b1 as f32, b2 as f32, b3 as f32]
 }
 
-/// Filters rows of `n` columns from the first to the last and back.
-fn there_and_back(d: &mut [f32], n: usize, c: &[f32; 4]) {
-    let rows = d.len() / n;
-    let mut go = |order: &mut dyn Iterator<Item = usize>| {
-        let mut past: Option<[Vec<f32>; 3]> = None;
-        for y in order {
-            let row = &mut d[y * n..][..n];
-            let p = past.get_or_insert_with(|| std::array::from_fn(|_| row.to_vec()));
-            let [p1, p2, p3] = p;
-            for x in 0..n {
-                let v = c[0] * row[x] + c[1] * p1[x] + c[2] * p2[x] + c[3] * p3[x];
-                (row[x], p3[x], p2[x], p1[x]) = (v, p2[x], p1[x], v);
+/// Filters rows of [`STRIPE`] columns from the first to the last and back.
+struct ThereAndBack<'a> {
+    d: &'a mut [f32],
+    c: [f32; 4],
+}
+
+impl Loop for ThereAndBack<'_> {
+    #[inline(always)]
+    fn run<L: Lanes>(self) {
+        let (c, rows) = (self.c.map(L::all), self.d.as_chunks_mut::<BLOCK>().0);
+        const BLOCKS: usize = STRIPE / BLOCK;
+        let last = rows.len() / BLOCKS - 1;
+        // some columns all the way down, so that what came before stays in the registers
+        for column in 0..BLOCKS {
+            for i in 0..BLOCK / L::N {
+                let step = |past: [L; 3], row: &mut Block| {
+                    let v = L::load(row, i).times(c[0]).plus_product(past[0], c[1]).plus_product(past[1], c[2]).plus_product(past[2], c[3]);
+                    v.store(row, i);
+                    [v, past[0], past[1]]
+                };
+                let mut past = [L::load(&rows[column], i); 3];
+                for y in 0..=last {
+                    past = step(past, &mut rows[y * BLOCKS + column]);
+                }
+                past = [past[0]; 3];
+                for y in (0..=last).rev() {
+                    past = step(past, &mut rows[y * BLOCKS + column]);
+                }
             }
         }
-    };
-    go(&mut (0..rows));
-    go(&mut (0..rows).rev());
+    }
 }
 
 /// The filter along the columns, in stripes that fit the cache.
 fn down(from: &[f32], to: &mut [f32], w: usize, c: &[f32; 4]) {
     let h = from.len() / w;
-    let stripes: Vec<Vec<f32>> = (0..w.div_ceil(STRIPE))
+    let stripes: Vec<Vec<f32>> = (0..w)
         .into_par_iter()
-        .map(|s| {
-            let (a, b) = (s * STRIPE, ((s + 1) * STRIPE).min(w));
-            let mut d = Vec::with_capacity((b - a) * h);
-            from.chunks(w).for_each(|r| d.extend_from_slice(&r[a..b]));
-            there_and_back(&mut d, b - a, c);
+        .step_by(STRIPE)
+        .map(|left| {
+            let n = STRIPE.min(w - left);
+            let mut d = vec![0.0; STRIPE * h];
+            d.as_chunks_mut::<STRIPE>().0.iter_mut().zip(from.chunks(w)).for_each(|(o, r)| o[..n].copy_from_slice(&r[left..][..n]));
+            pixel_lanes::run(ThereAndBack { d: &mut d, c: *c });
             d
         })
         .collect();
     to.par_chunks_mut(w).enumerate().for_each(|(y, o)| {
-        for (s, o) in o.chunks_mut(STRIPE).enumerate() {
-            o.copy_from_slice(&stripes[s][y * o.len()..][..o.len()]);
+        for (o, d) in o.chunks_mut(STRIPE).zip(&stripes) {
+            o.copy_from_slice(&d[y * STRIPE..][..o.len()]);
         }
     });
+}
+
+/// The same along the rows: some of them are turned into columns, and back.
+fn along(from: &[f32], to: &mut [f32], w: usize, c: &[f32; 4]) {
+    to.par_chunks_mut(w * STRIPE).zip(from.par_chunks(w * STRIPE)).for_each_init(
+        || vec![0.0; w * STRIPE],
+        |d, (to, from)| {
+            for (y, row) in from.chunks(w).enumerate() {
+                d.as_chunks_mut::<STRIPE>().0.iter_mut().zip(row).for_each(|(d, v)| d[y] = *v);
+            }
+            pixel_lanes::run(ThereAndBack { d, c: *c });
+            for (y, row) in to.chunks_mut(w).enumerate() {
+                d.as_chunks::<STRIPE>().0.iter().zip(row).for_each(|(d, v)| *v = d[y]);
+            }
+        },
+    );
 }
 
 #[cfg(test)]

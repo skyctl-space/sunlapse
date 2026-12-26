@@ -4,9 +4,14 @@
 //! published methods and from ImPPG's manual, and compared with its results; no code comes from it.
 
 mod blur;
+mod iterate;
+mod rows;
 pub use blur::Blur;
 
 use rayon::prelude::*;
+
+/// So many rows are made at a time: few enough to stay in the cache, and enough that those needed around them do not count.
+const BAND: usize = 64;
 
 /// Lucy-Richardson deconvolution with a Gaussian: the picture that, blurred by `sigma` pixels, gives the one there is
 /// (W. H. Richardson, JOSA 62 (1972); L. B. Lucy, Astron. J. 79 (1974)).
@@ -74,28 +79,26 @@ pub fn deconvolve(d: &[f32], w: usize, s: &Deconvolution) -> Vec<f32> {
         return u;
     }
     let mut blur = Blur::new(w, d.len() / w, s.sigma);
-    let (mut seen, mut ratio) = (vec![0.0; d.len()], vec![0.0; d.len()]);
     // which pixels count, and how much of what surrounds a pixel does
     let weights = (s.prevent_ringing && d.par_iter().any(|v| *v >= WHITE)).then(|| {
         let counts: Vec<f32> = d.iter().map(|v| f32::from(*v < WHITE)).collect();
         let mut share = vec![0.0; d.len()];
         blur.run(&counts, &mut share);
-        (counts, share)
+        // the ones that do not count are 0 in what is compared
+        (counts.iter().zip(d).map(|(c, d)| c * d).collect::<Vec<f32>>(), share)
     });
+    let (d, share) = weights.as_ref().map_or((d, None), |(d, share)| (d, Some(&share[..])));
+    if let Some(kernel) = blur.narrow() {
+        return iterate::run(u, d, w, kernel, share, s.iterations);
+    }
+    let (mut seen, mut ratio) = (vec![0.0; d.len()], vec![0.0; d.len()]);
     for _ in 0..s.iterations {
         blur.run(&u, &mut seen);
-        let part = |d: f32, seen: f32| if seen > 0.0 { d / seen } else { 0.0 };
-        match &weights {
-            None => {
-                each(&mut ratio, w, [d, &seen], |r, [d, seen]| *r = part(d, seen));
-                blur.run(&ratio, &mut seen);
-                each(&mut u, w, [&seen], |u, [k]| *u *= k);
-            }
-            Some((counts, share)) => {
-                each(&mut ratio, w, [d, &seen, counts], |r, [d, seen, c]| *r = c * part(d, seen));
-                blur.run(&ratio, &mut seen);
-                each(&mut u, w, [&seen, share], |u, [k, share]| *u *= if share > UNKNOWN { k / share } else { 1.0 });
-            }
+        each(&mut ratio, w, [d, &seen], |r, [d, seen]| *r = if seen > 0.0 { d / seen } else { 0.0 });
+        blur.run(&ratio, &mut seen);
+        match share {
+            None => each(&mut u, w, [&seen], |u, [k]| *u *= k),
+            Some(share) => each(&mut u, w, [&seen, share], |u, [k, share]| *u *= if share > UNKNOWN { k / share } else { 1.0 }),
         }
     }
     u.par_iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));

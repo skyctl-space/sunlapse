@@ -1,0 +1,8 @@
+[package]
+name = "pixel-lanes"
+description = "Runs a loop over pixels with the widest vectors that the processor has: NEON, or AVX2 where it is there and SSE2 where not"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true

@@ -5,6 +5,7 @@
 //! left is the soft rest. Together they are the picture again. Each layer can be made stronger or weaker, and what in it is no larger than the
 //! noise can be held back.
 
+use pixel_lanes::{block, Lanes, Loop, BLOCK};
 use rayon::prelude::*;
 
 mod nearby;
@@ -52,23 +53,47 @@ fn inside(i: isize, n: usize) -> usize {
     (if i > last { 2 * last - i } else { i }).clamp(0, last) as usize
 }
 
+/// The sum of five rows after the spline. They are longer than `to`, by at least a block.
+struct Mix<'a> {
+    of: [&'a [f32]; 5],
+    to: &'a mut [f32],
+}
+
+impl Loop for Mix<'_> {
+    #[inline(always)]
+    fn run<L: Lanes>(self) {
+        let [edge, side, middle] = [SPLINE[0], SPLINE[1], SPLINE[2]].map(L::all);
+        for (b, to) in self.to.chunks_mut(BLOCK).enumerate() {
+            let of = self.of.map(|d| block(d, b * BLOCK));
+            let mut o = [0.0; BLOCK];
+            for i in 0..BLOCK / L::N {
+                let at = |k: usize| L::load(of[k], i);
+                at(0).plus(at(4)).times(edge).plus_product(at(1).plus(at(3)), side).plus_product(at(2), middle).store(&mut o, i);
+            }
+            to.copy_from_slice(&o[..to.len()]);
+        }
+    }
+}
+
 /// Blurs with the spline, its points `step` pixels apart.
 fn smooth(d: &[f32], w: usize, step: usize) -> Vec<f32> {
-    let h = d.len() / w;
-    let at = |i: usize, k: usize, n: usize| inside(i as isize + (k as isize - 2) * step as isize, n);
-    let columns: Vec<[usize; 5]> = (0..w).map(|x| [0, 1, 2, 3, 4].map(|k| at(x, k, w))).collect();
-    let mut across = vec![0.0; d.len()];
-    across.par_chunks_mut(w).zip(d.par_chunks(w)).for_each(|(o, row)| {
-        for (o, c) in o.iter_mut().zip(&columns) {
-            *o = (0..5).map(|k| SPLINE[k] * row[c[k]]).sum();
-        }
-    });
+    let (h, side, pad) = (d.len() / w, 2 * step, w + BLOCK);
+    let mut across = vec![0.0; pad * h];
+    across.par_chunks_mut(pad).zip(d.par_chunks(w)).for_each_init(
+        || vec![0.0; side + w + side + BLOCK],
+        |line, (o, row)| {
+            line[side..][..w].copy_from_slice(row);
+            for i in 0..side {
+                line[i] = row[inside(i as isize - side as isize, w)];
+                line[side + w + i] = row[inside((w + i) as isize, w)];
+            }
+            pixel_lanes::run(Mix { of: [0, 1, 2, 3, 4].map(|k| &line[k * step..]), to: &mut o[..w] });
+        },
+    );
     let mut o = vec![0.0; d.len()];
-    o.par_chunks_mut(w).enumerate().for_each(|(y, o)| {
-        for (k, s) in SPLINE.iter().enumerate() {
-            let row = &across[at(y, k, h) * w..][..w];
-            o.iter_mut().zip(row).for_each(|(o, v)| *o += s * v);
-        }
+    o.par_chunks_mut(w).enumerate().for_each(|(y, to)| {
+        let row = |k: isize| &across[inside(y as isize + (k - 2) * step as isize, h) * pad..][..pad];
+        pixel_lanes::run(Mix { of: [0, 1, 2, 3, 4].map(row), to });
     });
     o
 }

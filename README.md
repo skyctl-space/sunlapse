@@ -84,6 +84,7 @@ SunLapse is in beta. It has been used on a Mac and on Windows, with one telescop
 | [`disc-measure`](crates/measure) | Measures on the Sun and the Moon, and draws the Earth for scale, rulers, grids and labels as a layer over a picture |
 | [`color-align`](crates/colors) | Lays red and blue on green, which the air has pulled apart, to a small fraction of a pixel |
 | [`tone-curves`](crates/tone) | Curves, histograms and local contrast |
+| [`pixel-lanes`](crates/lanes) | Runs a loop over pixels with the widest vectors that the processor has |
 | [`sunlapse-develop`](crates/develop) | The adjustments: how they are saved, imported, and applied step by step |
 | [`sunlapse-stacks`](crates/stacks) | Grades the stacks and reads SkyCtl's notes about them; copied from SkyCtl and compared with it in a test |
 | [`sunlapse-restack`](crates/restack) | Makes stacks from videos with SkyCtl's stacker, and finds how many frames to keep |
@@ -93,7 +94,7 @@ SunLapse is in beta. It has been used on a Mac and on Windows, with one telescop
 | [`sunlapse-review`](crates/review) | What the review window shows and does, and its interface |
 | [`sunlapse-app`](crates/app) | The window (Tauri) |
 
-`limb-align`, `disc-roll`, `stack-sharpen`, `wavelet-layers`, `color-align`, `planet-turn`, `disc-measure` and `tone-curves` depend on nothing else here and can be used in other programs. `stack-denoise` needs only `wavelet-layers`.
+`limb-align`, `disc-roll`, `color-align`, `planet-turn`, `disc-measure`, `tone-curves` and `pixel-lanes` depend on nothing else here and can be used in other programs. So can `stack-sharpen` and `wavelet-layers`, which need only `pixel-lanes`, and `stack-denoise`, which needs these last two.
 
 Why it works this way is written down in the [decisions](docs/adr/README.md). How to build, test and change it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 

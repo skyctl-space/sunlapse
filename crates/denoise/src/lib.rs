@@ -4,40 +4,49 @@
 //! pixels near it whose surroundings look the same, apart from noise. An edge is only averaged along itself, so it stays as sharp as it was. The
 //! distances are summed as by J. Darbon et al., "Fast nonlocal filtering applied to electron cryomicroscopy", ISBI 2008.
 
+use pixel_lanes::{block, block_mut, Lanes, Loop, BLOCK};
 use rayon::prelude::*;
 
 /// Half the side of the square in which like places are looked for, and of the squares that are compared.
 const SEARCH: usize = 5;
 const PATCH: usize = 3;
+const SIDE: usize = 2 * PATCH + 1;
 const MARGIN: usize = SEARCH + PATCH;
-/// So many rows are made at once, which keeps the work in the processor's cache.
+/// So many rows and columns are made at once, which keeps the work in the processor's cache.
 const BAND: usize = 48;
+const STRIP: usize = 256;
 /// From this share of the full light on a pixel belongs to the body and not to the sky.
 const LIT: f32 = 0.3;
 /// How much more than by noise alone two places may differ, for a strength of 1.
 const TOLERANCE: f32 = 1.2;
 
-/// A plane with its border repeated on all sides.
+/// A plane with its border repeated on all sides, and further on the left and the right, so that whole blocks can be read everywhere.
 struct Padded {
     d: Vec<f32>,
     w: usize,
 }
 
 impl Padded {
+    const LEFT: usize = MARGIN + SEARCH;
+    const RIGHT: usize = MARGIN + SEARCH + 2 * BLOCK;
+
     fn new(d: &[f32], w: usize) -> Padded {
-        let (h, wide) = (d.len() / w, w + 2 * MARGIN);
-        let near = |i: usize, n: usize| i.saturating_sub(MARGIN).min(n - 1);
+        let (h, wide) = (d.len() / w, Padded::LEFT + w + Padded::RIGHT);
         let mut o = vec![0.0; wide * (h + 2 * MARGIN)];
         o.par_chunks_mut(wide).enumerate().for_each(|(y, o)| {
-            let row = &d[near(y, h) * w..][..w];
-            o.iter_mut().enumerate().for_each(|(x, o)| *o = row[near(x, w)]);
+            let row = &d[y.saturating_sub(MARGIN).min(h - 1) * w..][..w];
+            o[..Padded::LEFT].fill(row[0]);
+            o[Padded::LEFT..][..w].copy_from_slice(row);
+            o[Padded::LEFT + w..].fill(row[w - 1]);
         });
         Padded { d: o, w: wide }
     }
 
-    /// `n` values from (x, y) on, both counted with the margin.
-    fn row(&self, x: usize, y: usize, n: usize) -> &[f32] {
-        &self.d[y * self.w + x..][..n]
+    /// `n` values from (x, y) on, which may be in the margin.
+    #[inline(always)]
+    fn row(&self, x: isize, y: isize, n: usize) -> &[f32] {
+        let at = (y + MARGIN as isize) * self.w as isize + x + Padded::LEFT as isize;
+        &self.d[at as usize..][..n]
     }
 }
 
@@ -84,58 +93,125 @@ pub fn denoise_as(d: &[f32], light: &[f32], w: usize, strength: f32, of: impl Fn
         plane.chunks_mut(BAND * w).zip(&mut bands).for_each(|(rows, band)| band.push(rows));
     }
     let allow = 1.0 / (TOLERANCE * strength * strength);
-    bands.into_par_iter().enumerate().for_each(|(i, mut out)| band(&mut out, &planes, &light, &variance, w, i * BAND, allow));
+    let how = How { planes: &planes, light: &light, variance: &variance, allow };
+    bands.into_par_iter().enumerate().for_each(|(i, mut out)| {
+        for left in (0..w).step_by(STRIP) {
+            pixel_lanes::run(Tile { how: &how, out: &mut out, w, top: i * BAND, left });
+        }
+    });
     o
 }
 
-/// The rows from `top` on.
-fn band(out: &mut [&mut [f32]], planes: &[Padded], light: &Padded, variance: &Padded, w: usize, top: usize, allow: f32) {
-    const SIDE: usize = 2 * PATCH + 1;
-    let rows = out[0].len() / w;
-    let (mut all, mut most) = (vec![0.0f32; rows * w], vec![1e-6f32; rows * w]);
-    // the differences, summed across, of the rows that a square covers
-    let mut across = vec![0.0f32; (rows + 2 * PATCH) * w];
-    let (mut unlike, mut sum, mut weight) = (vec![0.0f32; w + 2 * PATCH], vec![0.0f32; w], vec![0.0f32; w]);
-    for (sx, sy) in (0..=2 * SEARCH).flat_map(|y| (0..=2 * SEARCH).map(move |x| (x, y))).filter(|s| *s != (SEARCH, SEARCH)) {
-        // this pixel, and the one it is compared with, in the padded planes
-        let (here, there) = (MARGIN, MARGIN + sx - SEARCH);
-        for (e, o) in across.chunks_exact_mut(w).enumerate() {
-            let (y, n) = (top + MARGIN - PATCH + e, w + 2 * PATCH);
-            let (a, b) = (light.row(here - PATCH, y, n), light.row(there - PATCH, y + sy - SEARCH, n));
-            let (va, vb) = (variance.row(here - PATCH, y, n), variance.row(there - PATCH, y + sy - SEARCH, n));
-            for (i, u) in unlike.iter_mut().enumerate() {
-                *u = (a[i] - b[i]) * (a[i] - b[i]) / (va[i] + vb[i]);
+struct How<'a> {
+    planes: &'a [Padded],
+    light: &'a Padded,
+    variance: &'a Padded,
+    allow: f32,
+}
+
+/// The rows from `top` on, and a strip of their columns.
+struct Tile<'a, 'b> {
+    how: &'a How<'a>,
+    out: &'a mut [&'b mut [f32]],
+    w: usize,
+    top: usize,
+    left: usize,
+}
+
+impl Loop for Tile<'_, '_> {
+    #[inline(always)]
+    fn run<L: Lanes>(self) {
+        let How { planes, light, variance, allow } = *self.how;
+        let (top, left) = (self.top as isize, self.left as isize);
+        let (w, rows) = (STRIP.min(self.w - self.left), self.out[0].len() / self.w);
+        let pad = w.next_multiple_of(BLOCK);
+        // weights are needed up to SEARCH beside and above the tile, and differences for the squares around these
+        let wide = (w + 2 * SEARCH).next_multiple_of(BLOCK);
+        let across = wide + BLOCK;
+        let (mut unlike, mut sum) = (vec![0.0f32; SIDE * across], vec![0.0f32; across]);
+        let mut weight = vec![0.0f32; (rows + SEARCH) * wide + 2 * SEARCH + BLOCK];
+        let mut mixed = vec![0.0f32; planes.len() * rows * pad];
+        let (mut all, mut most) = (vec![0.0f32; rows * pad], vec![1e-6f32; rows * pad]);
+        let vectors = 0..BLOCK / L::N;
+        let (one, zero, share, allowed) = (L::all(1.0), L::all(0.0), L::all(1.0 / (SIDE * SIDE) as f32), L::all(allow));
+        // a single difference of this size leaves no weight; larger ones would only take digits from the sums
+        let cap = L::all((SIDE * SIDE) as f32 * (1.0 + 1.0 / allow) * 1.01);
+        // each pair of places is looked at once, for both of them
+        let reach = SEARCH as isize;
+        let half = (0..=reach).flat_map(|y| (-reach..=reach).map(move |x| (x, y))).filter(|(x, y)| *y > 0 || *x > 0);
+        for (sx, sy) in half {
+            let above = sy as usize;
+            unlike.fill(0.0);
+            sum.fill(0.0);
+            for e in 0..rows + above + SIDE - 1 {
+                let (x, y) = (left - MARGIN as isize, top - sy - PATCH as isize + e as isize);
+                let (a, b) = (light.row(x, y, across), light.row(x + sx, y + sy, across));
+                let (va, vb) = (variance.row(x, y, across), variance.row(x + sx, y + sy, across));
+                let row = &mut unlike[e % SIDE * across..][..across];
+                for at in (0..across).step_by(BLOCK) {
+                    let (a, b, va, vb) = (block(a, at), block(b, at), block(va, at), block(vb, at));
+                    let (row, sum) = (block_mut(row, at), block_mut(&mut sum, at));
+                    for i in vectors.clone() {
+                        let d = L::load(a, i).minus(L::load(b, i));
+                        let new = d.times(d).over(L::load(va, i).plus(L::load(vb, i))).least(cap);
+                        let old = L::load(row, i);
+                        new.store(row, i);
+                        L::load(sum, i).plus(new.minus(old)).store(sum, i);
+                    }
+                }
+                let Some(y) = (e + 1).checked_sub(SIDE) else { continue };
+                for (b, k) in weight[y * wide..][..wide].as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+                    let near: [&[f32; BLOCK]; SIDE] = std::array::from_fn(|q| block(&sum, b * BLOCK + q));
+                    for i in vectors.clone() {
+                        let at = |q: usize| L::load(near[q], i);
+                        let s = at(0).plus(at(1)).plus(at(2).plus(at(3))).plus(at(4).plus(at(5)).plus(at(6)));
+                        // 1 is what noise alone does
+                        let more = s.times(share).minus(one).most(zero).times(allowed).least(one);
+                        let left = one.minus(more.times(more));
+                        left.times(left).store(k, i);
+                    }
+                }
             }
-            for (i, o) in o.iter_mut().enumerate() {
-                *o = unlike[i..i + SIDE].iter().sum();
+            for y in 0..rows {
+                // how much this pixel is like the one at (sx, sy) from it, and like the one on the other side
+                let to = &weight[(y + above) * wide + SEARCH..];
+                let back = &weight[(y * wide + SEARCH).wrapping_add_signed(-sx)..];
+                let (all, most) = (&mut all[y * pad..][..pad], &mut most[y * pad..][..pad]);
+                for at in (0..pad).step_by(BLOCK) {
+                    let (to, back, all, most) = (block(to, at), block(back, at), block_mut(all, at), block_mut(most, at));
+                    for i in vectors.clone() {
+                        let (k, q) = (L::load(to, i), L::load(back, i));
+                        L::load(all, i).plus(k.plus(q)).store(all, i);
+                        L::load(most, i).most(k.most(q)).store(most, i);
+                    }
+                }
+                let py = top + y as isize;
+                for (mixed, plane) in mixed.chunks_exact_mut(rows * pad).zip(planes) {
+                    let (there, other) = (plane.row(left + sx, py + sy, pad), plane.row(left - sx, py - sy, pad));
+                    let mixed = &mut mixed[y * pad..][..pad];
+                    for at in (0..pad).step_by(BLOCK) {
+                        let (to, back, mixed) = (block(to, at), block(back, at), block_mut(mixed, at));
+                        let (there, other) = (block(there, at), block(other, at));
+                        for i in vectors.clone() {
+                            let o = L::load(mixed, i).plus_product(L::load(to, i), L::load(there, i));
+                            o.plus_product(L::load(back, i), L::load(other, i)).store(mixed, i);
+                        }
+                    }
+                }
             }
         }
-        sum.fill(0.0);
-        across.chunks_exact(w).take(SIDE).for_each(|row| sum.iter_mut().zip(row).for_each(|(s, v)| *s += v));
-        for y in 0..rows {
-            for (k, s) in weight.iter_mut().zip(&sum) {
-                // 1 is what noise alone does
-                let more = ((s / (SIDE * SIDE) as f32 - 1.0).max(0.0) * allow).min(1.0);
-                let left = 1.0 - more * more;
-                *k = left * left;
-            }
-            for (o, plane) in out.iter_mut().zip(planes) {
-                let from = plane.row(there, top + MARGIN + y + sy - SEARCH, w);
-                o[y * w..][..w].iter_mut().zip(from).zip(&weight).for_each(|((o, v), k)| *o += k * v);
-            }
-            all[y * w..][..w].iter_mut().zip(&mut most[y * w..][..w]).zip(&weight).for_each(|((a, m), k)| (*a, *m) = (*a + k, m.max(*k)));
-            if y + 1 < rows {
-                let (new, old) = (&across[(y + SIDE) * w..][..w], &across[y * w..][..w]);
-                sum.iter_mut().zip(new).zip(old).for_each(|((s, a), b)| *s = (*s + a - b).max(0.0));
-            }
-        }
-    }
-    // the pixel itself counts as much as the one most like it: compared with itself it would always win
-    for (o, plane) in out.iter_mut().zip(planes) {
-        for y in 0..rows {
-            let own = plane.row(MARGIN, top + MARGIN + y, w);
-            for (i, own) in (y * w..).zip(own) {
-                o[i] = (o[i] + most[i] * own) / (all[i] + most[i]);
+        // the pixel itself counts as much as the one most like it: compared with itself it would always win
+        for ((out, plane), mixed) in self.out.iter_mut().zip(planes).zip(mixed.chunks_exact(rows * pad)) {
+            for y in 0..rows {
+                let own = plane.row(left, top + y as isize, w);
+                let (mixed, all, most) = (&mixed[y * pad..][..w], &all[y * pad..][..w], &most[y * pad..][..w]);
+                let o = &mut out[y * self.w + self.left..][..w];
+                o.iter_mut()
+                    .zip(own)
+                    .zip(mixed)
+                    .zip(all)
+                    .zip(most)
+                    .for_each(|((((o, own), mixed), all), most)| *o = (mixed + most * own) / (all + most));
             }
         }
     }
