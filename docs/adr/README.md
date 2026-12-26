@@ -15,7 +15,7 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0009](0009-find-the-meridian-flip.md) | Find the meridian flip in the pictures | Accepted |
 | [0010](0010-review-window.md) | The review is a crate of its own, with a Tauri window around it | Accepted |
 | [0011](0011-looks-have-versions.md) | Settings are loaded on request, kept as versions, and tried on one frame | Partly superseded by 0014 |
-| [0012](0012-releases.md) | Installers for Mac and Windows, unsigned, with ffmpeg inside | Accepted |
+| [0012](0012-releases.md) | Installers for Mac and Windows, unsigned, with ffmpeg inside | Accepted, extended by 0041 |
 | [0013](0013-own-sharpening-and-color.md) | Sharpen and color with crates of our own | Accepted, revised by 0019 |
 | [0014](0014-adjust-live-and-first.md) | Adjustments are seen live, and come first on a new day | Accepted, partly superseded by 0026 |
 | [0015](0015-full-video-and-export.md) | A run makes the full video; a smaller copy is an extra step | Accepted, extended by 0025 and 0029 |
@@ -43,3 +43,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0037](0037-only-what-is-on-the-screen.md) | While one looks closer, only what is on the screen is adjusted | Accepted |
 | [0038](0038-several-pixels-at-once.md) | The slow filters work on several pixels at once | Accepted |
 | [0039](0039-the-macs-own-encoder.md) | On a Mac, its own encoder writes the videos | Accepted |
+| [0041](0041-linux.md) | A Linux version, as an AppImage and as a .deb | Accepted |

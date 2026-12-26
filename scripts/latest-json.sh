@@ -9,6 +9,9 @@ part() { # the platform's name for the updater, and the file for it; without its
 {
   part darwin-aarch64 "SunLapse-$version-Mac-Apple-silicon.app.tar.gz"
   part windows-x86_64 "SunLapse-$version-Windows.exe"
+  # whoever installed the package gets the package again; the one without an ending is what the updater falls back to
+  part linux-x86_64-deb "SunLapse-$version-Linux.deb"
+  part linux-x86_64 "SunLapse-$version-Linux.AppImage"
 } | jq -s --arg v "$version" --arg n "$(head -1 "$notes" | tr -d '*')" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   '{version: $v, notes: $n, pub_date: $d, platforms: add}' > "$dir/latest.json"
 cat "$dir/latest.json"

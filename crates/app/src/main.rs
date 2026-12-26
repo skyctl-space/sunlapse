@@ -13,11 +13,12 @@ use sunlapse_review::Review;
 use sunlapse_tools::{
     export::{Export, MARKS},
     pictures::Pictures,
+    process::outside,
     Config,
 };
 use tauri::http::{Request, Response};
 use tauri::{Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 /// The pages that the window can open in the browser, and no others.
 const PAGES: [(&str, &str); 9] = [
@@ -45,22 +46,32 @@ fn call(r: State<Shared>, name: &str, args: Value) -> Result<Value, String> {
     review(&r)?.call(name, &args).map_err(|e| format!("{e:#}"))
 }
 
+/// A window for choosing a file. On Linux it would begin with the files used last, which are none of ours, and without a folder that can be
+/// chosen, so it begins at home.
+fn dialog(app: &tauri::AppHandle) -> FileDialogBuilder<tauri::Wry> {
+    let d = app.dialog().file();
+    match app.path().home_dir() {
+        Ok(home) if cfg!(target_os = "linux") => d.set_directory(home),
+        _ => d,
+    }
+}
+
 #[tauri::command(async)]
 fn choose_look(app: tauri::AppHandle) -> Option<String> {
-    let f = app.dialog().file().add_filter("Adjustments or ImPPG settings", &["json", "xml", "xpsm"]).blocking_pick_file()?;
+    let f = dialog(&app).add_filter("Adjustments or ImPPG settings", &["json", "xml", "xpsm"]).blocking_pick_file()?;
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
 /// Lets the user choose a folder, or a program (on a Mac, an application).
 #[tauri::command(async)]
 fn choose_path(app: tauri::AppHandle, what: &str, title: &str) -> Option<String> {
-    let d = app.dialog().file().set_title(title);
+    let d = dialog(&app).set_title(title);
     let f = match what {
         "folder" => d.blocking_pick_folder()?,
         "icons" => d.add_filter("Process icons", &["xpsm"]).blocking_pick_file()?,
         _ if cfg!(target_os = "macos") => d.set_directory("/Applications").add_filter("Applications", &["app"]).blocking_pick_file()?,
         _ if cfg!(windows) => d.add_filter("Programs", &["exe"]).blocking_pick_file()?,
-        _ => d.blocking_pick_file()?,
+        _ => d.set_directory("/usr/bin").blocking_pick_file()?,
     };
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
@@ -68,7 +79,7 @@ fn choose_path(app: tauri::AppHandle, what: &str, title: &str) -> Option<String>
 #[tauri::command(async)]
 fn choose_logo(app: tauri::AppHandle) -> Option<String> {
     let ends = MARKS.map(|m| m.0);
-    let f = app.dialog().file().set_title("Choose a logo").add_filter("Pictures", &ends).blocking_pick_file()?;
+    let f = dialog(&app).set_title("Choose a logo").add_filter("Pictures", &ends).blocking_pick_file()?;
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
@@ -94,7 +105,7 @@ fn choose_pictures(
     folder: Option<&str>,
 ) -> Result<Option<String>, String> {
     let folder = folder.map(Path::new).filter(|f| f.is_dir());
-    let d = app.dialog().file();
+    let d = dialog(&app);
     let f = if let Some(frame) = still {
         let (own, name) = review(&r)?.still_name(date, &how, frame).map_err(|e| format!("{e:#}"))?;
         let d = d.set_title("Export this frame").set_directory(folder.unwrap_or(&own)).set_file_name(name);
@@ -127,7 +138,9 @@ fn open_with(program: &Path, file: &Path) -> Result<(), String> {
         let o = Command::new("open").arg("-a").arg(app).arg(file).output().map_err(|e| failed(e.to_string()))?;
         return if o.status.success() { Ok(()) } else { Err(failed(String::from_utf8_lossy(&o.stderr).trim().into())) };
     }
-    Command::new(program).arg(file).spawn().map(|_| ()).map_err(|e| failed(e.to_string()))
+    let mut c = Command::new(program);
+    outside(&mut c);
+    c.arg(file).spawn().map(|_| ()).map_err(|e| failed(e.to_string()))
 }
 
 /// Opens one of our pages in the browser.
@@ -149,6 +162,10 @@ fn open_sun_map(day: &str) -> Result<(), String> {
 
 /// Gives a file to the program that opens such files, or shows it in the file manager.
 fn hand_over(file: &Path, show: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if show && show_in_file_manager(file).is_ok() {
+        return Ok(());
+    }
     let mut c = Command::new(if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(windows) {
@@ -164,9 +181,21 @@ fn hand_over(file: &Path, show: bool) -> Result<(), String> {
         true => c.arg(file.parent().unwrap_or(file)),
         false => c.arg(file),
     };
+    outside(&mut c);
     let ok = c.status().map_err(|e| e.to_string())?.success();
     // the Explorer reports a failure whatever it did
     (ok || cfg!(windows)).then_some(()).ok_or_else(|| format!("{} could not be opened", file.display()))
+}
+
+/// Asks the file manager to show a file in its folder. Those of the usual desktops can; without one, the folder is opened instead.
+#[cfg(target_os = "linux")]
+fn show_in_file_manager(file: &Path) -> Result<(), gio::glib::Error> {
+    use gio::prelude::{FileExt, ToVariant};
+    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
+    let what = (vec![gio::File::for_path(file).uri().to_string()], "").to_variant();
+    let (name, at) = ("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1");
+    let (flags, wait) = (gio::DBusCallFlags::NONE, 10_000);
+    bus.call_sync(Some(name), at, name, "ShowItems", Some(&what), None, flags, wait, gio::Cancellable::NONE).map(|_| ())
 }
 
 #[tauri::command(async)]

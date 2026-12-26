@@ -122,7 +122,7 @@ sunlapse discard "Sun" --frame 12-20                                            
 
 ### Stacks from videos
 
-If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac for now. Open their folder as you would open a folder of stacks. Every video gets a rough picture from a few of its frames, which takes seconds and not half an hour. With these you look through the night, leave out the bad videos and choose a look. Only the videos that you keep are stacked, when you make the video.
+If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac and on Linux for now. Open their folder as you would open a folder of stacks. Every video gets a rough picture from a few of its frames, which takes seconds and not half an hour. With these you look through the night, leave out the bad videos and choose a look. Only the videos that you keep are stacked, when you make the video.
 
 **How they are stacked** is chosen in *Stacks*. The sharpest pictures of a video are put together, as a whole or in small patches that are aligned on their own. Fewer pictures are crisper, more of them have less grain. Choose a way, and the video on the screen is stacked with it, in some seconds. *Sharpest*, *Typical* and *Poorest* lead to other videos.
 
@@ -213,7 +213,7 @@ It needs something to go by: spots, filaments or other structure. A disc without
 
 Taking back a frame in which the mount had moved makes the whole picture smaller, because all frames share it. The window tells how much. If the frames that are left out now would allow a larger picture, *Frames* offers it: *Align again for 3 % more picture*.
 
-**To look closer,** press *Closer*, pinch on the trackpad, or turn the wheel with Cmd (Ctrl on Windows). Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
+**To look closer,** press *Closer*, pinch on the trackpad, or turn the wheel with Cmd (Ctrl on Windows and Linux). Two fingers or dragging move the picture. A double click shows every pixel, and another one the whole picture. The place stays the same in every frame.
 
 **Adjusting while you look closer** changes only what is on the screen, with every pixel, so it follows the slider quickly. The closer you are, the quicker it is. The rest of the picture follows when you let go.
 
@@ -241,7 +241,7 @@ Taking back a frame in which the mount had moved makes the whole picture smaller
 | Cmd + Return | make the video |
 | Cmd + , | the settings |
 
-On Windows it is Ctrl instead of Cmd.
+On Windows and Linux it is Ctrl instead of Cmd.
 
 ### On the command line
 

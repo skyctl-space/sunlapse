@@ -2,17 +2,17 @@
 
 ## Set up
 
-You need Rust 1.94 or later. How to build the app is in [docs/install.md](docs/install.md#building-sunlapse-yourself).
+You need Rust 1.94 or later. On Ubuntu and Debian, `scripts/linux-packages.sh` installs what the window needs besides (WebKitGTK and the libraries around it). How to build the app is in [docs/install.md](docs/install.md#building-sunlapse-yourself).
 
 ```bash
 git clone https://github.com/skyctl-space/sunlapse.git
 cd sunlapse
 cargo test                                                  # everything but the window; Mac, Linux and Windows
-cargo clippy --workspace --all-targets -- -D warnings       # with the window; on Linux it needs WebKitGTK
+cargo clippy --workspace --all-targets -- -D warnings       # with the window
 cargo fmt --all
 ```
 
-CI runs the same on every push that changes more than text, with one job for each system. A newer push replaces the run before it. The tests need no telescope and no ffmpeg.
+CI runs the same on every push that changes more than text, with one job for each system. A newer push replaces the run before it. The tests need no telescope and no ffmpeg. The Linux job runs on the Ubuntu that the installers are built on.
 
 A Rust build takes several gigabytes. To keep it off the internal disk, set `CARGO_TARGET_DIR`, and `CARGO_HOME` and `TMPDIR` if you like, to folders on another one.
 
@@ -49,6 +49,10 @@ sunlapse run 2026-06-21 --source /path/to/folder
 
 `crates/stacks` is copied from SkyCtl. Change it there first; a test compares the two.
 
+## On Linux
+
+What an app may expect from a Mac or from Windows, it cannot expect here, so [ADR 0041](docs/adr/0041-linux.md) has what was decided. Two things are easy to forget: a program that SunLapse starts goes through `process::command` or `process::outside`, or in the AppImage it gets our libraries instead of its own; and WebKitGTK is not Safari, so look at a change to the window there, too. Without a Linux computer, a virtual one with `xvfb` is enough to see the window.
+
 ## Making a release
 
 1. Set `version` in `Cargo.toml`, run `cargo check` so that `Cargo.lock` follows, write `docs/release-notes.md`, and push.
@@ -59,4 +63,4 @@ GitHub sometimes has no Mac free for hours. The Mac installers can then be built
 
 The updates are signed with a key that is a secret of the repository (`TAURI_SIGNING_PRIVATE_KEY`). **Without that key nobody who has SunLapse gets an update any more,** so whoever makes releases keeps a copy of it and its password in a safe place.
 
-To make the installers without a release, start the workflow by hand; they are attached to its run for a week. It is the only place where installers are made, so do this after a change to how the app is packed.
+To make the installers without a release, start the workflow by hand; they are attached to its run for a week. It can make those of one system only (`gh workflow run release.yml -f system=Linux`), which does not wait for a Mac. It is the only place where installers are made, so do this after a change to how the app is packed.

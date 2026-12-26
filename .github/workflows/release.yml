@@ -1,11 +1,17 @@
 name: Release
 
 # A tag like v0.1.0 makes a draft release with the installers; somebody looks at it and publishes it (ADR 0012).
-# Started by hand, it only makes the installers, to try them.
+# Started by hand, it only makes the installers, to try them, and if one likes for one system only: a Mac may take hours to be free.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      system:
+        description: Which installers
+        type: choice
+        options: [all, Mac, Windows, Linux]
+        default: all
 
 env:
   CARGO_TERM_COLOR: always
@@ -20,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.look.outputs.build }}
+      systems: ${{ steps.which.outputs.systems }}
     steps:
       - id: look
         run: |
@@ -31,6 +38,18 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+      # Linux: a program runs on systems that are not older than the one it was built on. 22.04 is the oldest that GitHub has, until April 2027.
+      - id: which
+        run: |
+          jq -c --arg s "$SYSTEM" 'map(select($s == "all" or (.name | startswith($s)))) | "systems=\(.)"' -r >> "$GITHUB_OUTPUT" <<'END'
+          [
+            {"name": "Mac-Apple-silicon", "os": "macos-latest", "target": "aarch64-apple-darwin", "bundles": "app"},
+            {"name": "Windows", "os": "windows-latest", "target": "x86_64-pc-windows-msvc", "bundles": "nsis"},
+            {"name": "Linux", "os": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu", "bundles": "appimage,deb", "config": "--config tauri.release.linux.conf.json"}
+          ]
+          END
+        env:
+          SYSTEM: ${{ inputs.system || 'all' }}
 
   installer:
     name: ${{ matrix.name }}
@@ -39,9 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: app }
-          - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
+        include: ${{ fromJSON(needs.needed.outputs.systems) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -57,23 +74,25 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }}-${{ matrix.os }}
       - uses: taiki-e/install-action@v2
         with:
           tool: tauri-cli
+      - run: scripts/linux-packages.sh
+        if: matrix.name == 'Linux'
       - run: scripts/fetch-ffmpeg.sh ${{ matrix.target }}
-      - run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} --config tauri.release.conf.json --config tauri.update.conf.json
+      - run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config tauri.release.conf.json ${{ matrix.config }} --config tauri.update.conf.json
         working-directory: crates/app
         env: # the app installs an update only if it is signed with this key
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - run: scripts/make-dmg.sh target/${{ matrix.target }}/release/bundle
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.name, 'Mac')
       - name: Give it a plain name
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           mkdir -p out
-          for end in dmg exe exe.sig app.tar.gz app.tar.gz.sig; do
+          for end in dmg exe exe.sig app.tar.gz app.tar.gz.sig AppImage AppImage.sig deb deb.sig; do
             for f in target/${{ matrix.target }}/release/bundle/*/SunLapse*."$end"; do
               if [ -f "$f" ]; then mv "$f" "out/SunLapse-$version-${{ matrix.name }}.$end"; fi
             done
@@ -88,7 +107,7 @@ jobs:
 
   draft:
     name: Draft release
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && (inputs.system || 'all') == 'all'
     needs: installer
     runs-on: ubuntu-latest
     permissions:

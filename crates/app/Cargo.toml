@@ -25,3 +25,7 @@ semver = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+
+# the same that Tauri uses: it asks the file manager to show a file
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.22"

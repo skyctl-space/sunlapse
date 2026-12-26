@@ -26,7 +26,8 @@ pub fn drives() -> Vec<PathBuf> {
     } else {
         // the desktops mount a drive below the user's name
         let of_users = ["/media", "/run/media"].iter().flat_map(|p| inside(Path::new(p))).flat_map(|user| inside(&user));
-        of_users.chain(inside(Path::new("/media"))).chain(inside(Path::new("/mnt"))).collect()
+        // by hand, one mounts it on a folder in /mnt or on /mnt itself
+        of_users.chain(inside(Path::new("/media"))).chain(inside(Path::new("/mnt"))).chain([PathBuf::from("/mnt")]).collect()
     };
     all.sort();
     all
@@ -61,6 +62,23 @@ pub fn trash(files: &[PathBuf]) -> Result<()> {
     t.delete_all(files).context("could not move the files to the Trash")
 }
 
+/// The name of the drive that a path is on, if it is not mounted. Linux has it below `top`: /media/USER/NAME or /run/media/USER/NAME when the
+/// desktop did it, and /media/NAME or /mnt/NAME when somebody did it by hand.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn missing_below(top: &Path, p: &Path, user: Option<&std::ffi::OsStr>) -> Option<String> {
+    let mut parts = p.strip_prefix(top).ok()?.components().map(|c| c.as_os_str());
+    let first = parts.next()?;
+    let at = top.join(first);
+    let other_disk = |a: &Path| device(a).ok().zip(device(top).ok()).is_some_and(|(a, b)| a != b);
+    // the folder of a user stays there without a drive, or goes with the last one
+    let users = !top.ends_with("mnt") && if at.exists() { !other_disk(&at) } else { top.starts_with("/run") || user == Some(first) };
+    let (drive, at) = match parts.next().filter(|_| users) {
+        Some(second) => (second, at.join(second)),
+        None => (first, at),
+    };
+    (!at.exists()).then(|| drive.to_string_lossy().to_string())
+}
+
 /// Fails when the drive of a path is not connected. On a Mac, creating the folder would silently put it on the internal disk.
 pub fn check_mounted(p: &Path) -> Result<()> {
     if cfg!(windows) {
@@ -70,8 +88,14 @@ pub fn check_mounted(p: &Path) -> Result<()> {
         }
         return Ok(());
     }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    for top in ["/run/media", "/media", "/mnt"] {
+        if let Some(name) = missing_below(Path::new(top), p, std::env::var_os("USER").as_deref()) {
+            bail!("the drive \"{name}\" is not connected");
+        }
+    }
     let mut parts = p.components().skip(1);
-    if parts.next().is_some_and(|c| c.as_os_str() == "Volumes") {
+    if cfg!(target_os = "macos") && parts.next().is_some_and(|c| c.as_os_str() == "Volumes") {
         if let Some(name) = parts.next() {
             if !Path::new("/Volumes").join(name).exists() {
                 bail!("the drive \"{}\" is not connected", name.as_os_str().to_string_lossy());
@@ -103,6 +127,29 @@ mod tests {
     fn a_missing_drive_is_named() {
         let e = check_target(Path::new("/Volumes/No Such Drive/Solar/260101"), false).unwrap_err().to_string();
         assert!(e.contains("No Such Drive"), "{e}");
+    }
+
+    #[test]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn a_missing_drive_is_named_on_linux() {
+        let d = std::env::temp_dir().join(format!("sunlapse-drives-{}", std::process::id()));
+        let (media, mnt) = (d.join("media"), d.join("mnt"));
+        for f in ["media/astro/T7/sunlapse", "mnt/data"] {
+            std::fs::create_dir_all(d.join(f)).unwrap();
+        }
+        let gone = |top: &Path, p: &str| missing_below(top, &top.join(p), Some("astro".as_ref()));
+        assert_eq!(gone(&media, "astro/T7/sunlapse/260101"), None);
+        assert_eq!(gone(&media, "astro/Black Disk/sunlapse"), Some("Black Disk".into()));
+        assert_eq!(gone(&media, "disk/sunlapse"), Some("disk".into()));
+        assert_eq!(gone(&mnt, "data/not/there/yet"), None);
+        assert_eq!(gone(&mnt, "disk/sunlapse"), Some("disk".into()));
+        std::fs::remove_dir_all(d.join("media/astro")).unwrap();
+        assert_eq!(gone(&media, "astro/T7/sunlapse"), Some("T7".into()));
+        // a folder that is a disk of its own, whatever is in it
+        assert_eq!(missing_below(Path::new("/"), Path::new("/proc/not/there"), None), None);
+        let e = check_target(Path::new("/run/media/astro/No Such Drive/Solar/260101"), false).unwrap_err().to_string();
+        assert!(e.contains("No Such Drive"), "{e}");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

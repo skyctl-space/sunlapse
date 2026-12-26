@@ -22,7 +22,7 @@ SunLapse takes the stacks of a day, from [SkyCtl](https://github.com/skyctl-spac
 
 The days that SkyCtl recorded are found by themselves, the Sun, the Moon and planets each on their own. For any other program, **open the folder with its stacks**: FITS, TIFF or PNG, monochrome or in color, with the edge of the Sun or the Moon in the picture, or a whole planet. They are sorted by the time in the file or in its name, or else by name.
 
-**Not only the Sun:** Jupiter, Saturn and other planets are aligned by their outline, and the Moon and eclipses by the edge that is left. On a Mac, SunLapse also makes the stacks, if you open a folder of SER videos. You look through the night first, and only the videos you keep are stacked.
+**Not only the Sun:** Jupiter, Saturn and other planets are aligned by their outline, and the Moon and eclipses by the edge that is left. On a Mac and on Linux, SunLapse also makes the stacks, if you open a folder of SER videos. You look through the night first, and only the videos you keep are stacked.
 
 ![Jupiter three times: one blurred and grainy frame of a video, the soft stack of the sharpest 80 frames, and the finished picture with two shadows of moons, belts and small ovals](docs/images/jupiter.jpg)
 
@@ -64,12 +64,12 @@ Put the **Earth for scale** beside a prominence, measure its height, the length 
 
 ## Install
 
-1. Download SunLapse for Mac (Apple silicon) or Windows from the [releases](https://github.com/skyctl-space/sunlapse/releases).
+1. Download SunLapse for Mac (Apple silicon), Windows or Linux from the [releases](https://github.com/skyctl-space/sunlapse/releases).
 2. Open it, choose a folder for the videos, and choose a day.
 
 [Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. The [guide](docs/guide.md) has the rest: the keys, every setting, measuring, the command line, and freeing disk space.
 
-SunLapse is in beta. It has been used on a Mac and on Windows, with one telescope and one camera.
+SunLapse is in beta. It has been used on a Mac and on Windows, with one telescope and one camera. The Linux version is new, and was only tried by us on virtual computers: please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does on yours.
 
 ## Inside
 

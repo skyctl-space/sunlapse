@@ -3588,6 +3588,7 @@ dependencies = [
 name = "sunlapse-app"
 version = "1.0.0-beta.12"
 dependencies = [
+ "gio",
  "libc",
  "reqwest",
  "rustls",

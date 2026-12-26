@@ -87,6 +87,7 @@ pub async fn update(app: AppHandle, found: State<'_, Found>, r: State<'_, Shared
     free(&r)?;
     // on Windows this ends the program, and the installer starts the new one
     u.install(new).map_err(|e| e.to_string())?;
+    sunlapse_tools::process::go_outside();
     app.restart()
 }
 

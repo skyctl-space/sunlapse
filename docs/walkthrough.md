@@ -2,7 +2,7 @@
 
 From a day of stacks to a video you can send to somebody, in about ten minutes. You look at everything first, on a small draft. The slow work comes at the end, in one go.
 
-You need SunLapse ([install it](install.md)) and a day of stacks: from [SkyCtl](https://github.com/skyctl-space/skyctl), or a folder of FITS, TIFF or PNG files from any other program. On a Mac, a folder of SER videos will do, too.
+You need SunLapse ([install it](install.md)) and a day of stacks: from [SkyCtl](https://github.com/skyctl-space/skyctl), or a folder of FITS, TIFF or PNG files from any other program. On a Mac and on Linux, a folder of SER videos will do, too.
 
 ## 1. Open the day
 
@@ -35,7 +35,7 @@ Press **Next: Look**.
 3. Double-click the picture to see every pixel, and again to see the whole.
 4. Press `S` to see the sharpest, a typical and the poorest frame. If your look is right on all three, it is right for the day.
 
-Cmd + Z (Ctrl + Z on Windows) takes back one change at a time. If you know your way around deconvolution and curves, all of it is in **All settings for the look**.
+Cmd + Z (Ctrl + Z on Windows and Linux) takes back one change at a time. If you know your way around deconvolution and curves, all of it is in **All settings for the look**.
 
 ## 4. Do you want copies?
 

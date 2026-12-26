@@ -55,7 +55,8 @@ mod usual {
 mod usual {
     pub const FFMPEG: &[&str] = &[];
     pub const PIXINSIGHT: &[&str] = &["/opt/PixInsight/bin/PixInsight"];
-    pub const SIRIL: &[&str] = &["/usr/bin/siril"];
+    // as a package, and as a Flatpak
+    pub const SIRIL: &[&str] = &["/usr/bin/siril", "/var/lib/flatpak/exports/bin/org.siril.Siril"];
 }
 
 /// Folders, as the settings file has them.
@@ -158,9 +159,15 @@ impl Config {
         }
     }
 
-    /// The ffmpeg that was installed together with this program.
+    /// The ffmpeg that was installed together with this program: beside it, or on Linux in the app's own folder, because the one in /usr/bin
+    /// belongs to the system.
     pub fn own_ffmpeg() -> Option<PathBuf> {
-        let beside = std::env::current_exe().ok()?.with_file_name(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX));
+        let program = std::env::current_exe().ok()?;
+        if cfg!(target_os = "linux") {
+            let own = program.parent()?.parent()?.join("lib/SunLapse/ffmpeg");
+            return own.is_file().then_some(own);
+        }
+        let beside = program.with_file_name(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX));
         beside.is_file().then_some(beside)
     }
 
@@ -222,7 +229,11 @@ pub struct Editor {
 impl Editor {
     fn of(p: PathBuf) -> Editor {
         let program = p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).unwrap_or(&p).to_path_buf();
-        let name = program.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let mut name = program.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        if cfg!(target_os = "linux") && program.parent().is_some_and(|d| d.ends_with("exports/bin")) {
+            // a Flatpak: org.siril.Siril
+            name = program.extension().unwrap_or_default().to_string_lossy().to_string();
+        }
         let known = ["PixInsight", "Siril"].into_iter().find(|k| k.eq_ignore_ascii_case(&name));
         Editor { name: known.map_or(name, String::from), program }
     }
@@ -231,7 +242,19 @@ impl Editor {
 /// Where the sessions go when nobody chose a folder: beside the films of the user.
 pub fn usual_sessions() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
-    Some(home.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" }).join("SunLapse"))
+    // on Linux the folder has a name in the language of the user, which this file tells
+    let folders = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from).join("user-dirs.dirs");
+    let told = if cfg!(target_os = "linux") { std::fs::read_to_string(folders).ok().and_then(|t| videos_folder(&t, &home)) } else { None };
+    Some(told.unwrap_or_else(|| home.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" })).join("SunLapse"))
+}
+
+/// The folder for videos in a `user-dirs.dirs`, which has lines like  XDG_VIDEOS_DIR="$HOME/Videos"
+fn videos_folder(text: &str, home: &Path) -> Option<PathBuf> {
+    let line = text.lines().find_map(|l| l.trim().strip_prefix("XDG_VIDEOS_DIR="))?;
+    let p = line.trim_matches('"');
+    let p = p.strip_prefix("$HOME").map_or_else(|| PathBuf::from(p), |rest| home.join(rest.trim_start_matches('/')));
+    // the home folder itself stands for none
+    (p.is_absolute() && p.components().ne(home.components())).then_some(p)
 }
 
 /// The free bytes of the disk that a folder is on.
@@ -271,6 +294,18 @@ mod tests {
         let c: Config = toml::from_str("sessions = \"/x\"\nimppg = \"/of/version/0.1\"\n[rules]\norient = \"after\"\n").unwrap();
         assert_eq!(c.rules.orient, sunlapse_core::scan::Orient::After);
         assert_eq!(c.session_dir("2026-12-22").unwrap(), PathBuf::from("/x").join("261222"));
+    }
+
+    #[test]
+    fn the_folder_for_videos_can_have_another_name() {
+        let of = |t: &str| videos_folder(t, Path::new("/home/astro"));
+        assert_eq!(
+            of("# made by xdg-user-dirs-update\nXDG_MUSIC_DIR=\"$HOME/Musik\"\nXDG_VIDEOS_DIR=\"$HOME/Filme\"\n"),
+            Some("/home/astro/Filme".into())
+        );
+        assert_eq!(of("XDG_VIDEOS_DIR=\"/data/films\""), Some("/data/films".into()));
+        assert_eq!(of("XDG_VIDEOS_DIR=\"$HOME/\""), None);
+        assert_eq!(of("XDG_MUSIC_DIR=\"$HOME/Musik\""), None);
     }
 
     #[test]

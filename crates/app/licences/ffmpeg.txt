@@ -5,13 +5,15 @@ program that SunLapse starts to make the video files. It was built with GPL part
 Public License, version 3 (GPL-3.txt). SunLapse itself is under the MIT licence (SunLapse.txt).
 
 The builds are those of the Python package imageio-ffmpeg 0.8.2 (https://pypi.org/project/imageio-ffmpeg/0.8.2/), unchanged except for the
-file name and, on a Mac, the signature:
+file name and, on a Mac, the signature, and in the AppImage for Linux the folder in which it looks for libraries first:
 
   Mac, Apple silicon   ffmpeg 9.0
   Windows              ffmpeg 9.0.2 essentials, built by https://www.gyan.dev/ffmpeg/builds/
+  Linux                ffmpeg 9.0.2 with 17 later changes (commit 2a571b6068), built by https://github.com/BtbN/FFmpeg-Builds
 
 "ffmpeg -version" tells how each was configured. The source code of ffmpeg is at https://ffmpeg.org/releases/ (ffmpeg-9.0.tar.xz and
-ffmpeg-9.0.2.tar.xz), that of x264 at https://code.videolan.org/videolan/x264, and that of x265 at
-https://bitbucket.org/multicoreware/x265_git. The builders name the versions of the other libraries on their pages.
+ffmpeg-9.0.2.tar.xz) and, for Linux, at https://git.ffmpeg.org/ffmpeg.git under the commit above, that of x264 at
+https://code.videolan.org/videolan/x264, and that of x265 at https://bitbucket.org/multicoreware/x265_git. The builders name the versions of
+the other libraries on their pages.
 
 To use another ffmpeg, name it in the settings of SunLapse.
