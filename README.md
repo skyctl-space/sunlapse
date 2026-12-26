@@ -52,7 +52,7 @@ Planets are new. They were tried on Jupiter and Saturn, the Moon on one evening,
 
 ![Video: a tall frame over the picture shows the part that goes into the copy for a phone, with a logo in its corner](docs/images/video.jpg)
 
-The video of a day has every pixel. **Copies** for a phone, a post or a television are made in the same go: drag a frame over the part you want, set how fast the day goes by, and add your logo.
+The video of a day has every pixel. **Copies** for a phone, a post or a television are made in the same go: drag a frame over the part you want, set how fast the day goes by, and add your logo. A **GIF** is made to fit the megabytes you allow.
 
 **To go on in PixInsight, Siril** or another program, take one frame, or a folder with all of them: aligned, sharpened or finished, as FITS with 32 bits or TIFF with 16.
 

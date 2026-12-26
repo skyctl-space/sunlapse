@@ -39,7 +39,7 @@ Cmd + Z (Ctrl + Z on Windows) takes back one change at a time. If you know your 
 
 ## 4. Do you want copies?
 
-The full video is always made. If you also want one for your phone or for a post, tick it in **Video**.
+The full video is always made. If you also want one for your phone or for a post, or a GIF for a message, tick it in **Video**.
 
 ![Video: a tall frame over the picture shows the part that goes into the copy for a phone, with a logo in its corner](images/video.jpg)
 

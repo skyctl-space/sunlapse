@@ -601,9 +601,9 @@ impl Review {
     }
 
     /// The name to begin with for an exported video, and the folder of the day.
-    pub fn export_name(&self, date: &str, width: u32, height: u32) -> Result<(PathBuf, String)> {
+    pub fn export_name(&self, date: &str, how: &Export) -> Result<(PathBuf, String)> {
         ensure!(is_known(date), "which day?");
-        Ok((self.dir(date)?, format!("SunLapse {date} {width}x{height}.mp4")))
+        Ok((self.dir(date)?, format!("{}.{}", how.name(date), how.end())))
     }
 
     /// A picture that the user chose as the logo, as it is in its file: the kind and the content. `file` is the part of an address.
@@ -616,14 +616,15 @@ impl Review {
 
     fn export(&self, date: &str, how: Export, to: &Path) -> Result<Value> {
         how.check()?;
-        let good = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4") || e.eq_ignore_ascii_case("mov"));
+        let ends: &[&str] = if how.gif.is_some() { &["gif"] } else { &["mp4", "mov"] };
+        let good = to.extension().is_some_and(|e| ends.iter().any(|g| e.eq_ignore_ascii_case(g)));
         // what was typed may have a dot in it, so an end is added and not replaced
-        let to = if good { to.to_path_buf() } else { PathBuf::from(format!("{}.mp4", to.display())) };
+        let to = if good { to.to_path_buf() } else { PathBuf::from(format!("{}.{}", to.display(), how.end())) };
         ensure!(to.is_absolute() && to.parent().is_some_and(Path::is_dir), "there is no such folder to export to");
         self.video(date)?;
         let s = self.session(date)?;
         let (config, exported) = (self.config(), self.exported.clone());
-        let start = Work { export: Some(to.clone()), exports: "video", date: date.into(), ..Work::default() };
+        let start = Work { export: Some(to.clone()), exports: if how.gif.is_some() { "gif" } else { "video" }, date: date.into(), ..Work::default() };
         self.start(start, move |work, stop| {
             let frames = s.in_video.as_ref().map_or(0, |v| v.frames.len());
             {
@@ -1069,7 +1070,7 @@ fn extras_json(s: &Session, e: &Extras) -> Value {
         .enumerate()
         .map(|(n, c)| {
             let file = place(&c.made);
-            json!({ "how": c.how, "seconds": one, "current": e.copy_is_current(s, n), "size": file.as_deref().and_then(size_of), "file": file })
+            json!({ "how": c.how, "seconds": one, "current": e.copy_is_current(s, n), "size": file.as_deref().and_then(size_of), "pixels": file.as_deref().and_then(export::gif_size), "file": file })
         })
         .collect();
     let count = s.kept().count();

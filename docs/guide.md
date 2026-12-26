@@ -75,7 +75,7 @@ Opening a day makes no pictures. After the video was made, the folder of the day
 | `calibrated` | sharpened |
 | `processed` | the final pictures, as JPEG |
 | `SunLapse DATE full.mov` | the video, with every pixel of the pictures, HEVC |
-| `SunLapse DATE 1080x1920.mp4` and the like | the copies that you wanted |
+| `SunLapse DATE 1080x1920.mp4`, `SunLapse DATE.gif` and the like | the copies that you wanted |
 | `looks` | the versions of your adjustments |
 | `session.json` | every decision and its reason |
 
@@ -352,7 +352,7 @@ On the command line it is `sunlapse look 2026-12-22 --file settings.xml`, and `s
 
 The full video is always made, with every frame and every pixel. *Speed* says how many frames are shown in one second. For another speed no picture has to be made again.
 
-**Copies** are for showing the video somewhere. Tick the ones you want, such as *For a phone* or *Square*, or *Another size…*. They are made in the same run as the video, and again when the video changes. *As last time* takes those that you chose last.
+**Copies** are for showing the video somewhere. Tick the ones you want, such as *For a phone* or *Square*, a *GIF*, or *Another size…*. They are made in the same run as the video, and again when the video changes. *As last time* takes those that you chose last.
 
 | | |
 |---|---|
@@ -363,11 +363,14 @@ The full video is always made, with every frame and every pixel. *Speed* says ho
 | With the measurements | the Earth for scale, rulers and marks, if you [laid them over the picture](#measuring) |
 | One more in this size | for example two prominences of the same day |
 
-A copy is H.264 in MP4, which plays everywhere. It is in the folder of the day, and *Finished* has a button to show it. If you take a copy out again, its file stays. *Save this copy somewhere else…* makes one from the finished video in a place of your choice; SunLapse does not follow what becomes of that file.
+**A GIF** plays by itself, again and again, in messages and on web pages that show no videos. It is much larger than a video of the same size, and how large depends on the picture: at 640 pixels, a day of the Sun can take more than 60 MB, an eclipse about 11. So you choose the most that it may have, 10 MB at first. To fit, it gets fewer colors, then fewer frames a second, and then fewer pixels; the day goes by as fast as before. *Finished* tells the size that it got. For more pixels in the same space, choose a smaller part or a higher speed. For everything else, a video looks better.
+
+All other copies are H.264 in MP4, which plays everywhere. A copy is in the folder of the day, and *Finished* has a button to show it. If you take a copy out again, its file stays. *Save this copy somewhere else…* makes one from the finished video in a place of your choice; SunLapse does not follow what becomes of that file.
 
 On the command line:
 
 ```
+sunlapse export 2026-12-22 --as gif --most 25
 sunlapse export 2026-12-22 --help
 ```
 

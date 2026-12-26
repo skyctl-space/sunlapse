@@ -96,7 +96,8 @@ impl Extras {
             }
         };
         take(&|a, b| a == b, &mut new);
-        take(&|a, b| (a.width, a.height) == (b.width, b.height), &mut new);
+        // a GIF is named after the day only, so it keeps its file in any size
+        take(&|a, b| if b.gif.is_some() { a.gif.is_some() } else { a.gif.is_none() && (a.width, a.height) == (b.width, b.height) }, &mut new);
         self.copies = new;
         self.gone.extend(old.into_iter().flatten().filter(|o| o.made.is_some()));
         let many = self.gone.len().saturating_sub(GONE);
@@ -185,9 +186,9 @@ impl Pipeline<'_> {
                 Event::Progress(_, x) => say((before + x * one) / whole),
                 e => (self.events)(e),
             };
-            let (&Export { width, height, .. }, t) = (&c.how, Instant::now());
+            let t = Instant::now();
             // not one of another copy that is only made later
-            let to = place(s, &c.made, &format!("SunLapse {} {width}x{height}", s.date), ".mp4");
+            let to = place(s, &c.made, &c.how.name(&s.date), &format!(".{}", c.how.end()));
             Pipeline { config: self.config, events: &events, stop: self.stop }.export(s, &c.how, &to)?;
             let made = Made { file: name(&to), key: copy_key(s, &c.how) };
             Extras::update(&s.dir, |e| {
@@ -196,7 +197,10 @@ impl Pipeline<'_> {
                 if let Some(x) = mine.map(|i| &mut e.copies[i]) {
                     x.made = Some(made);
                 }
-                e.pace[0] = Some(t.elapsed().as_secs_f64() / frames);
+                // a GIF is smaller and may take several tries, so it tells nothing about the others
+                if c.how.gif.is_none() {
+                    e.pace[0] = Some(t.elapsed().as_secs_f64() / frames);
+                }
             })?;
             before += one;
         }
@@ -256,6 +260,13 @@ mod tests {
         assert_eq!(files(&e), [None, Some("b".into()), None]);
         e.want(vec![of(1080, 3.0), of(640, 1.0)], None);
         assert_eq!((files(&e), e.files.is_none()), (vec![Some("b".into()), None], true));
+        // a GIF never gets the file of a video, nor the other way round; it keeps its own in any size
+        let gif = |width| Export { gif: Some(10), ..of(width, 1.0) };
+        e.want(vec![gif(1080)], None);
+        assert_eq!(files(&e), [None]);
+        e.copies[0].made = made("c");
+        e.want(vec![of(1080, 1.0), gif(640)], None);
+        assert_eq!(files(&e), [None, Some("c".into())]);
     }
 
     #[test]

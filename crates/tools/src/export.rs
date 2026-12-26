@@ -1,10 +1,12 @@
-//! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a logo (ADR 0015).
+//! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a logo (ADR 0015); or a GIF (ADR 0036).
 
 use crate::process;
 use crate::render::{list, part, put_in_place, TAGS};
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
 /// What the exported video shows. Places are parts of the whole, 0 to 1, so that they fit every day whatever the size of its picture.
@@ -24,6 +26,9 @@ pub struct Export {
     /// With what the day has laid over its pictures: the Earth for scale, rulers and marks.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub overlay: bool,
+    /// A GIF instead of a video, of at most so many megabytes; with 0 it may have any size. To fit, it gets fewer colors, pictures and pixels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gif: Option<u32>,
 }
 
 /// Pictures with transparency in the size of the copy, to be laid over it: one for all of it, or one for each picture of the video.
@@ -50,7 +55,7 @@ pub struct Mark {
 
 impl Default for Export {
     fn default() -> Export {
-        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, fps: None, mark: None, overlay: false }
+        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, fps: None, mark: None, overlay: false, gif: None }
     }
 }
 
@@ -62,6 +67,44 @@ impl Default for Mark {
 
 /// The fewest pictures per second in a file.
 const SMOOTH: f64 = 24.0;
+
+/// The most pictures per second in a GIF, and the fewest that it gets for having more pixels.
+const GIF_PACE: [f64; 2] = [15.0, 7.5];
+/// A GIF with fewer pixels than this on its longer side gets fewer pictures first, and one with less than this is refused.
+const GIF_SIDE: [f64; 2] = [480.0, 120.0];
+/// The colors of a GIF, and of one that would be too large with them. The Sun has few colors, and more than these are hardly seen.
+const GIF_COLORS: [u32; 2] = [256, 64];
+
+/// How a GIF is made: every so many pictures of the video, its colors, and its size as a part of the one that was asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Gif {
+    step: u32,
+    colors: u32,
+    scale: f64,
+}
+
+impl Gif {
+    fn first(fps: f64) -> Gif {
+        // a little slower than the limit is no reason to skip pictures
+        Gif { step: (fps / GIF_PACE[0] - 0.01).ceil().max(1.0) as u32, colors: GIF_COLORS[0], scale: 1.0 }
+    }
+
+    /// The next one to try after this one had `bytes`, for `most` of them. `side` is the longer one that was asked for.
+    fn smaller(self, bytes: u64, most: u64, fps: f64, side: f64) -> Option<Gif> {
+        // a little less than what fits: smaller pictures have more detail in each pixel
+        let (mut next, mut fits) = (self, most as f64 / bytes.max(1) as f64 * 0.95);
+        if self.colors > GIF_COLORS[1] {
+            next.colors = GIF_COLORS[1];
+            fits *= 1.4;
+        }
+        while side * self.scale * fits.sqrt() < GIF_SIDE[0] && fits < 1.0 && fps / (next.step + 1) as f64 >= GIF_PACE[1] {
+            fits *= (next.step + 1) as f64 / next.step as f64;
+            next.step += 1;
+        }
+        next.scale *= fits.sqrt().min(1.0);
+        (side * next.scale >= GIF_SIDE[1]).then_some(next)
+    }
+}
 
 /// The kinds of pictures that can be a logo, and what a browser calls them.
 pub const MARKS: [(&str, &str); 4] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp")];
@@ -85,6 +128,7 @@ impl Export {
         }
         ensure!((0.02..=50.0).contains(&self.zoom), "the zoom is out of range");
         ensure!(self.fps.is_none_or(|f| (1.0..=60.0).contains(&f)), "the speed is out of range: 1 to 60 frames per second are possible");
+        ensure!(self.gif.is_none_or(|m| m <= 1000), "a GIF can have at most 1000 MB, or any size with 0");
         let part = |v: f64| (0.0..=1.0).contains(&v);
         ensure!(part(self.x) && part(self.y), "the frame is outside of the picture");
         if let Some(m) = &self.mark {
@@ -125,11 +169,31 @@ impl Export {
         Cut { from: [fx, fy, fw, fh], to: [tx, ty, tw, th] }
     }
 
-    /// How often every picture is in the file. Some players and web sites refuse a video with fewer than 24 pictures per second, so a slow one repeats them.
+    /// How often every picture is in the file. Some players and web sites refuse a video with fewer than 24 pictures per second, so a slow one repeats
+    /// them. A GIF only would become larger.
     fn repeats(&self) -> f64 {
-        self.fps.map_or(1.0, |f| (SMOOTH / f).ceil().max(1.0))
+        self.fps.filter(|_| self.gif.is_none()).map_or(1.0, |f| (SMOOTH / f).ceil().max(1.0))
     }
 
+    /// The end of the file's name.
+    pub fn end(&self) -> &'static str {
+        if self.gif.is_some() {
+            "gif"
+        } else {
+            "mp4"
+        }
+    }
+
+    /// The name that it gets, without the end. The size of a GIF is only known when it is made.
+    pub fn name(&self, date: &str) -> String {
+        if self.gif.is_some() {
+            format!("SunLapse {date}")
+        } else {
+            format!("SunLapse {date} {}x{}", self.width, self.height)
+        }
+    }
+
+    /// What is seen in the copy, up to where a video and a GIF part.
     fn filter(&self, w: u32, h: u32, layers: Option<&Layers>) -> String {
         let Cut { from: [x, y, cw, ch], to: [px, py, sw, sh] } = self.cut(w, h);
         let bt709 = "out_color_matrix=bt709:out_range=tv";
@@ -157,7 +221,14 @@ impl Export {
         if let Some(fps) = self.fps.or(many.map(|l| l.fps)).filter(|_| self.repeats() > 1.0 || many.is_some()) {
             f += &format!(",fps={}", fps * self.repeats());
         }
-        f + ",format=yuv420p[out]"
+        f
+    }
+
+    /// The pictures of a GIF, before they get its few colors.
+    fn for_gif(&self, picture: String, g: Gif) -> String {
+        let size = |n: u32| ((n as f64 * g.scale / 2.0).round() * 2.0).max(2.0);
+        let (w, h) = (size(self.width), size(self.height));
+        format!("{picture},framestep={},scale={w}:{h}:flags=lanczos:in_color_matrix=bt709:in_range=tv,setsar=1,format=rgb24", g.step)
     }
 }
 
@@ -182,6 +253,8 @@ pub fn size(ffmpeg: &Path, video: &Path) -> Result<(u32, u32)> {
 pub struct Source<'a> {
     pub video: &'a Path,
     pub size: (u32, u32),
+    /// How many of its pictures are shown in a second, if the copy has no speed of its own.
+    pub fps: f64,
     pub frames: usize,
     pub layers: Option<Layers>,
 }
@@ -189,46 +262,112 @@ pub struct Source<'a> {
 /// Makes the copy.
 pub fn export(ffmpeg: &Path, from: &Source, how: &Export, to: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
     how.check()?;
-    let Source { video, size: (w, h), frames, layers } = from;
+    let Source { video, size: (w, h), fps, frames, layers } = from;
     let same = |a: &Path, b: &Path| a == b || a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     ensure!(!same(video, to), "this is the full video itself; choose another name");
     ensure!(!how.mark.as_ref().is_some_and(|m| same(&m.file, to)), "this is the logo itself; choose another name");
-    let mut c = process::command(ffmpeg);
-    c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1"]);
-    if let Some(fps) = how.fps {
-        // before the video it means: whatever the file says, this many pictures are one second
-        c.args(["-r", &fps.to_string()]);
-    }
-    c.arg("-i").arg(video);
     let mut names = None;
-    match layers.as_ref().map(|l| (l, &l.files[..])) {
-        Some((_, [one])) => {
-            c.arg("-i").arg(one);
-        }
-        Some((l, all)) => {
-            let file = all.first().context("there are no layers")?.with_file_name("layers.ffconcat");
-            std::fs::write(&file, list(all, l.fps))?;
-            c.args(["-f", "concat", "-safe", "0", "-i"]).arg(&file);
-            names = Some(file);
-        }
-        None => {}
+    if let Some((l, first)) = layers.as_ref().filter(|l| l.files.len() != 1).map(|l| (l, l.files.first())) {
+        let file = first.context("there are no layers")?.with_file_name("layers.ffconcat");
+        std::fs::write(&file, list(&l.files, l.fps))?;
+        names = Some(file);
     }
-    if let Some(m) = &how.mark {
-        c.arg("-i").arg(&m.file);
-    }
-    c.args(["-filter_complex", &how.filter(*w, *h, layers.as_ref()), "-map", "[out]", "-c:v", "libx264", "-preset", "slow", "-crf", "17"])
-        .args(TAGS)
-        .arg(part(to));
-    let all = (*frames).max(1) as f64 * how.repeats();
-    let r = process::run(&mut c, stop, |line| {
-        if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
-            progress((n / all).min(1.0));
+    // ffmpeg with everything that is seen in the copy, but not yet what is made of it, and the number of the next input
+    let begin = || {
+        let mut c = process::command(ffmpeg);
+        c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1"]);
+        if let Some(fps) = how.fps {
+            // before the video it means: whatever the file says, this many pictures are one second
+            c.args(["-r", &fps.to_string()]);
         }
-    });
+        c.arg("-i").arg(video);
+        match (&names, layers) {
+            (Some(list), _) => drop(c.args(["-f", "concat", "-safe", "0", "-i"]).arg(list)),
+            (None, Some(l)) => drop(c.arg("-i").arg(&l.files[0])),
+            (None, None) => {}
+        }
+        if let Some(m) = &how.mark {
+            c.arg("-i").arg(&m.file);
+        }
+        (c, 1 + layers.is_some() as usize + how.mark.is_some() as usize)
+    };
+    let picture = how.filter(*w, *h, layers.as_ref());
+    let run = |c: &mut Command, all: f64, progress: &dyn Fn(f64)| {
+        process::run(c, stop, |line| {
+            if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
+                progress((n / all).min(1.0));
+            }
+        })
+    };
+    let frames = (*frames).max(1) as f64;
+    let r = if let Some(most) = how.gif {
+        let palette = part(to).with_extension("palette.png");
+        let make = |g: Gif, colored: bool, progress: &dyn Fn(f64)| {
+            let small = how.for_gif(picture.clone(), g);
+            // in two goes, because in one ffmpeg would keep all pictures in memory until it knows the colors
+            if !colored {
+                let mut c = begin().0;
+                c.args(["-filter_complex", &format!("{small},palettegen=max_colors={}[out]", g.colors), "-map", "[out]", "-frames:v", "1"]);
+                run(c.arg(&palette), f64::INFINITY, &|_| {})?;
+            }
+            let (mut c, n) = begin();
+            c.arg("-i").arg(&palette);
+            // a regular pattern stays where it is from picture to picture; other ways to mix colors flicker
+            c.args(["-filter_complex", &format!("{small}[small];[small][{n}:v]paletteuse=dither=bayer:bayer_scale=4[out]"), "-map", "[out]"]);
+            run(c.args(["-loop", "0"]).arg(part(to)), (frames / g.step as f64).ceil(), progress)
+        };
+        let r = fit(how, most, how.fps.unwrap_or(*fps), &make, &|| Ok(std::fs::metadata(part(to))?.len()), progress);
+        let _ = std::fs::remove_file(palette);
+        r
+    } else {
+        let (mut c, _) = begin();
+        c.args(["-filter_complex", &format!("{picture},format=yuv420p[out]"), "-map", "[out]", "-c:v", "libx264", "-preset", "slow", "-crf", "17"]);
+        run(c.args(TAGS).arg(part(to)), frames * how.repeats(), progress)
+    };
     if let Some(f) = names {
         let _ = std::fs::remove_file(f);
     }
     put_in_place(r, to)
+}
+
+/// Makes one GIF. It is told whether the colors were chosen already, and tells the part that is done.
+type Make<'a> = dyn Fn(Gif, bool, &dyn Fn(f64)) -> Result<()> + 'a;
+
+/// Makes a GIF, and makes it again smaller until it has at most `most` megabytes. How large one gets depends on what is in it: the Sun takes seven
+/// times as much as an eclipse.
+fn fit(how: &Export, most: u32, fps: f64, make: &Make, size: &dyn Fn() -> Result<u64>, progress: &dyn Fn(f64)) -> Result<()> {
+    let (mut g, mut colors, mut before, mut grown) = (Gif::first(fps), 0, 0.0, false);
+    let limit = if most == 0 { u64::MAX } else { most as u64 * 1_000_000 };
+    for _ in 0..12 {
+        // nobody knows how many tries there will be: each one is half of what is left
+        let share = if most == 0 { 1.0 } else { (1.0 - before) / 2.0 };
+        make(g, colors == g.colors, &|f| progress(before + share * f))?;
+        let bytes = size()?;
+        // one that became much smaller than it had to can have more pixels, now that its size is known
+        let room = g.scale < 1.0 && !grown && (bytes as f64) < 0.88 * limit as f64;
+        if bytes <= limit && !room {
+            progress(1.0);
+            return Ok(());
+        }
+        (before, colors) = (before + share, g.colors);
+        if room {
+            (grown, g.scale) = (true, (g.scale * (0.95 * limit as f64 / bytes as f64).sqrt()).min(1.0));
+            continue;
+        }
+        let next = g.smaller(bytes, limit, fps, how.width.max(how.height) as f64);
+        g = next.with_context(|| {
+            format!("a GIF with at most {most} MB would be too small to see anything: allow more, let the day go by faster, or make a video instead")
+        })?;
+    }
+    bail!("the GIF did not get smaller than {most} MB")
+}
+
+/// The width and height of a GIF.
+pub fn gif_size(file: &Path) -> Option<(u32, u32)> {
+    let mut b = [0; 10];
+    std::fs::File::open(file).ok()?.read_exact(&mut b).ok()?;
+    let two = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as u32;
+    b.starts_with(b"GIF8").then(|| (two(6), two(8)))
 }
 
 #[cfg(test)]
@@ -263,7 +402,7 @@ mod tests {
         let mark = Some(Mark::default());
         let of = |n| Export { mark: mark.clone(), ..e.clone() }.filter(1600, 1400, Some(&layers(n)));
         assert!(of(1).contains("[v];[1:v]format=rgba") && of(1).contains("[l];[2:v]format=rgba,colorchannelmixer") && !of(1).contains("setpts"));
-        assert_eq!((of(2).matches("setpts=round(N*90000/24)").count(), of(2).contains(",fps=24,")), (2, true));
+        assert_eq!((of(2).matches("setpts=round(N*90000/24)").count(), of(2).ends_with(",fps=24")), (2, true));
     }
 
     #[test]
@@ -275,6 +414,46 @@ mod tests {
         assert_eq!(of(None), (1.0, None));
         assert_eq!((of(Some(24.0)), of(Some(30.0))), ((1.0, None), (1.0, None)));
         assert_eq!((of(Some(12.0)), of(Some(15.0)), of(Some(1.0))), ((2.0, Some("24".into())), (2.0, Some("30".into())), (24.0, Some("24".into()))));
+    }
+
+    #[test]
+    fn a_gif_skips_pictures_and_keeps_the_pace() {
+        let step = |fps| Gif::first(fps).step;
+        assert_eq!([step(10.0), step(15.0), step(24.0), step(30.0), step(60.0)], [1, 1, 2, 2, 4]);
+        let gif = |fps| Export { fps, gif: Some(10), ..Export::default() };
+        // a slow one has no picture twice
+        assert_eq!((gif(Some(5.0)).repeats(), gif(Some(5.0)).filter(1600, 1400, None).contains("fps=")), (1.0, false));
+        let f = gif(None).for_gif(String::new(), Gif { step: 3, colors: 64, scale: 0.3 });
+        assert!(f.contains("framestep=3,scale=576:324:"), "{f}");
+        // old copies keep their fingerprint
+        assert!(!serde_json::to_string(&Export::default()).unwrap().contains("gif"));
+    }
+
+    #[test]
+    fn a_gif_is_made_smaller_until_it_fits() {
+        // as many bytes as real ones of the Sun have
+        let tries = |how: &Export, most, fps: f64, per: f64| {
+            let (all, last) = (std::cell::RefCell::new(vec![]), std::cell::Cell::new(0.0));
+            let make = |g: Gif, colored: bool, _: &dyn Fn(f64)| {
+                all.borrow_mut().push((g, colored));
+                let area = (how.width * how.height) as f64 * g.scale * g.scale;
+                last.set(area * (443.0 / g.step as f64) * per * if g.colors == 64 { 0.62 } else { 1.0 });
+                Ok(())
+            };
+            let r = fit(how, most, fps, &make, &|| Ok(last.get() as u64), &|p| assert!((0.0..=1.0).contains(&p)));
+            (r.map_err(|e| e.to_string()), all.into_inner(), last.get())
+        };
+        let how = Export { width: 640, height: 500, ..Export::default() };
+        let (r, all, bytes) = tries(&how, 10, 24.0, 0.9);
+        assert!(r.is_ok() && (8.8e6..1e7).contains(&bytes), "{bytes} {all:?}");
+        // fewer colors, and fewer pictures so that it does not become tiny; the colors are chosen only once
+        let last = all[all.len() - 1];
+        assert!(last.0.colors == 64 && last.0.step == 3 && last.0.scale > 0.5 && all.len() <= 4, "{all:?}");
+        assert!(!all[0].1 && !all[1].1 && all.iter().skip(2).all(|t| t.1));
+        // one that fits stays as it is, and so does one of any size
+        assert_eq!(tries(&how, 10, 24.0, 0.1).1, [(Gif { step: 2, colors: 256, scale: 1.0 }, false)]);
+        assert_eq!(tries(&how, 0, 24.0, 0.9).1.len(), 1);
+        assert!(tries(&how, 1, 5.0, 3.0).0.unwrap_err().contains("too small to see"));
     }
 
     #[test]
@@ -294,6 +473,7 @@ mod tests {
             Export { x: 1.5, ..Export::default() },
             Export { fps: Some(0.0), ..Export::default() },
             Export { fps: Some(f64::NAN), ..Export::default() },
+            Export { gif: Some(2000), ..Export::default() },
             Export { mark: mark("/etc/hosts"), ..Export::default() },
             Export { mark: mark("/nowhere/logo.png"), ..Export::default() },
         ] {

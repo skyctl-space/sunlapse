@@ -39,6 +39,8 @@ struct Day {
 enum ExportArg {
     /// A copy of the finished video
     Video,
+    /// The same as a GIF, which plays by itself on web pages and in messages
+    Gif,
     /// A new folder with a picture for each frame of the video, in order
     Pictures,
     /// One picture
@@ -261,7 +263,7 @@ enum Command {
     Export {
         #[command(flatten)]
         day: Day,
-        /// A copy of the video, a folder with one picture for each of its frames, or the picture of one frame
+        /// A copy of the video, also as a GIF, a folder with one picture for each of its frames, or the picture of one frame
         #[arg(long = "as", value_enum, default_value = "video", value_name = "WHAT")]
         what: ExportArg,
         /// The new file, or for pictures the new folder (default: next to the video). A copy of the video replaces what is there, pictures never do
@@ -279,9 +281,12 @@ enum Command {
         /// Cut the pictures as a copy of the video with this size, zoom and center would be, without resizing (default: whole pictures)
         #[arg(long)]
         part: bool,
-        /// The size of the video in pixels
-        #[arg(long, default_value = "1920x1080", value_parser = size)]
-        size: (u32, u32),
+        /// The size of the video in pixels (default: 1920x1080; for a GIF 640 on the longer side, in the shape of the picture)
+        #[arg(long, value_parser = size)]
+        size: Option<(u32, u32)>,
+        /// The most megabytes that a GIF may have; it gets fewer colors, pictures and pixels to fit. 0 is any size
+        #[arg(long, default_value_t = 10, value_name = "MB")]
+        most: u32,
         /// 1 fills the frame with as much of the picture as possible, 2 with half of that; less than 1 leaves black bars
         #[arg(long, default_value_t = 1.0)]
         zoom: f64,
@@ -656,7 +661,8 @@ fn real_main() -> Result<()> {
             format,
             frame,
             part,
-            size: (width, height),
+            size,
+            most,
             zoom,
             center: (x, y),
             fps,
@@ -677,12 +683,20 @@ fn real_main() -> Result<()> {
             if s.first_stale().is_some() {
                 println!("The latest changes are not in the video; this exports it as it is.");
             }
-            let how = Export { width, height, zoom, x, y, fps, mark, overlay: false };
-            let (r, to) = if what == ExportArg::Video {
+            let is_gif = |f: &PathBuf| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+            let gif = (what == ExportArg::Gif || what == ExportArg::Video && to.as_ref().is_some_and(is_gif)).then_some(most);
+            anyhow::ensure!(gif.is_none() || to.as_ref().is_none_or(is_gif), "the name of a GIF ends with .gif");
+            let (width, height) = match (size, gif) {
+                (Some(z), _) => z,
+                (None, Some(_)) => p.gif_shape(&s)?,
+                (None, None) => (1920, 1080),
+            };
+            let how = Export { width, height, zoom, x, y, fps, mark, overlay: false, gif };
+            let (r, to) = if matches!(what, ExportArg::Video | ExportArg::Gif) {
                 let plain = stage.is_none() && format.is_none() && !part;
                 anyhow::ensure!(plain, "--stage, --format and --part are for pictures: add --as pictures or --as still");
                 anyhow::ensure!(frame.is_none(), "--frame is for one picture: add --as still");
-                let to = to.unwrap_or_else(|| s.dir.join(format!("SunLapse {} {width}x{height}.mp4", s.date)));
+                let to = to.unwrap_or_else(|| s.dir.join(format!("{}.{}", how.name(&s.date), how.end())));
                 (p.export(&s, &how, &to), to)
             } else {
                 anyhow::ensure!(fps.is_none(), "--fps is for a video");

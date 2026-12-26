@@ -10,7 +10,11 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use sunlapse_review::Review;
-use sunlapse_tools::{export::MARKS, pictures::Pictures, Config};
+use sunlapse_tools::{
+    export::{Export, MARKS},
+    pictures::Pictures,
+    Config,
+};
 use tauri::http::{Request, Response};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -70,18 +74,12 @@ fn choose_logo(app: tauri::AppHandle) -> Option<String> {
 
 /// Asks where an exported video goes. It begins in the folder used last, or in that of the day.
 #[tauri::command(async)]
-fn choose_export(
-    app: tauri::AppHandle,
-    r: State<Shared>,
-    date: &str,
-    width: u32,
-    height: u32,
-    folder: Option<&str>,
-) -> Result<Option<String>, String> {
-    let (own, name) = review(&r)?.export_name(date, width, height).map_err(|e| format!("{e:#}"))?;
+fn choose_export(app: tauri::AppHandle, r: State<Shared>, date: &str, how: Export, folder: Option<&str>) -> Result<Option<String>, String> {
+    let (own, name) = review(&r)?.export_name(date, &how).map_err(|e| format!("{e:#}"))?;
     let folder = folder.map(Path::new).filter(|f| f.is_dir()).unwrap_or(&own);
-    let d = app.dialog().file().set_title("Export the video").set_directory(folder).set_file_name(name);
-    let f = d.add_filter("Video", &["mp4", "mov"]).blocking_save_file();
+    let d = app.dialog().file().set_title("Save the copy").set_directory(folder).set_file_name(name);
+    let d = if how.gif.is_some() { d.add_filter("GIF", &["gif"]) } else { d.add_filter("Video", &["mp4", "mov"]) };
+    let f = d.blocking_save_file();
     Ok(f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string()))
 }
 

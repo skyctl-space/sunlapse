@@ -529,7 +529,8 @@ impl Pipeline<'_> {
         how.check()?;
         let (ffmpeg, video, frames) = (self.ffmpeg()?, Self::video(s), s.in_video.as_ref().map_or(1, |v| v.frames.len()));
         let say = |f| (self.events)(Event::Progress(Stage::Render, f));
-        let mut from = export::Source { video: &video, size: export::size(&ffmpeg, &video)?, frames, layers: None };
+        let fps = s.in_video.as_ref().and_then(|v| v.fps).unwrap_or(s.video.fps);
+        let mut from = export::Source { video: &video, size: export::size(&ffmpeg, &video)?, fps, frames, layers: None };
         // beside the copy: there is room, and it goes away with everything in it
         let mut work = None;
         if how.overlay {
@@ -538,6 +539,14 @@ impl Pipeline<'_> {
         }
         let begin = if from.layers.as_ref().is_some_and(|l| l.files.len() > 1) { 0.3 } else { 0.0 };
         export::export(&ffmpeg, &from, how, to, self.stop, &|f| say(begin + (1.0 - begin) * f))
+    }
+
+    /// The size of a GIF of this day, if nobody says another one: small, with all of the picture.
+    pub fn gif_shape(&self, s: &Session) -> Result<(u32, u32)> {
+        let (w, h) = export::size(&self.ffmpeg()?, &Self::video(s))?;
+        let k = 640.0 / w.max(h) as f64;
+        let even = |n: u32| ((n as f64 * k / 2.0).round() as u32 * 2).max(64);
+        Ok((even(w), even(h)))
     }
 
     pub(crate) fn ffmpeg(&self) -> Result<PathBuf> {
