@@ -11,9 +11,6 @@ env:
 permissions:
   contents: read
 
-# GitHub's Macs can be busy for hours. The repository's variable MAC_RUNNER names a Mac of our own that takes their place while it is set.
-# Never for pull requests: anybody can open one, and their code would run on that Mac.
-
 # a newer push to the same pull request replaces the run in progress; on main every push has its own run, and none waits for another
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -23,14 +20,13 @@ jobs:
   lint:
     name: Format and clippy
     # the window needs WebKit, which macOS has
-    runs-on: ${{ github.event_name != 'pull_request' && vars.MAC_RUNNER || 'macos-latest' }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -40,12 +36,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && vars.MAC_RUNNER || matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
       - run: cargo test --locked
       - run: cargo build --release --locked -p sunlapse
 
@@ -57,14 +52,12 @@ jobs:
         include:
           - { os: macos-latest, bundle: app }
           - { os: windows-latest, bundle: nsis }
-    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && vars.MAC_RUNNER || matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
       - uses: taiki-e/install-action@v2
-        if: runner.environment == 'github-hosted' # it brings an Intel program for Macs; our own Mac has one of its kind
         with:
           tool: tauri-cli
       - run: cargo tauri build --bundles ${{ matrix.bundle }}

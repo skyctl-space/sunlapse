@@ -59,6 +59,4 @@ GitHub sometimes has no Mac free for hours. The Mac installers can then be built
 
 The updates are signed with a key that is a secret of the repository (`TAURI_SIGNING_PRIVATE_KEY`). **Without that key nobody who has SunLapse gets an update any more,** so whoever makes releases keeps a copy of it and its password in a safe place.
 
-A Mac of your own can take the place of GitHub's for the workflows, while the repository's variable `MAC_RUNNER` has its label. Pull requests never run there.
-
 To make the installers without a release, start the workflow by hand; they are attached to its run.

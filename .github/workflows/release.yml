@@ -22,7 +22,7 @@ jobs:
         include:
           - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: app }
           - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
-    runs-on: ${{ matrix.os == 'macos-latest' && vars.MAC_RUNNER || matrix.os }} # see ci.yml
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
@@ -35,11 +35,9 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
         with:
           key: ${{ matrix.target }}
       - uses: taiki-e/install-action@v2
-        if: runner.environment == 'github-hosted' # it brings an Intel program for Macs; our own Mac has one of its kind
         with:
           tool: tauri-cli
       - run: scripts/fetch-ffmpeg.sh ${{ matrix.target }}
