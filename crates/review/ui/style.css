@@ -180,7 +180,7 @@ table{width:100%;margin-top:10px;border-collapse:collapse;font-size:12.5px}th{fo
 .slide.turn{grid-template-columns:72px minmax(0,1fr) 64px;margin-top:10px}
 
 /* video and finished */
-.copy .tick{flex:none;min-height:34px}.copy.on{margin:2px -10px;padding:2px 10px 10px;border-radius:7px;background:#242424}.copy.on .tick>span:first-of-type{font-weight:600}
+.copy .tick{min-width:0;min-height:34px}.copy .tick>span:first-of-type{flex:none}.copy.on{margin:2px -10px;padding:2px 10px 10px;border-radius:7px;background:#242424}.copy.on .tick>span:first-of-type{font-weight:600}
 .inside{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-top:2px}.inside .pair{margin-top:0}.inside .backs{margin-top:0}
 .wh{display:flex;align-items:center;gap:8px}.wh input{width:70px}
 .markplace{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px}.markplace .knob{grid-template-columns:70px minmax(0,1fr) 52px;gap:8px}

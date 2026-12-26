@@ -33,7 +33,7 @@ SunLapse was only given out for Mac and Windows. The crates were tested on Linux
 - **Only the AppImage.** One file less, but people on the most used distributions would have the older web view and no entry in the menu.
 - **Flatpak.** The usual way today, and the same everywhere. But it has to be kept in Flathub's own repository, updates come from there and not from the app, and the sandbox hides the drives, PixInsight and Siril unless it is opened wide. It can come later, when somebody asks.
 - **An `.rpm`.** The AppImage works on Fedora. Nobody has asked, and nobody here can try it.
-- **For ARM as well.** It builds and runs, but few edit pictures on such a computer. `scripts/fetch-ffmpeg.sh` knows it, for those who build it themselves.
+- **For ARM as well.** It builds and runs, but few edit pictures on such a computer. `scripts/fetch-ffmpeg.sh` knows it, for those who build it themselves. In a virtual computer on a Mac with Apple silicon, the ffmpeg from there ends when it makes H.264 (copies and the web page): the processor says that it knows SVE2, and does so only in a mode that x264 does not use.
 - **Building in a container with an older system.** WebKitGTK 4.1, which Tauri needs, is not in older ones.
 
 ## Consequences
