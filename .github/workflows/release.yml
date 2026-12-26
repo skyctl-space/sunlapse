@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: "app,dmg" }
+          - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: app }
           - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
     runs-on: ${{ matrix.os == 'macos-latest' && vars.MAC_RUNNER || matrix.os }} # see ci.yml
     defaults:
@@ -48,6 +48,8 @@ jobs:
         env: # the app installs an update only if it is signed with this key
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - run: scripts/make-dmg.sh target/${{ matrix.target }}/release/bundle
+        if: matrix.os == 'macos-latest'
       - name: Give it a plain name
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
