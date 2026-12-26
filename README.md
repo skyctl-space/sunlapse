@@ -69,7 +69,7 @@ Put the **Earth for scale** beside a prominence, measure its height, the length 
 
 [Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. The [guide](docs/guide.md) has the rest: the keys, every setting, measuring, the command line, and freeing disk space.
 
-SunLapse is in beta. It has been used on a Mac, with one telescope and one camera. The Windows version is built and tested automatically, but nobody has made a whole video with it yet.
+SunLapse is in beta. It has been used on a Mac and on Windows, with one telescope and one camera.
 
 ## Inside
 

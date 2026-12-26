@@ -24,8 +24,6 @@ If you want to be sure that the file is the one that was built here, compare its
 
 The first time SunLapse looks for stacks, macOS asks whether it may read files on removable volumes. It has to.
 
-> **On Windows, nobody has made a whole video yet.** SunLapse is built and its tests run there with every change. Please [tell](https://github.com/skyctl-space/sunlapse/issues) how it goes.
-
 ## 2. The first start
 
 SunLapse opens with the list of days. If the drive that SkyCtl records on is connected, its days are there already. For stacks of other programs, press *Open a folder of pictures or videos…*.

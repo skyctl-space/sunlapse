@@ -451,7 +451,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "color-align"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "rayon",
 ]
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "disc-measure"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "image",
  "serde",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "disc-roll"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "rayon",
 ]
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "limb-align"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 
 [[package]]
 name = "link-section"
@@ -2660,7 +2660,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "planet-turn"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "rayon",
 ]
@@ -3498,7 +3498,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stack-denoise"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "rayon",
  "wavelet-layers",
@@ -3506,7 +3506,7 @@ dependencies = [
 
 [[package]]
 name = "stack-sharpen"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "rayon",
 ]
@@ -3567,7 +3567,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sunlapse"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3580,7 +3580,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-app"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "libc",
  "reqwest",
@@ -3599,7 +3599,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-core"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-develop"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "anyhow",
  "jpeg-decoder",
@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-restack"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "anyhow",
  "color-align",
@@ -3651,7 +3651,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-review"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3669,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-stacks"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -3678,7 +3678,7 @@ dependencies = [
 
 [[package]]
 name = "sunlapse-tools"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "anyhow",
  "color-align",
@@ -4465,7 +4465,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tone-curves"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "rayon",
 ]
@@ -4834,7 +4834,7 @@ dependencies = [
 
 [[package]]
 name = "wavelet-layers"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 dependencies = [
  "rayon",
 ]
