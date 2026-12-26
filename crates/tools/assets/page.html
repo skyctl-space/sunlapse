@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{TITLE}}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="generator" content="SunLapse">
+<meta name="theme-color" content="#0e0c0b">
+<meta property="og:title" content="{{TITLE}}">
+<style>
+/* Yours to change. The colors are here; the page loads nothing but video.mp4 and poster.jpg, which are beside it. */
+:root{--bg:#0e0c0b;--ink:#f3ebe2;--soft:#b9ada2;--bar:#8e8379;--past:#f2a23a;--out:#f0705a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{display:flex;flex-direction:column;gap:14px;width:min(100%,calc((100vh - 292px)*{{SHAPE}} + 48px),1400px);min-width:min(100%,560px);margin:0 auto;padding:20px 24px 24px}
+h1{margin:0;font-size:1.35rem;font-weight:600;line-height:1.25;text-wrap:balance;overflow-wrap:anywhere}
+video{display:block;width:100%;height:auto;aspect-ratio:{{SHAPE}};max-height:calc(100vh - 292px);min-height:160px;object-fit:contain;background:#000;border-radius:4px;cursor:pointer}
+.clock{display:flex;align-items:center;gap:14px}
+button{display:grid;place-items:center;flex:none;width:46px;height:46px;padding:0;border:0;border-radius:50%;background:var(--ink);color:var(--bg);cursor:pointer}
+button:hover{background:#fff}
+button svg{width:20px;height:20px}
+output{font-size:1.45rem;font-variant-numeric:tabular-nums}
+.soft{color:var(--soft);font-size:.9rem}
+.line{position:relative;height:96px;touch-action:pan-y;border-radius:3px}
+canvas{display:block;width:100%;height:100%}
+.line input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+button:focus-visible,.line:has(input:focus-visible){outline:3px solid var(--past);outline-offset:3px}
+.key{display:flex;flex-wrap:wrap;gap:2px 22px;margin:0}
+.key i{display:inline-block;width:9px;height:9px;margin-right:7px;background:var(--bar)}
+.key .no i{background:var(--out)}
+@media (max-width:600px){main{padding:14px 14px 18px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>{{TITLE}}</h1>
+  <video id="film" src="video.mp4" poster="poster.jpg" muted loop playsinline preload="auto" aria-label="{{TITLE}}"></video>
+  <div class="clock">
+    <button id="play" type="button" aria-label="Play"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path id="sign" d="M5 2.5v15l12-7.5z"/></svg></button>
+    <output id="time" aria-live="off"></output><span class="soft" id="hint">Drag along the line.</span>
+  </div>
+  <div class="line"><canvas id="line" aria-hidden="true"></canvas><input id="at" type="range" step="any" aria-label="Time"></div>
+  <p class="key soft"><span><i></i><span id="kept"></span></span><span class="no" id="none"><i></i><span id="gone"></span></span></p>
+</main>
+<script>
+'use strict';
+// fps: pictures of the day in a second of the video. clock: whether they have times. all: for each picture its time in seconds since midnight, or its
+// number, and how sharp it is, 0 to 1; one that is not in the video has only its time. flips: where the view turned.
+const day = {{DATA}};
+const all = day.all.map(([t, v]) => ({ t, v })), kept = all.filter(p => p.v !== undefined), first = all[0].t, last = Math.max(all[all.length - 1].t, first + 1);
+const $ = id => document.getElementById(id), film = $('film'), at = $('at'), line = $('line'), pen = line.getContext('2d'), two = n => String(n).padStart(2, '0');
+const [bar, out, past, ink, soft] = ['--bar', '--out', '--past', '--ink', '--soft'].map(n => getComputedStyle(document.documentElement).getPropertyValue(n).trim());
+const hour = t => two(Math.floor(t / 3600) % 24) + ':' + two(Math.floor(t / 60) % 60), quick = last - first < 1800;
+const name = p => day.clock ? hour(p.t) + (quick ? ':' + two(Math.floor(p.t) % 60) : '') : `${p.t} of ${last}`;
+at.min = first; at.max = last; at.value = first;
+$('kept').textContent = `${kept.length} pictures in the video, taller when sharper`; $('gone').textContent = `${all.length - kept.length} left out`; $('none').hidden = all.length === kept.length;
+
+let now = 0, width = 0;
+const x = t => 1 + (t - first) / (last - first) * (width - 4);
+/** The marks under the line: every so many seconds or pictures, as many as there is room for. */
+const step = () => (day.clock ? [60, 120, 300, 600, 1200, 1800, 3600, 7200, 10800, 21600, 43200] : [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]).find(n => n / (last - first) * width > 64) || last - first;
+function draw() {
+  const r = devicePixelRatio || 1, h = 96, base = 62, thin = Math.max(.6, Math.min(12, width / all.length * .62)), here = kept[now].t; if (!width) return;
+  if (line.width !== Math.round(width * r) || line.height !== Math.round(h * r)) { line.width = Math.round(width * r); line.height = Math.round(h * r); }
+  pen.setTransform(r, 0, 0, r, 0, 0); pen.clearRect(0, 0, width, h);
+  for (const p of all) {
+    const left = Math.min(x(p.t), width - thin);
+    if (p.v === undefined) { pen.fillStyle = out; pen.fillRect(left, base + 4, thin, 7); } else { const high = 4 + p.v * 44; pen.fillStyle = p.t <= here ? past : bar; pen.fillRect(left, base - high, thin, high); }
+  }
+  pen.font = `12px ${getComputedStyle(document.body).fontFamily}`; pen.fillStyle = soft;
+  for (let n = step(), t = Math.ceil(first / n) * n; t <= last; t += n) { const s = day.clock ? hour(t) : String(t), w = pen.measureText(s).width; pen.fillText(s, Math.min(x(t), width - w), 91); }
+  for (const t of day.flips) {
+    const p = x(t), note = 'meridian flip', w = pen.measureText(note).width; pen.strokeStyle = soft; pen.lineWidth = 1; pen.setLineDash([3, 3]); pen.beginPath(); pen.moveTo(p, 0); pen.lineTo(p, base + 11); pen.stroke(); pen.setLineDash([]);
+    pen.fillText(note, p + 6 + w < width ? p + 6 : p - 6 - w, 10);
+  }
+  pen.fillStyle = ink; pen.fillRect(Math.max(0, Math.min(x(here), width - 2)), 0, 2, base + 11);
+}
+const frame = () => Math.min(kept.length - 1, Math.floor(film.currentTime * day.fps + .01));
+function tell() { now = frame(); const s = name(kept[now]); $('time').textContent = s; if (!held) at.value = kept[now].t; at.setAttribute('aria-valuetext', s); draw(); }
+
+// Only the newest wish counts, so that dragging stays smooth.
+let wish = null, held = false, resume = false;
+const seek = () => { if (wish === null || film.seeking || film.readyState < 1) return; const t = (wish + .5) / day.fps; wish = null; film.currentTime = Math.min(t, Math.max(0, film.duration - .001)); };
+const go = i => { film.pause(); wish = Math.max(0, Math.min(kept.length - 1, i)); seek(); };
+const start = () => film.play().catch(() => {});
+film.addEventListener('seeked', () => { tell(); seek(); }); film.addEventListener('loadedmetadata', seek);
+at.addEventListener('pointerdown', () => { resume = !film.paused; held = true; film.pause(); });
+const release = () => { if (!held) return; held = false; if (resume) start(); resume = false; };
+at.addEventListener('pointerup', release); at.addEventListener('pointercancel', release);
+at.addEventListener('input', () => go(kept.reduce((b, p, i) => Math.abs(p.t - at.value) < Math.abs(kept[b].t - at.value) ? i : b, 0)));
+const keys = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -1e9, End: 1e9 };
+at.addEventListener('keydown', e => { if (e.key === ' ') turn(); else if (keys[e.key]) go((wish ?? now) + keys[e.key]); else return; e.preventDefault(); });
+
+const turn = () => film.paused ? start() : film.pause();
+function tick() { if (film.paused) return; if (frame() !== now) tell(); requestAnimationFrame(tick); }
+const state = () => { $('sign').setAttribute('d', film.paused ? 'M5 2.5v15l12-7.5z' : 'M4 3h4.500v14H4zM11.500 3H16v14h-4.500z'); $('play').setAttribute('aria-label', film.paused ? 'Play' : 'Pause'); tick(); };
+film.addEventListener('play', state); film.addEventListener('pause', state); film.addEventListener('click', turn); $('play').addEventListener('click', turn);
+film.addEventListener('error', () => { $('hint').textContent = 'The video could not be loaded: video.mp4 has to be in the same folder as this page.'; });
+new ResizeObserver(e => { width = e[0].contentRect.width; draw(); }).observe(line.parentElement);
+tell(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) start();
+</script>
+</body>
+</html>

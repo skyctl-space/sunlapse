@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
-use sunlapse_review::Review;
+use sunlapse_review::{to_open, Review};
 use sunlapse_tools::{
     export::{Export, MARKS},
     pictures::Pictures,
@@ -77,10 +77,14 @@ fn choose_logo(app: tauri::AppHandle) -> Option<String> {
 fn choose_export(app: tauri::AppHandle, r: State<Shared>, date: &str, how: Export, folder: Option<&str>) -> Result<Option<String>, String> {
     let (own, name) = review(&r)?.export_name(date, &how).map_err(|e| format!("{e:#}"))?;
     let folder = folder.map(Path::new).filter(|f| f.is_dir()).unwrap_or(&own);
+    let text = |f: Option<tauri_plugin_dialog::FilePath>| f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string());
+    if how.page.is_some() {
+        let d = app.dialog().file().set_title("Choose where the folder with the web page goes").set_directory(folder);
+        return Ok(text(d.set_can_create_directories(true).blocking_pick_folder()));
+    }
     let d = app.dialog().file().set_title("Save the copy").set_directory(folder).set_file_name(name);
     let d = if how.gif.is_some() { d.add_filter("GIF", &["gif"]) } else { d.add_filter("Video", &["mp4", "mov"]) };
-    let f = d.blocking_save_file();
-    Ok(f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string()))
+    Ok(text(d.blocking_save_file()))
 }
 
 /// Asks where exported pictures go: for one frame its file, otherwise the folder in which a new one is made for them.
@@ -172,7 +176,7 @@ fn hand_over(file: &Path, show: bool) -> Result<(), String> {
 #[tauri::command(async)]
 fn open_video(r: State<Shared>, date: &str, exported: bool) -> Result<(), String> {
     let r = review(&r)?;
-    hand_over(&if exported { r.exported() } else { r.video(date) }.map_err(|e| format!("{e:#}"))?, false)
+    hand_over(&to_open(if exported { r.exported() } else { r.video(date) }.map_err(|e| format!("{e:#}"))?), false)
 }
 
 /// Shows the video, what was exported last or the settings in use in the file manager.
@@ -193,10 +197,10 @@ fn reveal_extra(r: State<Shared>, date: &str, file: &str) -> Result<(), String> 
     hand_over(&review(&r)?.extra(date, file).map_err(|e| format!("{e:#}"))?, true)
 }
 
-/// Plays a copy of the video in the program that opens such files.
+/// Plays a copy of the video in the program that opens such files; a web page is for the browser.
 #[tauri::command(async)]
 fn open_extra(r: State<Shared>, date: &str, file: &str) -> Result<(), String> {
-    hand_over(&review(&r)?.extra(date, file).map_err(|e| format!("{e:#}"))?, false)
+    hand_over(&to_open(review(&r)?.extra(date, file).map_err(|e| format!("{e:#}"))?), false)
 }
 
 /// `frame://localhost/DATE/FRAME/PICTURE/SETTINGS[?thumb|full&contrast]`, or `frame://localhost/logo?FILE`

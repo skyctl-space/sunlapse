@@ -43,3 +43,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0037](0037-only-what-is-on-the-screen.md) | While one looks closer, only what is on the screen is adjusted | Accepted |
 | [0038](0038-several-pixels-at-once.md) | The slow filters work on several pixels at once | Accepted |
 | [0039](0039-the-macs-own-encoder.md) | On a Mac, its own encoder writes the videos | Accepted |
+| [0040](0040-a-web-page-with-the-day.md) | A copy can be a web page, to drag through the day | Accepted |

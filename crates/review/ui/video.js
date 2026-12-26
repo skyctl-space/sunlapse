@@ -1,8 +1,8 @@
 'use strict';
 // What is made: the video and its speed, copies of it in other sizes, and its pictures as files; one frame alone; and the panel Finished.
 const SIZES = [['For a phone', 1080, 1920], ['Upright post', 1080, 1350], ['Square', 1080, 1080], ['Wide', 1920, 1080], ['4K', 3840, 2160]];
-const isGif = c => c.gif != null, isSize = (c, w, h) => !isGif(c) && c.width === w && c.height === h;
-const sizeName = c => isGif(c) ? 'GIF' : SIZES.find(z => isSize(c, z[1], z[2]))?.[0];
+const isGif = c => c.gif != null, isPage = c => c.page != null, isSize = (c, w, h) => !isGif(c) && !isPage(c) && c.width === w && c.height === h;
+const sizeName = c => isGif(c) ? 'GIF' : isPage(c) ? 'Web page' : SIZES.find(z => isSize(c, z[1], z[2]))?.[0];
 /** As a copy is called within a sentence. */
 const copyWord = c => isGif(c) ? 'GIF' : lower(sizeName(c) ?? sized(c.width, c.height));
 /** Each copy has a name of its own: with several of one size, the second and the next ones have a number. */
@@ -33,10 +33,10 @@ const saveCopies = attempt(() => (wanting = wanting.catch(() => {}).then(async (
   refresh();
 })));
 const PLAIN = { zoom: 1, x: .5, y: .5, fps: null, mark: null };
-/** A copy in this size, or a GIF: as the last one of its kind was, but in the middle. */
-const freshCopy = (width, height, gif) => ({ width, height, ...PLAIN, ...(gif != null && { gif }), ...(carry && { overlay: true }), ...(({ zoom, fps, mark, gif: most } = {}) => ({ ...(zoom && { zoom }), ...(fps && { fps }), ...(mark && { mark }), ...(most != null && { gif: most }) }))((mem.copies ?? []).find(c => gif != null ? isGif(c) : isSize(c, width, height))) });
-/** A GIF is small, and has all of the picture. */
-const gifSize = () => { const { w, h } = sizeNow(), k = 640 / Math.max(w, h); return [even(w * k), even(h * k)]; };
+/** A copy in this size, or of another `kind`, {gif: megabytes} or {page: title}: as the last one of its kind was, but in the middle. */
+const freshCopy = (width, height, kind) => ({ width, height, ...PLAIN, ...kind, ...(carry && { overlay: true }), ...(({ zoom, fps, mark, gif: most } = {}) => ({ ...(zoom && { zoom }), ...(fps && { fps }), ...(mark && { mark }), ...(most != null && { gif: most }) }))((mem.copies ?? []).find(c => !kind ? isSize(c, width, height) : 'gif' in kind ? isGif(c) : isPage(c))) });
+/** A GIF is small, and has all of the picture. A web page has it too, as large as a window. */
+const wholeSize = side => { const { w, h } = sizeNow(), k = Math.min(1, side / Math.max(w, h)); return [even(w * k), even(h * k)]; };
 const MOST = [5, 10, 25, 50, 0];                           // megabytes; 0 is any size
 function addCopy(c) { carry = false; wanted('the copy', w => { w.copies.push(c); active = w.copies.length - 1; }); built = ''; panel(); refresh(); }
 function removeCopy(i) { wanted('the copy', w => { w.copies.splice(i, 1); active = active === i ? w.copies.length ? Math.min(i, w.copies.length - 1) : null : active > i ? active - 1 : active; }); built = ''; panel(); refresh(); }
@@ -186,12 +186,14 @@ function copyRows(c) {
   });
   const most = isGif(c) && [el('div', { className: 'row' }, el('span', { textContent: 'At most, MB' }), choices('The most megabytes', 'copy most', MOST.map(m => [m, m ? String(m) : 'Any', m ? `${m} megabytes` : 'As many bytes as it takes. The Sun can have a hundred megabytes']), () => copyNow()?.gif, v => { editCopy(o => { o.gif = v; }); panel(); })),
     text(c.gif ? 'To fit, it gets fewer colors, fewer frames a second and, if that is not enough, fewer pixels.' : 'Many places refuse a large GIF.', c.gif ? 'soft' : 'amber')];
-  return [most, text('Drag the frame on the picture, or its corners, to choose the part.', 'soft'),
+  const title = isPage(c) && el('input', { type: 'text', maxLength: 200, value: c.page, placeholder: 'What it is, and the date', data: { id: 'copy title' }, oninput: () => editCopy(o => { o.page = title.value; }) });
+  const page = title && [text('A folder with the video, and a line of the day to play it and drag through it. Open it on your computer, or put the folder on your web site.', 'soft'), el('label', { className: 'row' }, el('span', { textContent: 'Title' }), title)];
+  return [most, page, text('Drag the frame on the picture, or its corners, to choose the part.', 'soft'),
     knob('Zoom', 'Part of the picture', o => o.zoom, (o, v) => { o.zoom = Math.max(v, +wholeZoom().toFixed(4)); }, { min: .3, max: 4, least: .02, most: 8, places: 2, tip: '1 fills the copy with as much of the picture as possible' }), cutButtons(), note,
     el('div', { className: 'wh' }, box('width', 'Width in pixels'), '×', box('height', 'Height in pixels'), el('span', { className: 'soft', textContent: 'pixels' }), el('span', { className: 'gap' }), el('button', { textContent: 'Turn', title: 'Upright instead of wide, or back', data: { id: 'copy turn' }, onclick: () => { editCopy(o => { [o.width, o.height] = [o.height, o.width]; }); cropTo(cutNow().zoom); panel(); } })),
     el('label', { className: 'tick' }, own, el('span', { textContent: 'Another speed than the video' })), c.fps != null && [knob('Frames/s', 'Speed of the copy', o => o.fps, (o, v) => { o.fps = v; }, { min: 1, max: 60, step: 1, digits: 0 })],
     markRows(), laidRow(),
-    el('div', { className: 'backs' }, flat(isGif(c) ? 'One more GIF' : 'One more in this size', 'copy more', () => addCopy({ ...copyOf(copyNow()), x: .5, y: .5 })), flat('Save this copy somewhere else…', 'copy export', () => exportCopy(active), { disabled: !s.video || isBusy(), title: s.video ? 'Makes it now, from the finished video' : 'Make the video first: the copy is made from it' }),
+    el('div', { className: 'backs' }, flat(isGif(c) ? 'One more GIF' : isPage(c) ? 'One more web page' : 'One more in this size', 'copy more', () => addCopy({ ...copyOf(copyNow()), x: .5, y: .5 })), flat('Save this copy somewhere else…', 'copy export', () => exportCopy(active), { disabled: !s.video || isBusy(), title: s.video ? 'Makes it now, from the finished video' : 'Make the video first: the copy is made from it' }),
       flat('One picture like this…', 'copy still', () => oneFrame({ part: 'copy ' + active, mark: copyNow().mark, overlay: !!copyNow().overlay }), { title: 'This frame alone, with the same part and logo. It needs no video' }))];
 }
 /** Every program reads TIFF; one that is not made for astronomy may not read FITS. */
@@ -233,22 +235,23 @@ function filesRows() {
     el('div', { className: 'backs' }, flat('Save them somewhere else…', 'files export', exportFiles, { disabled: !s.video || isBusy(), title: s.video ? 'Makes them now, as they are in the finished video' : 'Make the video first' }))];
 }
 PANELS.video = {
-  sign: () => [wants.copies.map(c => [c.width, c.height, c.gif, c.fps != null, c.mark?.file, c.overlay]), isBlank(laid), wants.files && [wants.files.stage, fileKind(wants.files), wants.files.overlay, shapeOf(wants.files.part), wants.files.mark?.file], active, s.editor, kept().length, sizeNow(), !!s.video, isBusy(), mem.copies?.length, mem.mark?.file],
+  sign: () => [wants.copies.map(c => [c.width, c.height, c.gif, isPage(c), c.fps != null, c.mark?.file, c.overlay]), isBlank(laid), wants.files && [wants.files.stage, fileKind(wants.files), wants.files.overlay, shapeOf(wants.files.part), wants.files.mark?.file], active, s.editor, kept().length, sizeNow(), !!s.video, isBusy(), mem.copies?.length, mem.mark?.file],
   make() {
     const w = wants, n = kept().length, len = el('span', { className: 'soft' }), used = new Set(), range = el('input', { type: 'range', min: 3, max: 60, step: 1, aria: { label: 'Frames a second' }, data: { id: 'speed' }, oninput: () => setPace(+range.value) }), out = el('output'), room = el('span', { className: 'soft num' }), last = (mem.copies ?? []).filter(c => c.width);
     syncs.push(() => { range.value = s.fps; range.style.setProperty('--at', clamp((s.fps - 3) / 57, 0, 1)); out.textContent = `${s.fps} a second`; len.textContent = `${lengthNow()} long`; room.textContent = bytes(n * oneBytes(wants.files ?? freshFiles())); });
-    const row = (name, width, height, i, gif) => {
-      const c = i >= 0 ? w.copies[i] : null, on = active === i && !!c, box = el('input', { type: 'checkbox', checked: !!c, aria: { label: gif == null ? `${name}, ${sized(width, height)}` : `${name}, plays by itself in messages and on web pages` }, data: { id: `copy ${name}` }, onchange: () => box.checked ? addCopy(freshCopy(width, height, gif)) : removeCopy(i) });
+    const row = (name, width, height, i, kind) => {
+      const about = !kind ? sized(width, height) : 'gif' in kind ? 'plays by itself in messages and on web pages' : 'with a line of the day to drag through';
+      const c = i >= 0 ? w.copies[i] : null, on = active === i && !!c, box = el('input', { type: 'checkbox', checked: !!c, aria: { label: `${name}, ${about}` }, data: { id: `copy ${name}` }, onchange: () => box.checked ? addCopy(freshCopy(width, height, kind)) : removeCopy(i) });
       if (c) used.add(i);
-      return el('div', { className: 'copy' + (on ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' }, box, el('span', { textContent: name }), el('span', { className: 'soft num', textContent: gif == null ? sized(width, height) : 'plays by itself in messages and on web pages' })), el('span', { className: 'gap' }), c && !on && flat('Show', 'show copy ' + i, () => openCopy(i), { aria: { label: `Show the part of the copy ${name}` } })), on && el('div', { className: 'inside' }, within('copy', () => copyRows(c))));
+      return el('div', { className: 'copy' + (on ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' }, box, el('span', { textContent: name }), el('span', { className: 'soft num', textContent: about })), el('span', { className: 'gap' }), c && !on && flat('Show', 'show copy ' + i, () => openCopy(i), { aria: { label: `Show the part of the copy ${name}` } })), on && el('div', { className: 'inside' }, within('copy', () => copyRows(c))));
     };
     const presets = SIZES.map(([name, wide, high]) => row(name, wide, high, w.copies.findIndex(c => isSize(c, wide, high))));
-    presets.push(row('GIF', ...gifSize(), w.copies.findIndex(isGif), 10));
+    presets.push(row('GIF', ...wholeSize(640), w.copies.findIndex(isGif), { gif: 10 }), row('Web page', ...wholeSize(1280), w.copies.findIndex(isPage), { page: '' }));
     return [el('div', { className: 'h' }, el('h2', { textContent: 'Video' }), len),
       text(`The full video is always made: ${pixels({ w: filmSize()[0], h: filmSize()[1] })}, every frame, nothing cut.`),
       el('label', { className: 'slide pace' }, el('span', { textContent: 'Speed' }), range, out),
-      group('Make copies, too', !w.copies.length && last.length > 0 && flat(`As last time: ${listed(last.map(copyWord))}`, 'copies last', () => { wanted('the copies', x => { x.copies = last.map(({ overlay, ...c }) => ({ ...PLAIN, ...copyOf(c), ...(overlay && !isBlank(laid) && { overlay }), x: .5, y: .5 })); active = 0; }); panel(); refresh(); }),
-        presets, w.copies.map((c, i) => !used.has(i) && row(nameOfCopy(i), c.width, c.height, i, c.gif)), flat('Another size…', 'copy own', () => addCopy({ width: 1600, height: 1200, ...PLAIN }))),
+      group('Make copies, too', !w.copies.length && last.length > 0 && flat(`As last time: ${listed(last.map(copyWord))}`, 'copies last', () => { wanted('the copies', x => { x.copies = last.map(({ overlay, ...c }) => ({ ...PLAIN, ...copyOf(c), ...(isPage(c) && { page: '' }), ...(overlay && !isBlank(laid) && { overlay }), x: .5, y: .5 })); active = 0; }); panel(); refresh(); }),
+        presets, w.copies.map((c, i) => !used.has(i) && row(nameOfCopy(i), c.width, c.height, i, isGif(c) ? { gif: c.gif } : isPage(c) ? { page: c.page } : null)), flat('Another size…', 'copy own', () => addCopy({ width: 1600, height: 1200, ...PLAIN }))),
       group(s.editor ? `For ${s.editor} and other programs` : 'For other programs', el('div', { className: 'copy' + (active === 'files' && w.files ? ' on' : '') }, el('div', { className: 'line' }, el('label', { className: 'tick' },
         el('input', { type: 'checkbox', checked: !!w.files, data: { id: 'files' }, onchange: e => { const on = e.target.checked; wanted('the files', x => { x.files = on ? freshFiles() : null; active = on ? 'files' : x.copies.length ? 0 : null; }); panel(); refresh(); } }),
         el('span', { textContent: `All ${n} frames as files` }), room), el('span', { className: 'gap' }), w.files && active !== 'files' && flat('Show', 'show files', () => openCopy('files'))), w.files && active === 'files' && el('div', { className: 'inside' }, within('files', filesRows))),
@@ -271,7 +274,7 @@ const exportFiles = attempt(async () => {
 /** Something was saved somewhere else: where it is, and what one can do with it. */
 function exported() {
   const show = attempt(() => shell('reveal', { date: s.date, what: 'exported' })), kind = work.exports;
-  sheet('Saved', [text(nameOf(work.export)), text(folderOf(work.export), 'soft path')], [['Close', null], kind === 'video' ? ['Play', () => shell('open_video', { date: s.date, exported: true })] : kind === 'still' && s.editor && [`Open in ${s.editor}`, () => shell('exported_in_editor')], [`Show in ${FILES}`, show, { className: 'pri' }]].filter(Boolean));
+  sheet('Saved', [text(nameOf(work.export)), text(folderOf(work.export), 'soft path')], [['Close', null], kind === 'video' || kind === 'page' ? [kind === 'page' ? 'Open the page' : 'Play', () => shell('open_video', { date: s.date, exported: true })] : kind === 'still' && s.editor && [`Open in ${s.editor}`, () => shell('exported_in_editor')], [`Show in ${FILES}`, show, { className: 'pri' }]].filter(Boolean));
 }
 
 // ---- one frame -------------------------------------------------------------------------------------------------------------------
@@ -329,11 +332,11 @@ PANELS.done = {
   make() {
     const v = s.video, x = s.extras, folder = nameOf(s.dir), z = s.size.aligned ?? s.size.now, n = s.frames.filter(f => f.in_video).length, act = (name, args) => attempt(() => shell(name, { date: s.date, ...args }));
     const block = (name, sub, tip, ...buttons) => el('div', { className: 'file' }, el('b', { textContent: name, title: tip ?? '' }), el('span', { className: 'soft', textContent: sub }), el('div', { className: 'pair' }, buttons));
-    const extra = (file, name, sub) => block(name, sub, file, el('button', { textContent: showIn, data: { id: 'show ' + name }, onclick: act('reveal_extra', { file }) }), /\.mp4$/i.test(file) && el('button', { textContent: 'Open', data: { id: 'open ' + name }, onclick: act('open_extra', { file }) }));
+    const extra = (file, name, sub, canOpen) => block(name, sub, file, el('button', { textContent: showIn, data: { id: 'show ' + name }, onclick: act('reveal_extra', { file }) }), canOpen && el('button', { textContent: 'Open', data: { id: 'open ' + name }, onclick: act('open_extra', { file }) }));
     const links = [['Another copy, for a phone or a post', () => { active = null; station('video'); }], [`The frames as files, for ${s.editor ?? 'other programs'}`, () => { active = wants.files ? 'files' : null; station('video'); }], [s.editor ? `This frame in ${s.editor}` : 'This frame as a file', () => oneFrame()], ...(s.overlay ? [[s.overlay.body === 'sun' ? 'Measure, with the Earth for scale' : 'Measure on the picture', () => measure(true)]] : []), ['Another look', () => station('look')], ['Leave out or take back frames', () => station('frames')]], free = freeable();
     return [head('Finished', behind() ? 'without your latest changes' : `made ${when(v.at, true)}`),
       block(`SunLapse ${s.date} full.mov`, `${pixels({ w: Math.floor(z.w / 2) * 2, h: Math.floor(z.h / 2) * 2 })}, ${count(n, 'frame')}, ${lengthOf(v.seconds)}, ${bytes(v.size)}`, s.dir, el('button', { className: behind() ? '' : 'pri', textContent: showIn, data: { id: 'show video' }, onclick: act('reveal', { what: 'video' }) }), el('button', { textContent: 'Open in a player', data: { id: 'open video' }, onclick: act('open_video', { exported: false }) })),
-      x.copies.filter(c => c.file).map(c => extra(c.file, nameOf(c.file), `${isGif(c.how) ? c.pixels ? `GIF, ${sized(...c.pixels)}` : 'GIF' : `${sizeName(c.how) ?? 'Own size'}, H.264`}${c.size ? `, ${bytes(c.size)}` : ''}${c.current ? '' : '. It is made again with the next video'}`)),
+      x.copies.filter(c => c.file).map(c => extra(c.file, nameOf(c.file), `${isGif(c.how) ? c.pixels ? `GIF, ${sized(...c.pixels)}` : 'GIF' : isPage(c.how) ? `Web page, ${sized(c.how.width, c.how.height)}` : `${sizeName(c.how) ?? 'Own size'}, H.264`}${c.size ? `, ${bytes(c.size)}` : ''}${c.current ? '' : '. It is made again with the next video'}`, !isGif(c.how))),
       x.files?.folder && extra(x.files.folder, nameOf(x.files.folder), `${count(x.files.count, `${fileKind(x.files.how).toUpperCase()} file`)}, ${bytes(x.files.bytes)}${x.files.current ? '' : '. They are made again with the next video'}`),
       text(`Everything is in the folder ${folder}.`, 'soft where'),
       group('Go on from here', el('ul', { className: 'rows links' }, [...links, free > 1e6 && [`Free ${bytes(free)} on the disk…`, freeSpace]].filter(Boolean).map(([t, f]) => el('li', {}, el('button', { className: 'flat', data: { id: 'to ' + t.slice(0, 9) }, onclick: f }, el('span', { textContent: t }), icon('right'))))))];

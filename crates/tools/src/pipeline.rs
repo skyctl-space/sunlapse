@@ -4,7 +4,7 @@ use crate::develop::{self, Job};
 use crate::export::{self, Export};
 use crate::pixinsight::{PixInsight, Task};
 use crate::process::{go_on, Stopped};
-use crate::{average, overlay, pictures, render, videos, Config};
+use crate::{average, overlay, page, pictures, render, videos, Config};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
@@ -539,13 +539,17 @@ impl Pipeline<'_> {
             from.layers = overlay::layers(s, how, from.size, &w.0, self.stop, &|f| say(0.3 * f))?;
         }
         let begin = if from.layers.as_ref().is_some_and(|l| l.files.len() > 1) { 0.3 } else { 0.0 };
-        export::export(&ffmpeg, &from, how, to, self.stop, &|f| say(begin + (1.0 - begin) * f))
+        let say = |f| say(begin + (1.0 - begin) * f);
+        match how.kind() {
+            export::Kind::Page => page::make(&ffmpeg, s, &from, how, to, self.stop, &say),
+            _ => export::export(&ffmpeg, &from, how, to, self.stop, &say),
+        }
     }
 
-    /// The size of a GIF of this day, if nobody says another one: small, with all of the picture.
-    pub fn gif_shape(&self, s: &Session) -> Result<(u32, u32)> {
+    /// The size of a GIF or a web page of this day, if nobody says another one: all of the picture, with at most `side` pixels on the longer side.
+    pub fn whole_shape(&self, s: &Session, side: f64) -> Result<(u32, u32)> {
         let (w, h) = export::size(&self.ffmpeg()?, &Self::video(s))?;
-        let k = 640.0 / w.max(h) as f64;
+        let k = (side / w.max(h) as f64).min(1.0);
         let even = |n: u32| ((n as f64 * k / 2.0).round() as u32 * 2).max(64);
         Ok((even(w), even(h)))
     }

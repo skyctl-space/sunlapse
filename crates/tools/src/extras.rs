@@ -1,7 +1,7 @@
 //! Copies of the video and its pictures as files, made in the same run as the video (ADR 0029). What is wanted is noted beside the session, with
 //! what each was made from, so that only what is out of date is made again.
 
-use crate::export::Export;
+use crate::export::{Export, Kind};
 use crate::pictures::{self, free_place, Pictures};
 use crate::process::go_on;
 use crate::{Event, Pipeline};
@@ -58,6 +58,11 @@ fn copy_key(s: &Session, how: &Export) -> String {
     fingerprint([serde_json::to_vec(how).unwrap_or_default().as_slice(), at.as_bytes()].into_iter().chain(over.as_deref()))
 }
 
+/// Whether a copy is where it was made: a file, or the folder of a web page with the page in it.
+fn is_there(at: &Path, how: &Export) -> bool {
+    if how.kind() == Kind::Page { at.join(crate::page::INDEX) } else { at.to_path_buf() }.is_file()
+}
+
 fn files_key(s: &Session, how: &Pictures) -> String {
     let v = s.in_video.clone().unwrap_or_default();
     // another speed of the video changes nothing in its pictures
@@ -96,8 +101,8 @@ impl Extras {
             }
         };
         take(&|a, b| a == b, &mut new);
-        // a GIF is named after the day only, so it keeps its file in any size
-        take(&|a, b| if b.gif.is_some() { a.gif.is_some() } else { a.gif.is_none() && (a.width, a.height) == (b.width, b.height) }, &mut new);
+        // a GIF and a web page are named after the day only, so they keep their file in any size
+        take(&|a, b| a.kind() == b.kind() && (b.kind() != Kind::Video || (a.width, a.height) == (b.width, b.height)), &mut new);
         self.copies = new;
         self.gone.extend(old.into_iter().flatten().filter(|o| o.made.is_some()));
         let many = self.gone.len().saturating_sub(GONE);
@@ -117,7 +122,7 @@ impl Extras {
     pub fn find_again(&mut self, s: &Session) {
         for c in self.copies.iter_mut().filter(|c| c.made.is_none()) {
             let key = copy_key(s, &c.how);
-            let fits = |g: &Wanted<Export>| g.how == c.how && g.made.as_ref().is_some_and(|m| m.key == key && s.dir.join(&m.file).is_file());
+            let fits = |g: &Wanted<Export>| g.how == c.how && g.made.as_ref().is_some_and(|m| m.key == key && is_there(&s.dir.join(&m.file), &c.how));
             if let Some(i) = self.gone.iter().rposition(fits) {
                 c.made = self.gone.remove(i).made;
             }
@@ -133,7 +138,7 @@ impl Extras {
 
     pub fn copy_is_current(&self, s: &Session, n: usize) -> bool {
         let c = &self.copies[n];
-        c.made.as_ref().is_some_and(|m| m.key == copy_key(s, &c.how) && s.dir.join(&m.file).is_file())
+        c.made.as_ref().is_some_and(|m| m.key == copy_key(s, &c.how) && is_there(&s.dir.join(&m.file), &c.how))
     }
 
     pub fn files_are_current(&self, s: &Session) -> bool {
@@ -188,7 +193,7 @@ impl Pipeline<'_> {
             };
             let t = Instant::now();
             // not one of another copy that is only made later
-            let to = place(s, &c.made, &c.how.name(&s.date), &format!(".{}", c.how.end()));
+            let to = place(s, &c.made, &c.how.name(&s.date), c.how.end());
             Pipeline { config: self.config, events: &events, stop: self.stop }.export(s, &c.how, &to)?;
             let made = Made { file: name(&to), key: copy_key(s, &c.how) };
             Extras::update(&s.dir, |e| {
@@ -197,8 +202,8 @@ impl Pipeline<'_> {
                 if let Some(x) = mine.map(|i| &mut e.copies[i]) {
                     x.made = Some(made);
                 }
-                // a GIF is smaller and may take several tries, so it tells nothing about the others
-                if c.how.gif.is_none() {
+                // a GIF may take several tries, and a web page has another encoder, so they tell nothing about the others
+                if c.how.kind() == Kind::Video {
                     e.pace[0] = Some(t.elapsed().as_secs_f64() / frames);
                 }
             })?;
@@ -267,6 +272,24 @@ mod tests {
         e.copies[0].made = made("c");
         e.want(vec![of(1080, 1.0), gif(640)], None);
         assert_eq!(files(&e), [None, Some("c".into())]);
+        // and so does a web page, also with another title
+        let page = |width, title: &str| Export { page: Some(title.into()), ..of(width, 1.0) };
+        e.want(vec![page(1080, ""), gif(640)], None);
+        assert_eq!(files(&e), [None, Some("c".into())]);
+        e.copies[0].made = made("d");
+        e.want(vec![gif(640), page(1280, "The Sun")], None);
+        assert_eq!(files(&e), [Some("c".into()), Some("d".into())]);
+    }
+
+    #[test]
+    fn a_web_page_is_there_only_with_the_page_in_its_folder() {
+        let dir = std::env::temp_dir().join(format!("sunlapse-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let page = Export { page: Some(String::new()), ..Export::default() };
+        assert!(!is_there(&dir, &page) && !is_there(&dir, &Export::default()));
+        std::fs::write(dir.join(crate::page::INDEX), "x").unwrap();
+        assert!(is_there(&dir, &page) && !is_there(&dir, &Export::default()));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

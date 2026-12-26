@@ -41,6 +41,8 @@ enum ExportArg {
     Video,
     /// The same as a GIF, which plays by itself on web pages and in messages
     Gif,
+    /// A folder with a web page: the video, and a line of the day to drag through it. It needs nothing else, on a disk or a web site
+    Page,
     /// A new folder with a picture for each frame of the video, in order
     Pictures,
     /// One picture
@@ -263,7 +265,7 @@ enum Command {
     Export {
         #[command(flatten)]
         day: Day,
-        /// A copy of the video, also as a GIF, a folder with one picture for each of its frames, or the picture of one frame
+        /// A copy of the video, also as a GIF or a web page, a folder with one picture for each of its frames, or the picture of one frame
         #[arg(long = "as", value_enum, default_value = "video", value_name = "WHAT")]
         what: ExportArg,
         /// The new file, or for pictures the new folder (default: next to the video). A copy of the video replaces what is there, pictures never do
@@ -281,12 +283,16 @@ enum Command {
         /// Cut the pictures as a copy of the video with this size, zoom and center would be, without resizing (default: whole pictures)
         #[arg(long)]
         part: bool,
-        /// The size of the video in pixels (default: 1920x1080; for a GIF 640 on the longer side, in the shape of the picture)
+        /// The size of the video in pixels (default: 1920x1080; for a GIF 640 and for a web page 1280 on the longer side, in the shape
+        /// of the picture)
         #[arg(long, value_parser = size)]
         size: Option<(u32, u32)>,
         /// The most megabytes that a GIF may have; it gets fewer colors, pictures and pixels to fit. 0 is any size
         #[arg(long, default_value_t = 10, value_name = "MB")]
         most: u32,
+        /// The title of a web page (default: what was recorded, and the date)
+        #[arg(long)]
+        title: Option<String>,
         /// 1 fills the frame with as much of the picture as possible, 2 with half of that; less than 1 leaves black bars
         #[arg(long, default_value_t = 1.0)]
         zoom: f64,
@@ -663,6 +669,7 @@ fn real_main() -> Result<()> {
             part,
             size,
             most,
+            title,
             zoom,
             center: (x, y),
             fps,
@@ -686,17 +693,21 @@ fn real_main() -> Result<()> {
             let is_gif = |f: &PathBuf| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
             let gif = (what == ExportArg::Gif || what == ExportArg::Video && to.as_ref().is_some_and(is_gif)).then_some(most);
             anyhow::ensure!(gif.is_none() || to.as_ref().is_none_or(is_gif), "the name of a GIF ends with .gif");
-            let (width, height) = match (size, gif) {
-                (Some(z), _) => z,
-                (None, Some(_)) => p.gif_shape(&s)?,
-                (None, None) => (1920, 1080),
+            let is_page = what == ExportArg::Page;
+            anyhow::ensure!(is_page || title.is_none(), "--title is for a web page: add --as page");
+            let (width, height) = match size {
+                Some(z) => z,
+                None if is_page => p.whole_shape(&s, 1280.0)?,
+                None if gif.is_some() => p.whole_shape(&s, 640.0)?,
+                None => (1920, 1080),
             };
-            let how = Export { width, height, zoom, x, y, fps, mark, overlay: false, gif };
-            let (r, to) = if matches!(what, ExportArg::Video | ExportArg::Gif) {
+            let page = is_page.then(|| title.unwrap_or_default());
+            let how = Export { width, height, zoom, x, y, fps, mark, overlay: false, gif, page };
+            let (r, to) = if matches!(what, ExportArg::Video | ExportArg::Gif | ExportArg::Page) {
                 let plain = stage.is_none() && format.is_none() && !part;
                 anyhow::ensure!(plain, "--stage, --format and --part are for pictures: add --as pictures or --as still");
                 anyhow::ensure!(frame.is_none(), "--frame is for one picture: add --as still");
-                let to = to.unwrap_or_else(|| s.dir.join(format!("{}.{}", how.name(&s.date), how.end())));
+                let to = to.unwrap_or_else(|| s.dir.join(format!("{}{}", how.name(&s.date), how.end())));
                 (p.export(&s, &how, &to), to)
             } else {
                 anyhow::ensure!(fps.is_none(), "--fps is for a video");

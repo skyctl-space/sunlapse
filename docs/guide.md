@@ -77,6 +77,7 @@ Opening a day makes no pictures. After the video was made, the folder of the day
 | `processed` | the final pictures, as JPEG |
 | `SunLapse DATE full.mov` | the video, with every pixel of the pictures, HEVC |
 | `SunLapse DATE 1080x1920.mp4`, `SunLapse DATE.gif` and the like | the copies that you wanted |
+| `SunLapse DATE web page` | a folder with the day as a web page, if you wanted it |
 | `looks` | the versions of your adjustments |
 | `session.json` | every decision and its reason |
 
@@ -355,7 +356,7 @@ On the command line it is `sunlapse look 2026-12-22 --file settings.xml`, and `s
 
 The full video is always made, with every frame and every pixel. *Speed* says how many frames are shown in one second. For another speed no picture has to be made again.
 
-**Copies** are for showing the video somewhere. Tick the ones you want, such as *For a phone* or *Square*, a *GIF*, or *Another size…*. They are made in the same run as the video, and again when the video changes. *As last time* takes those that you chose last.
+**Copies** are for showing the video somewhere. Tick the ones you want, such as *For a phone* or *Square*, a *GIF*, a *Web page*, or *Another size…*. They are made in the same run as the video, and again when the video changes. *As last time* takes those that you chose last.
 
 | | |
 |---|---|
@@ -368,12 +369,21 @@ The full video is always made, with every frame and every pixel. *Speed* says ho
 
 **A GIF** plays by itself, again and again, in messages and on web pages that show no videos. It is much larger than a video of the same size, and how large depends on the picture: at 640 pixels, a day of the Sun can take more than 60 MB, an eclipse about 11. So you choose the most that it may have, 10 MB at first. To fit, it gets fewer colors, then fewer frames a second, and then fewer pixels; the day goes by as fast as before. *Finished* tells the size that it got. For more pixels in the same space, choose a smaller part or a higher speed. For everything else, a video looks better.
 
+**A web page** shows the video with a line of the day under it, as on [SunLapse's own page](https://skyctl.space/sunlapse/): one bar for each frame, taller when it is sharper, with the time, the meridian flip, and a red mark for what you left out. Whoever looks at it can play it, or drag along the line to any moment. It is a folder:
+
+- **On your computer,** open `index.html` in it, or press *Open* in *Finished*.
+- **On your web site,** upload the whole folder. If you call it `sun`, the page is at `your-site/sun/`. It needs nothing else, and loads nothing from other sites.
+- **Inside another page,** `<iframe src="sun/" width="100%" height="700" style="border:0"></iframe>` shows it.
+
+Type a *Title*, or leave it empty for one with the date. The video in it is made small, about 13 MB for a day of the Sun. The page is made again with the next video, so if you change something in `index.html`, keep a copy elsewhere.
+
 All other copies are H.264 in MP4, which plays everywhere. A copy is in the folder of the day, and *Finished* has a button to show it. If you take a copy out again, its file stays. *Save this copy somewhere else…* makes one from the finished video in a place of your choice; SunLapse does not follow what becomes of that file.
 
 On the command line:
 
 ```
 sunlapse export 2026-12-22 --as gif --most 25
+sunlapse export 2026-12-22 --as page --title "Prominences in the west"
 sunlapse export 2026-12-22 --help
 ```
 

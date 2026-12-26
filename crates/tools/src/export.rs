@@ -1,6 +1,7 @@
-//! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a logo (ADR 0015); or a GIF (ADR 0036).
+//! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a logo (ADR 0015); a GIF (ADR 0036); or a web page
+//! (ADR 0040).
 
-use crate::encoder::Encoding;
+use crate::encoder::{Encoding, WEB};
 use crate::process;
 use crate::render::{list, part, put_in_place, TAGS};
 use anyhow::{bail, ensure, Context, Result};
@@ -30,6 +31,17 @@ pub struct Export {
     /// A GIF instead of a video, of at most so many megabytes; with 0 it may have any size. To fit, it gets fewer colors, pictures and pixels.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gif: Option<u32>,
+    /// A web page with the video and a line of the day, in a folder of its own. This is its title; without one it has the date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+}
+
+/// What a copy is, whatever its size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Video,
+    Gif,
+    Page,
 }
 
 /// Pictures with transparency in the size of the copy, to be laid over it: one for all of it, or one for each picture of the video.
@@ -56,7 +68,7 @@ pub struct Mark {
 
 impl Default for Export {
     fn default() -> Export {
-        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, fps: None, mark: None, overlay: false, gif: None }
+        Export { width: 1920, height: 1080, zoom: 1.0, x: 0.5, y: 0.5, fps: None, mark: None, overlay: false, gif: None, page: None }
     }
 }
 
@@ -130,6 +142,8 @@ impl Export {
         ensure!((0.02..=50.0).contains(&self.zoom), "the zoom is out of range");
         ensure!(self.fps.is_none_or(|f| (1.0..=60.0).contains(&f)), "the speed is out of range: 1 to 60 frames per second are possible");
         ensure!(self.gif.is_none_or(|m| m <= 1000), "a GIF can have at most 1000 MB, or any size with 0");
+        ensure!(self.gif.is_none() || self.page.is_none(), "a copy is a GIF or a web page, not both");
+        ensure!(self.page.as_ref().is_none_or(|t| t.chars().count() <= 200), "the title of the page is too long");
         let part = |v: f64| (0.0..=1.0).contains(&v);
         ensure!(part(self.x) && part(self.y), "the frame is outside of the picture");
         if let Some(m) = &self.mark {
@@ -176,21 +190,29 @@ impl Export {
         self.fps.filter(|_| self.gif.is_none()).map_or(1.0, |f| (SMOOTH / f).ceil().max(1.0))
     }
 
-    /// The end of the file's name.
+    pub fn kind(&self) -> Kind {
+        match (&self.gif, &self.page) {
+            (Some(_), _) => Kind::Gif,
+            (_, Some(_)) => Kind::Page,
+            _ => Kind::Video,
+        }
+    }
+
+    /// The end of the file's name, with its dot. A web page is a folder, and has none.
     pub fn end(&self) -> &'static str {
-        if self.gif.is_some() {
-            "gif"
-        } else {
-            "mp4"
+        match self.kind() {
+            Kind::Video => ".mp4",
+            Kind::Gif => ".gif",
+            Kind::Page => "",
         }
     }
 
     /// The name that it gets, without the end. The size of a GIF is only known when it is made.
     pub fn name(&self, date: &str) -> String {
-        if self.gif.is_some() {
-            format!("SunLapse {date}")
-        } else {
-            format!("SunLapse {date} {}x{}", self.width, self.height)
+        match self.kind() {
+            Kind::Video => format!("SunLapse {date} {}x{}", self.width, self.height),
+            Kind::Gif => format!("SunLapse {date}"),
+            Kind::Page => format!("SunLapse {date} web page"),
         }
     }
 
@@ -322,9 +344,11 @@ pub fn export(ffmpeg: &Path, from: &Source, how: &Export, to: &Path, stop: &Atom
         let _ = std::fs::remove_file(palette);
         r
     } else {
+        let encoding = if how.page.is_some() { Encoding::Software } else { *encoding };
         encoding.with(|encoder| {
             let (mut c, _) = begin();
-            c.args(["-filter_complex", &format!("{picture},format=yuv420p[out]"), "-map", "[out]"]).args(encoder.copy());
+            c.args(["-filter_complex", &format!("{picture},format=yuv420p[out]"), "-map", "[out]"]);
+            c.args(if how.page.is_some() { &WEB } else { encoder.copy() });
             run(c.args(TAGS).arg(part(to)), frames * how.repeats(), progress)
         })
     };
