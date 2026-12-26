@@ -1,6 +1,9 @@
-**Show me is easier to read.** Its heading no longer covers the path at the top.
+**A copy can be a web page now, and SunLapse runs on Linux.** Put the page on your own site, and visitors can drag through your day.
 
-- ***Show me*:** on a finished video with the time or the Earth on it, the heading lay on the path. It is below now, and in a narrow window no note covers the list on the right.
+- **A web page:** choose it among the copies in *Video*. You get a folder with the video and a page that has a line of the day under it, as on [SunLapse's own page](https://skyctl.space/sunlapse/). It plays, or one drags to any moment. The times can be as recorded, in UTC, in any time zone, or in the one of whoever looks at it. [More about it](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#video-and-copies)
+- **Linux:** there is an AppImage for any distribution, and a `.deb` for Ubuntu, Debian and Linux Mint. You need an Intel or AMD processor and a system from 2022 or later. We have tried it only on virtual computers so far, so please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does on yours.
+
+**If you come from beta 11 or earlier, *Show me* is easier to read.** Its heading no longer covers the path at the top, and in a narrow window no note covers the list on the right.
 
 **If you come from beta 10 or earlier, adjusting while you look closer also stays quick.** The rest of the picture no longer gets in the way of your next change.
 
@@ -20,14 +23,16 @@ In an eclipse, clouds that cover only a part of the Sun are often not noticed: s
 
 **If you come from beta 6 or earlier,** the window is new as well: you look first, then SunLapse works. A small draft of your whole day plays after a few seconds, a path in colors leads to the finished video, and **Show me** explains the buttons. You can also [measure, with the Earth for scale](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#measuring).
 
-**If you have an earlier beta,** press *Get 1.0 beta 12* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
+**If you have an earlier beta,** press *Get 1.0 beta 13* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
 
 | Your computer | File |
 |---|---|
 | Mac with Apple silicon (M1 and later) | `Mac-Apple-silicon.dmg` |
 | Windows 10 or 11 | `Windows.exe` |
+| Ubuntu, Debian or Linux Mint | `Linux.deb` |
+| Any other Linux | `Linux.AppImage` |
 
-The files are not signed with a paid certificate, so the system warns you the first time: on a Mac use System Settings, Privacy & Security, *Open Anyway*; on Windows *More info*, *Run anyway*. [Installing SunLapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md) has every step.
+The files are not signed with a paid certificate, so the system warns you the first time: on a Mac use System Settings, Privacy & Security, *Open Anyway*; on Windows *More info*, *Run anyway*. On Linux, allow the AppImage to run first (*Properties*, *Executable as Program*). [Installing SunLapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md) has every step.
 
 New to SunLapse? [Your first timelapse](https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md) goes through a day step by step. Tell [what was hard to find](https://github.com/skyctl-space/sunlapse/issues): that helps most.
 
