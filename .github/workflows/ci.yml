@@ -3,71 +3,58 @@ name: CI
 on:
   push:
     branches: [main]
+    # no test reads these
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
 
 env:
   CARGO_TERM_COLOR: always
+  # enough to find the line of an error, and much less to write and to keep in the cache
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 permissions:
   contents: read
 
-# a newer push to the same pull request replaces the run in progress; on main every push has its own run, and none waits for another
+# a newer push replaces the run in progress: only the newest state matters, and machines are scarce
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Format and clippy
-    # the window needs WebKit, which macOS has
-    runs-on: macos-latest
+  # One job for each system. GitHub has few Macs, and each job may wait long for one, so nothing here asks for a second.
+  # The installers are made by the workflow Release only.
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac, os: macos-latest }
+          - { name: Windows, os: windows-latest }
+          - { name: Linux, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+        if: matrix.name == 'Linux'
+      - uses: Swatinem/rust-cache@v2
+      # with the window, which needs WebKit: macOS has it
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  test:
-    name: Tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        if: matrix.name == 'Mac'
       - run: cargo test --locked
-      - run: cargo build --release --locked -p sunlapse
-
-  app:
-    name: Review app (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, bundle: app }
-          - { os: windows-latest, bundle: nsis }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: tauri-cli
-      - run: cargo tauri build --bundles ${{ matrix.bundle }}
-        working-directory: crates/app
+      # the window is not among the tests, so that it is built at least; Linux would need WebKitGTK
+      - run: cargo build --workspace --locked
+        if: matrix.name != 'Linux'
 
   # the one check to require in the branch protection
   passed:
     name: CI passed
     if: always()
-    needs: [lint, test, app]
+    needs: test
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.lint.result }}" = success && test "${{ needs.test.result }}" = success && test "${{ needs.app.result }}" = success
+      - run: test "${{ needs.test.result }}" = success

@@ -14,8 +14,28 @@ permissions:
   contents: read
 
 jobs:
+  # publishing a draft that was made by hand also makes the tag, and starts this: then the installers are there already
+  needed:
+    name: Is there a release already?
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      - id: look
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ] && gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME has a release already"
+            echo "build=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   installer:
     name: ${{ matrix.name }}
+    needs: needed
+    if: needs.needed.outputs.build == 'yes'
     strategy:
       fail-fast: false
       matrix:
@@ -23,6 +43,7 @@ jobs:
           - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: app }
           - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -63,6 +84,7 @@ jobs:
           name: ${{ matrix.name }}
           path: out/*
           if-no-files-found: error
+          retention-days: 7    # a release has its own copy
 
   draft:
     name: Draft release
@@ -81,7 +103,7 @@ jobs:
       - run: cd out && rm ./*.sig && sha256sum SunLapse-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Make the draft
         run: |
-          # publishing a draft that was made by hand also makes the tag, and starts this
+          # somebody may have made it meanwhile
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             echo "$GITHUB_REF_NAME has a release already"
           else

@@ -12,7 +12,7 @@ cargo clippy --workspace --all-targets -- -D warnings       # with the window; o
 cargo fmt --all
 ```
 
-CI runs the same on every push. The tests need no telescope and no ffmpeg.
+CI runs the same on every push that changes more than text, with one job for each system. A newer push replaces the run before it. The tests need no telescope and no ffmpeg.
 
 A Rust build takes several gigabytes. To keep it off the internal disk, set `CARGO_TARGET_DIR`, and `CARGO_HOME` and `TMPDIR` if you like, to folders on another one.
 
@@ -59,4 +59,4 @@ GitHub sometimes has no Mac free for hours. The Mac installers can then be built
 
 The updates are signed with a key that is a secret of the repository (`TAURI_SIGNING_PRIVATE_KEY`). **Without that key nobody who has SunLapse gets an update any more,** so whoever makes releases keeps a copy of it and its password in a safe place.
 
-To make the installers without a release, start the workflow by hand; they are attached to its run.
+To make the installers without a release, start the workflow by hand; they are attached to its run for a week. It is the only place where installers are made, so do this after a change to how the app is packed.
