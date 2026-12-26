@@ -38,12 +38,13 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+      # Mac: an Intel Mac builds for Apple silicon as well, and there are more of them free.
       # Linux: a program runs on systems that are not older than the one it was built on. 22.04 is the oldest that GitHub has, until April 2027.
       - id: which
         run: |
           jq -c --arg s "$SYSTEM" 'map(select($s == "all" or (.name | startswith($s)))) | "systems=\(.)"' -r >> "$GITHUB_OUTPUT" <<'END'
           [
-            {"name": "Mac-Apple-silicon", "os": "macos-latest", "target": "aarch64-apple-darwin", "bundles": "app"},
+            {"name": "Mac-Apple-silicon", "os": "macos-26-intel", "target": "aarch64-apple-darwin", "bundles": "app"},
             {"name": "Windows", "os": "windows-latest", "target": "x86_64-pc-windows-msvc", "bundles": "nsis"},
             {"name": "Linux", "os": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu", "bundles": "appimage,deb", "config": "--config tauri.release.linux.conf.json"}
           ]

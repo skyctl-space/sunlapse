@@ -41,6 +41,10 @@ impl Encoder {
     }
 }
 
+/// For a video on a web page: small, and with a whole picture every half a second, so that dragging through it is quick. It loses some of the grain
+/// of the Sun, which takes most of the space: with 21 instead of 26 a day has three times as many megabytes. Always calculated, on a Mac as well.
+pub(crate) const WEB: [&str; 10] = ["-c:v", "libx264", "-preset", "medium", "-crf", "26", "-g", "12", "-bf", "2"];
+
 impl Encoding {
     /// Makes a file with the first encoder that can do it.
     pub(crate) fn with(self, make: impl FnMut(Encoder) -> Result<()>) -> Result<()> {
