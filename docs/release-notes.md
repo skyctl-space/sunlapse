@@ -4,7 +4,7 @@
 - **Outside the disc:** it could keep an old result when *Less grain* was changed while its own sharpening was off. It follows now.
 - **On a Mac,** the disk image has a picture that shows where SunLapse goes.
 
-**New since beta 10: videos take about half the time.** The code that sharpens every picture changed for that, so tell us if a picture looks different from before.
+**If you come from beta 9 or earlier, videos also take about half the time.** The code that sharpens every picture changed for that, so tell us if a picture looks different from before.
 
 - **Sharpening and *Less grain* are faster,** about twice on a Mac and three to four times on a Surface from 2017. A day of 443 pictures, from the sharpening to the finished video, takes under three minutes on a Mac with an M4 instead of almost six.
 - **On a Mac, its own video encoder writes the videos,** and a copy takes seconds. The full video has the same quality and size as before; copies are about a third larger. If you want them smaller, write `encoder = "software"` in the [settings file](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#settings).
