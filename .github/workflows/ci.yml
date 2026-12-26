@@ -21,7 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job for each system. GitHub has few Macs, and each job may wait long for one, so nothing here asks for a second.
+  # One job for each system. GitHub has few Macs with Apple silicon, and gave jobs up that waited for one; so this one has an Intel processor. The code
+  # for Apple silicon is built by the workflow Release, and tested on the Macs of those who work on it.
   # The installers are made by the workflow Release only.
   test:
     name: ${{ matrix.name }}
@@ -29,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Mac, os: macos-latest }
+          - { name: Mac, os: macos-26-intel }
           - { name: Windows, os: windows-latest }
           - { name: Linux, os: ubuntu-latest }
     runs-on: ${{ matrix.os }}

@@ -40,7 +40,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Mac-Apple-silicon, os: macos-latest, target: aarch64-apple-darwin, bundle: app }
+          # an Intel Mac builds for Apple silicon as well, and there are more of them free
+          - { name: Mac-Apple-silicon, os: macos-26-intel, target: aarch64-apple-darwin, bundle: app }
           - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, bundle: nsis }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -68,7 +69,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - run: scripts/make-dmg.sh target/${{ matrix.target }}/release/bundle
-        if: matrix.os == 'macos-latest'
+        if: matrix.bundle == 'app'
       - name: Give it a plain name
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
