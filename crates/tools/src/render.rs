@@ -1,5 +1,6 @@
 //! The video of a day, with ffmpeg: every pixel of the finished pictures, in HEVC with 10 bits.
 
+use crate::encoder::Encoding;
 use crate::process;
 use anyhow::{ensure, Result};
 use std::path::{Path, PathBuf};
@@ -30,22 +31,26 @@ pub(crate) fn put_in_place(made: Result<()>, to: &Path) -> Result<()> {
     r
 }
 
-pub fn render(ffmpeg: &Path, files: &[PathBuf], fps: f64, to: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
+pub fn render(ffmpeg: &Path, files: &[PathBuf], fps: f64, how: Encoding, to: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
     ensure!(!files.is_empty(), "there are no pictures to make a video of");
     ensure!((1.0..=240.0).contains(&fps), "{fps} pictures per second is not usable");
     let l = to.with_extension("ffconcat");
     std::fs::write(&l, list(files, fps))?;
-    let mut c = process::command(ffmpeg);
-    c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-f", "concat", "-safe", "0", "-i"]).arg(&l);
-    c.args([
-        "-vf",
-        &format!("fps={fps},crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=flags=lanczos:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p10le"),
-    ]);
-    c.args(["-c:v", "libx265", "-preset", "medium", "-crf", "15", "-tag:v", "hvc1", "-x265-params", "log-level=error"]).args(TAGS).arg(part(to));
-    let r = process::run(&mut c, stop, |line| {
-        if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
-            progress((n / files.len() as f64).min(1.0));
-        }
+    let r = how.with(|encoder| {
+        let mut c = process::command(ffmpeg);
+        c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-f", "concat", "-safe", "0", "-i"]).arg(&l);
+        c.args([
+            "-vf",
+            &format!(
+                "fps={fps},crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=flags=lanczos:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p10le"
+            ),
+        ]);
+        c.args(encoder.full()).args(TAGS).arg(part(to));
+        process::run(&mut c, stop, |line| {
+            if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse::<f64>().ok()) {
+                progress((n / files.len() as f64).min(1.0));
+            }
+        })
     });
     let _ = std::fs::remove_file(l);
     put_in_place(r, to)

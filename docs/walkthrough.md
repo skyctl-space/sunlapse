@@ -49,7 +49,7 @@ Drag the bright frame to the part you want, and drag its corners to zoom. You ca
 
 ## 5. Make the video
 
-Press **Make the video**, the yellow button. 400 frames take about five minutes on a recent Mac. It asks nothing more, and you can go on looking around, or have a coffee.
+Press **Make the video**, the yellow button. 400 frames take about three minutes on a recent Mac. It asks nothing more, and you can go on looking around, or have a coffee.
 
 ## 6. Finished
 

@@ -21,6 +21,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 # pixinsight = "/path/to/PixInsight.app"      # only if it is not where it is usually installed
 # editor = "/Applications/Siril.app"          # what single pictures are opened with; otherwise PixInsight, or Siril
 # allow_internal_disk = true
+# encoder = "software"                        # on a Mac: do not use its own encoder; slower, and copies are smaller
 
 [rules]
 # orient = "after"                            # bring the day to the orientation after the meridian flip
@@ -34,7 +35,7 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 
 ## A day
 
-You look first, then SunLapse works. Choose a day from the list and press *Open*. After some seconds you see a small, moving draft of the whole day, aligned and in color. On it you decide everything. Then one button makes the video, which takes about five minutes for 400 frames on a recent Mac and asks nothing more.
+You look first, then SunLapse works. Choose a day from the list and press *Open*. After some seconds you see a small, moving draft of the whole day, aligned and in color. On it you decide everything. Then one button makes the video, which takes about three minutes for 400 frames on a recent Mac and asks nothing more.
 
 **The path** at the top has a station for each decision, each with its number and color. Go to them in any order, and back again whenever you like. None of them has to be visited.
 

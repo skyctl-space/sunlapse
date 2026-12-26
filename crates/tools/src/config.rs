@@ -1,5 +1,6 @@
 //! The settings file: where the data and the programs are.
 
+use crate::encoder::Encoding;
 use anyhow::{ensure, Context, Result};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,8 @@ pub struct Config {
     pub sessions: Option<PathBuf>,
     pub allow_internal_disk: bool,
     pub ffmpeg: Option<PathBuf>,
+    /// What writes the videos.
+    pub encoder: Encoding,
     /// Only for those who let it color their frames.
     pub pixinsight: Option<PathBuf>,
     /// What a single picture is opened with. Without it, PixInsight or Siril, if they are there.
@@ -307,6 +310,8 @@ mod tests {
         let c = Config::change(&f, "sessions", None).unwrap();
         let text = std::fs::read_to_string(&f).unwrap();
         assert!(c.sessions.is_none() && text.contains("ffmpeg = \"/y\"") && text.contains("fps = 30.0"), "{text}");
+        std::fs::write(&f, "encoder = \"software\"\n").unwrap();
+        assert_eq!((c.encoder, Config::change(&f, "ffmpeg", None).unwrap().encoder), (Encoding::Auto, Encoding::Software));
         std::fs::write(&f, "sesions = \"/x\"\n").unwrap();
         assert!(Config::change(&f, "ffmpeg", None).is_err(), "a file with a mistake is not written over");
         std::fs::remove_dir_all(d).unwrap();

@@ -1,5 +1,6 @@
 //! A copy of the finished video for showing it somewhere: another size, a part of the picture, and a logo (ADR 0015); or a GIF (ADR 0036).
 
+use crate::encoder::Encoding;
 use crate::process;
 use crate::render::{list, part, put_in_place, TAGS};
 use anyhow::{bail, ensure, Context, Result};
@@ -257,12 +258,13 @@ pub struct Source<'a> {
     pub fps: f64,
     pub frames: usize,
     pub layers: Option<Layers>,
+    pub encoding: Encoding,
 }
 
 /// Makes the copy.
 pub fn export(ffmpeg: &Path, from: &Source, how: &Export, to: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<()> {
     how.check()?;
-    let Source { video, size: (w, h), fps, frames, layers } = from;
+    let Source { video, size: (w, h), fps, frames, layers, encoding } = from;
     let same = |a: &Path, b: &Path| a == b || a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     ensure!(!same(video, to), "this is the full video itself; choose another name");
     ensure!(!how.mark.as_ref().is_some_and(|m| same(&m.file, to)), "this is the logo itself; choose another name");
@@ -320,9 +322,11 @@ pub fn export(ffmpeg: &Path, from: &Source, how: &Export, to: &Path, stop: &Atom
         let _ = std::fs::remove_file(palette);
         r
     } else {
-        let (mut c, _) = begin();
-        c.args(["-filter_complex", &format!("{picture},format=yuv420p[out]"), "-map", "[out]", "-c:v", "libx264", "-preset", "slow", "-crf", "17"]);
-        run(c.args(TAGS).arg(part(to)), frames * how.repeats(), progress)
+        encoding.with(|encoder| {
+            let (mut c, _) = begin();
+            c.args(["-filter_complex", &format!("{picture},format=yuv420p[out]"), "-map", "[out]"]).args(encoder.copy());
+            run(c.args(TAGS).arg(part(to)), frames * how.repeats(), progress)
+        })
     };
     if let Some(f) = names {
         let _ = std::fs::remove_file(f);

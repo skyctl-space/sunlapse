@@ -41,3 +41,5 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0035](0035-raw-color-frames-and-a-small-sun.md) | Raw color frames get their colors, and only the part around a small Sun is used | Accepted |
 | [0036](0036-a-gif-fits-a-size.md) | A copy can be a GIF, which is made to fit a size | Accepted |
 | [0037](0037-only-what-is-on-the-screen.md) | While one looks closer, only what is on the screen is adjusted | Accepted |
+| [0038](0038-several-pixels-at-once.md) | The slow filters work on several pixels at once | Accepted |
+| [0039](0039-the-macs-own-encoder.md) | On a Mac, its own encoder writes the videos | Accepted |

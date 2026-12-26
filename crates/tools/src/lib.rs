@@ -4,6 +4,7 @@
 mod average;
 pub mod config;
 pub mod develop;
+mod encoder;
 pub mod export;
 pub mod extras;
 pub mod frame;
@@ -18,5 +19,6 @@ pub mod state;
 pub mod videos;
 
 pub use config::Config;
+pub use encoder::Encoding;
 pub use pipeline::{Event, Pipeline};
 pub use process::Stopped;

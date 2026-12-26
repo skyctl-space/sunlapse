@@ -530,7 +530,8 @@ impl Pipeline<'_> {
         let (ffmpeg, video, frames) = (self.ffmpeg()?, Self::video(s), s.in_video.as_ref().map_or(1, |v| v.frames.len()));
         let say = |f| (self.events)(Event::Progress(Stage::Render, f));
         let fps = s.in_video.as_ref().and_then(|v| v.fps).unwrap_or(s.video.fps);
-        let mut from = export::Source { video: &video, size: export::size(&ffmpeg, &video)?, fps, frames, layers: None };
+        let mut from =
+            export::Source { video: &video, size: export::size(&ffmpeg, &video)?, fps, frames, layers: None, encoding: self.config.encoder };
         // beside the copy: there is room, and it goes away with everything in it
         let mut work = None;
         if how.overlay {
@@ -557,7 +558,7 @@ impl Pipeline<'_> {
         let ffmpeg = self.ffmpeg()?;
         let files: Vec<PathBuf> = s.kept().map(|f| s.path(Stage::Finish, &f.name)).collect();
         let to = s.dir.join(format!("SunLapse {} full.mov", s.date));
-        render::render(&ffmpeg, &files, s.video.fps, &to, self.stop, &|f| (self.events)(Event::Progress(Stage::Render, f)))?;
+        render::render(&ffmpeg, &files, s.video.fps, self.config.encoder, &to, self.stop, &|f| (self.events)(Event::Progress(Stage::Render, f)))?;
         s.set_done(Stage::Render, self.names(s));
         s.in_video = Some(InVideo {
             calibrate: s.wanted(Stage::Calibrate),
