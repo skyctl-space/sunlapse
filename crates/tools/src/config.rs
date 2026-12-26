@@ -252,9 +252,13 @@ pub fn usual_sessions() -> Option<PathBuf> {
 fn videos_folder(text: &str, home: &Path) -> Option<PathBuf> {
     let line = text.lines().find_map(|l| l.trim().strip_prefix("XDG_VIDEOS_DIR="))?;
     let p = line.trim_matches('"');
-    let p = p.strip_prefix("$HOME").map_or_else(|| PathBuf::from(p), |rest| home.join(rest.trim_start_matches('/')));
+    let p = match p.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None if p.starts_with('/') => PathBuf::from(p),
+        None => return None,
+    };
     // the home folder itself stands for none
-    (p.is_absolute() && p.components().ne(home.components())).then_some(p)
+    p.components().ne(home.components()).then_some(p)
 }
 
 /// The free bytes of the disk that a folder is on.
@@ -305,6 +309,7 @@ mod tests {
         );
         assert_eq!(of("XDG_VIDEOS_DIR=\"/data/films\""), Some("/data/films".into()));
         assert_eq!(of("XDG_VIDEOS_DIR=\"$HOME/\""), None);
+        assert_eq!(of("XDG_VIDEOS_DIR=\"films\""), None);
         assert_eq!(of("XDG_MUSIC_DIR=\"$HOME/Musik\""), None);
     }
 
