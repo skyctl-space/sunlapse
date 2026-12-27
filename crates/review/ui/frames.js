@@ -208,6 +208,15 @@ const reorder = attempt(async () => {
   if (by === p?.by && minutes === (p?.minutes ?? null) && of === s.subject) return;
   await start('order', { date: s.date, by: by === p?.can[0] ? null : by, minutes, ...(of !== s.subject && { subject: of }) });
 });
+/** How the field turned, and what is done about it. It is always there, so that nobody has to look for it; where there is no choice, it says why. */
+function fieldRotation(busy) {
+  const f = s.field, sun = s.subject === 'sun', can = sun && f.found && f.can, x = f.turned, little = x < 1;
+  const says = !sun ? `frames.field.only.${s.subject}` : !f.found ? f.lacks ? 'frames.field.unknown' : 'frames.field.nothing' : f.back ? little ? 'frames.field.littleBack' : 'frames.field.isBack' : little ? 'frames.field.little' : can ? 'frames.field.stays' : 'frames.field.cannot';
+  const box = el('select', { disabled: busy || !can, data: { id: 'derotate' }, onchange: () => derotate() }, [['off', tr('frames.field.let')], ['on', tr('frames.field.go')]].map(([value, textContent]) => el('option', { value, textContent })));
+  box.value = f.back ? 'on' : 'off';
+  return [el('label', { className: 'row' }, el('span', { textContent: tr('frames.field') }), box), text(tr(says, { x }), 'soft'),
+    says === 'frames.field.unknown' && el('button', { textContent: tr('frames.field.look'), disabled: busy, data: { id: 'field' }, onclick: attempt(() => start('field', { date: s.date })) })];
+}
 function frameSettings() {
   const p = s.pictures, busy = isBusy(), m = s.average, c = s.colors, far = c && Math.max(c.red, c.blue) >= .1, wide = p?.whole && s.subject === 'sun', v = s.videos;
   const pick = (id, label, list, value, onchange) => el('label', { className: 'row' }, el('span', { textContent: label }), el('select', { id, disabled: busy, value, data: { id }, onchange }, list.map(([value, textContent]) => el('option', { value, textContent }))));
@@ -219,7 +228,7 @@ function frameSettings() {
     p?.numbered && text([tr('frames.numbered'), wide && !p.minutes && tr('frames.numbered.level')].filter(Boolean).join(' '), 'soft'),
     p?.numbered && wide && el('label', { className: 'row' }, el('span', { textContent: tr('frames.minutes') }), el('input', { id: 'order-minutes', type: 'number', min: .01, max: 1440, step: 'any', placeholder: '?', value: p.minutes ?? '', disabled: busy, data: { id: 'order-minutes' }, onchange: reorder, onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } })),
     m && [chosen(pick('average', tr('frames.average'), minutes.map(n => [n, n ? tr('frames.average.upTo', { n }) : tr('frames.average.no')]), String(m.minutes), e => setAverage(+e.target.value)), String(m.minutes)), text(tr('frames.average.what'), 'soft')],
-    (s.field.turned >= 1 || s.field.back) && [text(tr(!s.field.can ? 'frames.field.cannot' : s.field.back ? 'frames.field.isBack' : 'frames.field.stays', { x: s.field.turned })), s.field.can && el('button', { textContent: tr(s.field.back ? 'frames.field.let' : 'frames.field.go'), disabled: busy, data: { id: 'derotate' }, onclick: () => derotate() })],
+    fieldRotation(busy),
     s.small && [text(`${tr(`frames.small.${s.subject}`, { size: pixels(s.small.of) })} ${tr(s.small.whole ? 'frames.whole.is' : 'frames.part.is')}`), el('button', { textContent: s.small.whole ? tr(`frames.part.go.${s.subject}`) : tr('frames.whole.go'), disabled: busy, data: { id: 'whole' }, onclick: () => useWhole() })],
     far && [text(`${tr('frames.colors.apart', { red: num(c.red, 1), blue: num(c.blue, 1) })} ${tr(c.joined ? 'frames.colors.joined' : 'frames.colors.stay')}`), el('button', { textContent: tr(c.joined ? 'frames.colors.leave' : 'frames.colors.go'), disabled: busy, data: { id: 'join' }, onclick: () => joinColors() })],
     v && !v.new && restacking(v, busy),

@@ -927,7 +927,7 @@ impl Review {
             "videos": videos::videos_of(&s.stacks).map(|f| (videos::videos(&f).len(), videos::made(&s.stacks), f)).filter(|(n, made, _)| *n > 0 || made.is_some())
                 .map(|(n, made, f)| json!({ "folder": f, "count": n, "ways": videos::ways(), "how": made.as_ref().map(|m| m.how), "scores": made.map(|m| m.scores) })),
             "size": { "now": now, "aligned": then, "stack": s.frames.first().map(|f| f.size) }, "realign_gain": s.realign_gain(),
-            "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns(), "can": scan::is_whole(&s.frames) },
+            "field": { "turned": (scan::span(&s.frames) * 10.0).round() / 10.0, "back": s.turns(), "can": scan::is_whole(&s.frames), "found": scan::span(&s.frames) > 0.0, "lacks": s.lacks_field() },
             "small": part::is_small(&s.frames).then(|| json!({ "whole": s.rules.whole, "of": s.frames.first().map(|f| f.part.map_or(f.size, |p| p.of)) })),
             "colors": s.colors_apart().map(|a| json!({ "red": a[0], "blue": a[1], "joined": s.rules.join_colors })),
             "average": (s.subject == Subject::Planet).then(|| json!({ "minutes": s.averages().unwrap_or(0.0), "turning": s.turning.is_some() })),

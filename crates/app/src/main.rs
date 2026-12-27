@@ -24,9 +24,9 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 /// The pages that the window can open in the browser, and no others.
 const PAGES: [(&str, &str); 9] = [
     ("project", "https://github.com/skyctl-space/sunlapse"),
-    ("walkthrough", "https://github.com/skyctl-space/sunlapse/blob/main/docs/walkthrough.md"),
-    ("guide", "https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md"),
-    ("install", "https://github.com/skyctl-space/sunlapse/blob/main/docs/install.md"),
+    ("walkthrough", "https://skyctl.space/sunlapse/manual/first-timelapse.html"),
+    ("guide", "https://skyctl.space/sunlapse/manual/"),
+    ("install", "https://skyctl.space/sunlapse/manual/install.html"),
     ("issues", "https://github.com/skyctl-space/sunlapse/issues"),
     ("releases", "https://github.com/skyctl-space/sunlapse/releases"),
     ("sponsor", "https://github.com/sponsors/ddompe"),
@@ -259,7 +259,7 @@ fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
     if let Some(help) = m.get(HELP_SUBMENU_ID).as_ref().and_then(|i| i.as_submenu()) {
         help.append(&item("help", "Help and Keys", None)?)?;
         help.append(&item("walkthrough", "Your First Timelapse", None)?)?;
-        help.append(&item("guide", "SunLapse Guide", None)?)?;
+        help.append(&item("guide", "SunLapse Manual", None)?)?;
         help.append(&PredefinedMenuItem::separator(app)?)?;
         help.append(&item("project", "SunLapse on GitHub", None)?)?;
         help.append(&item("issues", "Report a Problem", None)?)?;

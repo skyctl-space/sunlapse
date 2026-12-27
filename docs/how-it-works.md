@@ -64,7 +64,7 @@ The frames are moved once, with Lanczos resampling, and cut to the part that all
 
 **Field rotation.** On an alt-azimuth mount the Sun turns in the picture, by 100 degrees and more on a long summer day. SunLapse compares the discs of the whole day as globes. A turn around the line of sight is the field's, a turn around an axis across the picture is the Sun's own rotation, which stays in the video. No place, time zone or mount has to be known.
 
-- It is taken back by itself if the whole disc is in the picture and the field turned by a degree or more. Then *Frames → All settings for frames* has the button to switch it off or on.
+- It is taken back by itself if the whole disc is in the picture and the field turned by a degree or more. *Frames → All settings for frames → Field rotation* says what was measured, and switches it off or on.
 - If only a part of the Sun is in the picture, it is measured but not taken back, because the frames would lose their corners. Marks and the grid of *Measure* follow it.
 - For the Moon and planets it is not measured.
 - It was right to 0.15 degrees on artificial days. We have no real one yet.

@@ -206,7 +206,7 @@ For the Sun, *Outside the disc* in [all settings](#sharpening) is then on from t
 
 On such a mount the camera stays level while the sky turns, so the Sun turns in the picture, by 100 degrees and more over a long summer day. SunLapse measures this in the pictures, without knowing your place or your mount, and turns every frame back to how the first one stands. The Sun's own rotation is told apart from it and stays in the video.
 
-It is done by itself when the whole disc is in the picture and the field turned by a degree or more. *Frames* then says by how much, and *All settings for frames* has a button for it: *Let it turn, as recorded* switches it off, *Turn every frame back* on again. On a day where nothing turned, there is no such button. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
+It is done by itself when the whole disc is in the picture and the field turned by a degree or more. *Field rotation* in *Frames*, *All settings for frames*, says by how much the field turned, and what was done: *Turned back* or *As recorded*. Change it there. If there is nothing to choose, it says why. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
 
 The rotation of a planet is another thing. For Jupiter and Mars it is taken out when each picture is [averaged with its neighbors](#the-moon-planets-and-eclipses). The field rotation of planets and the Moon is not measured.
 

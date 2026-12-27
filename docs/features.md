@@ -84,7 +84,7 @@ These are done by themselves. *Frames → What SunLapse worked out* tells what w
 |---|---|---|
 | Aligned to a fraction of a pixel, and cropped to what all frames share | *Frames → All settings for frames → Pictures of* | 0.1 |
 | The meridian flip is found in the pictures | on the command line, `--orient` and `--rotate-after` | 0.1 |
-| **Field rotation** of an alt-azimuth mount turned back | *Frames → All settings for frames → Let it turn, as recorded* or *Turn every frame back*. The button is there when the field turned by a degree or more and the whole disc is in the picture. On the command line, `--derotate` | beta 1 |
+| **Field rotation** of an alt-azimuth mount turned back | *Frames → All settings for frames → Field rotation*. It says how far the field turned; you can change it when the whole disc is in the picture. On the command line, `--derotate` | beta 1 |
 | **Rotation of Jupiter and Mars** taken out while averaging | *Frames → All settings for frames → Average with neighbors* | beta 5 |
 | Red and blue laid on green | *Frames → All settings for frames → Leave them as recorded* or *Lay them on each other* | beta 5 |
 | A small Sun or Moon in a large sky is framed | *Frames → All settings for frames → Use the whole pictures* | beta 8 |
