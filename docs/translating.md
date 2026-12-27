@@ -10,7 +10,7 @@ The guide, the release notes, the command line, the names of files and what is w
 | The lookup | `crates/review/ui/words.js` |
 | The check | `crates/review/tests/words.rs`, part of `cargo test` |
 
-**You found a bad translation?** Change it in `words-es.js` or `words-fr.js` and send it, or [write what is wrong](https://github.com/skyctl-space/sunlapse/issues). The translations were made by a machine and read by nobody who grew up with the language yet.
+**You found a bad translation?** Change it in `words-es.js` or `words-fr.js` and send it, or [write what is wrong](https://github.com/skyctl-space/sunlapse/issues). The translations were made by a machine. The French one was reviewed by an observer who uses it ([issue 1](https://github.com/skyctl-space/sunlapse/issues/1)), the Spanish one by nobody yet.
 
 ## Adding a text
 
@@ -76,17 +76,22 @@ The guide, the release notes, the command line, the names of files and what is w
 | picture, frame | image | |
 | video, recording | vidéo, enregistrement | |
 | timelapse | timelapse | masculine |
-| stack; to stack | *stack*; stacker | |
+| stack; to stack | *stack*; empiler | the process is *empilement* |
+| tile | tuile | |
+| exposure | pose | *temps de pose* for how long |
+| to lay on each other | recaler sur | |
+| field, as in field rotation | champ | |
+| faint | faible | |
 | draft | aperçu | *brouillon* sounds like writing |
 | look | rendu | the station is *Rendu* |
 | stations Stacks, Frames, Look, Video, Finished | Stacks, Images, Rendu, Vidéo, Terminé | |
 | adjustments, settings | réglages | |
-| sharpening, sharp, soft | netteté, net, doux | |
+| sharpening, sharp, soft | netteté, net, peu net | *doux* only for a look |
 | noise, grain | bruit, grain | |
 | limb, edge | bord | *limbe* where the word is needed |
 | disc, prominence, sunspot | disque, protubérance, tache solaire | |
 | meridian flip | retournement au méridien | |
-| cloud, dim, patchy | nuage, sombre, tachée | |
+| cloud, dim, patchy | nuage, sombre, inégale | |
 | to leave out, take back | écarter, reprendre | |
 | copy | copie | |
 | station, path (at the top of the window) | étape, parcours | |
