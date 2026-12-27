@@ -99,6 +99,10 @@ jobs:
             done
           done
           ls -l out/*
+      # as somebody would who downloaded it: the finished app must open its window and have a working ffmpeg
+      - name: Start it once
+        run: scripts/try-app.sh out
+        timeout-minutes: 10
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
@@ -106,10 +110,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7    # a release has its own copy
 
+  signatures:
+    name: Signatures of the updates
+    needs: installer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: scripts/check-signatures.sh out
+
   draft:
     name: Draft release
     if: github.ref_type == 'tag' && (inputs.system || 'all') == 'all'
-    needs: installer
+    needs: [installer, signatures]
     runs-on: ubuntu-latest
     permissions:
       contents: write

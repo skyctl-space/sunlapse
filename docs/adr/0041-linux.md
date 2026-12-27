@@ -39,7 +39,7 @@ SunLapse was only given out for Mac and Windows. The crates were tested on Linux
 ## Consequences
 
 - The Linux files are larger than the others, because their ffmpeg has more in it and the AppImage has a web view.
-- The window is drawn by WebKitGTK, which is close to Safari and not the same. The Linux job of CI builds the window, but nobody looks at it there.
+- The window is drawn by WebKitGTK, which is close to Safari and not the same. The Linux job of CI builds the window, and the release workflow opens it once (ADR 0017), but nobody looks at it there.
 - Building the AppImage loads linuxdeploy from GitHub, in the version that Tauri names, and its part that packs the file, in the newest one.
 - For Debian, 1.0.0 is older than 1.0.0-beta.12. The app updates itself to it all the same, but whoever then installs 1.0 by hand over a beta has to allow that (`sudo apt install --allow-downgrades ./…`), or remove the beta first. The notes of 1.0 have to say so.
 - It was tried on virtual computers only. Graphics cards, Wayland and trackpads were not.

@@ -19,6 +19,8 @@ Whoever has SunLapse learns of a new version only by looking at GitHub, and has 
 
 **Test versions are for those who want them** (added on 2026-12-23). A release goes through three steps: a draft, which only the makers see; a pre-release, which is offered to those who switched on *Also test versions*; and a normal release, for all. The step is changed on GitHub, and the files stay the same. With the switch on, the app reads the list of releases from GitHub and takes the highest number that has a `latest.json`. The signature is checked as always. The switch is off at first. Drafts cannot be offered to anybody: GitHub shows them only to people who may write to the repository.
 
+**The release workflow checks what it made** (added on 2026-12-27). An app that does not open, or an update whose signature does not fit the key in the app, would reach everybody who presses the button, and such an app cannot repair itself. So GitHub starts each finished app once, unpacked or installed from the very files of the release: the window has to show its list of days, and the ffmpeg inside has to start. The app is told to do so by `SUNLAPSE_TRY`, writes what it found into that file, and ends. The signatures are checked with OpenSSL, and not with the program that made them. Without both there is no draft.
+
 ## Alternatives considered
 
 - **Installing without asking:** it would close the window in the middle of an evening's work.

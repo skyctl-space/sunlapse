@@ -3,6 +3,7 @@
 
 #[cfg(target_os = "macos")]
 mod place;
+mod tried;
 mod update;
 mod words;
 
@@ -43,8 +44,12 @@ fn review(r: &Shared) -> Result<&Review, String> {
 }
 
 #[tauri::command(async)]
-fn call(r: State<Shared>, name: &str, args: Value) -> Result<Value, String> {
-    review(&r)?.call(name, &args).map_err(|e| format!("{e:#}"))
+fn call(app: tauri::AppHandle, r: State<Shared>, name: &str, args: Value) -> Result<Value, String> {
+    let answer = review(&r).and_then(|r| r.call(name, &args).map_err(|e| format!("{e:#}")));
+    if name == "work" || answer.is_err() {
+        tried::tried(&app, &answer);
+    }
+    answer
 }
 
 /// An English text in the language of the window.
