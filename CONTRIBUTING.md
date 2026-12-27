@@ -58,6 +58,7 @@ What an app may expect from a Mac or from Windows, it cannot expect here, so [AD
 1. Set `version` in `Cargo.toml`, run `cargo check` so that `Cargo.lock` follows, write `docs/release-notes.md`, and push.
 2. When CI has passed: `git tag v1.0.0 && git push origin v1.0.0`.
 3. The workflow *Release* makes a draft with the installers. Try them, then publish it on GitHub, as the latest release and not as a pre-release: the app looks for new versions there ([ADR 0017](docs/adr/0017-updates.md)).
+4. Build the manual for this version: `scripts/manual.py 1.0.0 /path/to/skyctl.space`, and push that repository. It needs the Python package `markdown`. The text comes from `docs/`; a new feature gets a line in [docs/features.md](docs/features.md) and the version one in [docs/changes.md](docs/changes.md).
 
 GitHub sometimes has no Mac free for hours. The Mac installers can then be built on a Mac (see [docs/install.md](docs/install.md#building-sunlapse-yourself)) and added to a draft made by hand.
 

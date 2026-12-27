@@ -1,6 +1,6 @@
 # Guide
 
-Everything in detail. To install it, see [Installing SunLapse](install.md); to go through a day for the first time, [Your first timelapse](walkthrough.md).
+Everything in detail. To install it, see [Installing SunLapse](install.md); to go through a day for the first time, [Your first timelapse](walkthrough.md). [What SunLapse can do](features.md) lists every feature and where it is, and [How it works](how-it-works.md) tells what happens to your pictures.
 
 ## Settings
 
@@ -206,7 +206,9 @@ For the Sun, *Outside the disc* in [all settings](#sharpening) is then on from t
 
 On such a mount the camera stays level while the sky turns, so the Sun turns in the picture, by 100 degrees and more over a long summer day. SunLapse measures this in the pictures, without knowing your place or your mount, and turns every frame back to how the first one stands. The Sun's own rotation is told apart from it and stays in the video.
 
-It is done by itself when the whole disc is in the picture and the field turned by a degree or more. *Frames* then says by how much, and *All settings for frames* has a button to leave them as recorded. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
+It is done by itself when the whole disc is in the picture and the field turned by a degree or more. *Frames* then says by how much, and *All settings for frames* has a button for it: *Let it turn, as recorded* switches it off, *Turn every frame back* on again. On a day where nothing turned, there is no such button. On the command line it is `sunlapse run DATE --derotate off` (or `on`, or `auto`). The picture becomes a square around the disc.
+
+The rotation of a planet is another thing. For Jupiter and Mars it is taken out when each picture is [averaged with its neighbors](#the-moon-planets-and-eclipses). The field rotation of planets and the Moon is not measured.
 
 It needs something to go by: spots, filaments or other structure. A disc without any is left as it is. If only a part of the Sun is in the picture, the turning is measured too, but the frames stay as recorded: they would lose their corners. *Measure* uses it to keep marks on their spots.
 
@@ -287,7 +289,7 @@ Smudges and dust are not recognized, so those frames are yours to discard.
 
 Everything is saved by itself, and Cmd + Z takes back one change at a time.
 
-**Every single setting** is in *All settings for the look*, at the bottom of the panel. The rest of this chapter is about those. If you change one of them, your look is called *Own settings*, and the sliders begin at their middle again.
+**Every single setting** is in *All settings for the look*, at the bottom of the panel. The rest of this chapter is about those. If you change one of them, your look is called *Own settings*, and the sliders stay where they are. Only a slider that works on the same setting begins at its middle again; what it did is kept.
 
 ### Sharpening
 
