@@ -4,6 +4,8 @@
 
 The next points come from [the first report from Linux](https://github.com/skyctl-space/sunlapse/issues/1). Thank you!
 
+- **The picture of a trial stack is really the stack.** The rough picture could stay on the screen under the words *Trial stack of this video*.
+- **The sliders of a look stay where they are** when you change a single setting. Only a slider that works on the same setting goes back to its middle; what it did is kept.
 - **Finding the best way to stack your videos is much less work.** It tries three videos instead of five, reads each only as often as needed, and compares only the part with the planet.
 - **Your computer stays free.** SunLapse stops stacking a video as soon as you go on to another one, and leaves some of the processor to everything else. You can also turn off that each video you stop at is stacked, and press *Stack this video* for those you want.
 - **A video is no longer left out only because its first rough picture looks bad,** unless it is dark. It is marked instead.
