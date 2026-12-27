@@ -2,6 +2,12 @@
 
 The newest first. The files and all details are in the [releases](https://github.com/skyctl-space/sunlapse/releases).
 
+## 1.0 beta 15 (27 December 2026)
+
+- *Field rotation* is always in *All settings for frames*: how far the field turned, and whether it is turned back.
+- The French was reviewed by an observer.
+- *Help* opens the manual on SunLapse's website.
+
 ## 1.0 beta 14 (27 December 2026)
 
 - The window speaks Spanish and French, and exported web pages the language of whoever looks at them.
