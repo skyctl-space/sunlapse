@@ -66,15 +66,15 @@ fn slashes(p: &Path) -> String {
     }
 }
 
-/// What to do about the mistake that is easy to make: an icon made on a grey picture gets a color one, or the other way round.
-fn hint(error: &str) -> &'static str {
+/// What went wrong, and what to do about the mistake that is easy to make: an icon made on a grey picture gets a color one, or the other way round.
+fn told(error: &str) -> String {
     let e = error.to_lowercase();
     if e.contains("on color images") {
-        " The icon was made on a gray picture: choose PixInsight alone, or make one on a frame that has its color."
+        format!("PixInsight: {error} The icon was made on a gray picture: choose PixInsight alone, or make one on a frame that has its color.")
     } else if e.contains("on grayscale images") {
-        " The icon was made on a color picture: choose Both, or make one on a gray frame."
+        format!("PixInsight: {error} The icon was made on a color picture: choose Both, or make one on a gray frame.")
     } else {
-        ""
+        format!("PixInsight: {error}")
     }
 }
 
@@ -192,7 +192,7 @@ impl PixInsight {
                 heard = Instant::now();
                 match l.split_once(' ').unwrap_or((l, "")) {
                     ("done", n) => done(n.parse::<usize>().context("PixInsight's log is damaged")?.saturating_sub(1))?,
-                    ("error", e) => bail!("PixInsight: {e}{}", hint(e)),
+                    ("error", e) => bail!("{}", told(e)),
                     ("end", _) => return Ok(()),
                     _ => {}
                 }
@@ -280,6 +280,7 @@ exec sleep 20
         std::fs::write(d.join("fail"), "5").unwrap();
         assert_eq!(run(&write), (Err("PixInsight: it broke".into()), (0..5).collect()));
         std::fs::remove_dir_all(d).unwrap();
-        assert!(hint("ConvertToRGBColor cannot be executed on color images.").contains("alone") && hint("it broke").is_empty());
+        assert!(told("ConvertToRGBColor cannot be executed on color images.").contains("alone"));
+        assert_eq!(told("it broke"), "PixInsight: it broke");
     }
 }

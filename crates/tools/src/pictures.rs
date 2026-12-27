@@ -383,8 +383,8 @@ impl Pipeline<'_> {
         let disc = canvas.filter(|_| s.subject == Subject::Sun).map_or_else(|| s.round(), |c| Some(c.round(1)));
         let sheet = match canvas {
             _ if !how.overlay => None,
-            _ if still.is_some() => Sheet::new(s, canvas)?,
-            _ => Sheet::of_video(s, (w as u32, h as u32))?,
+            _ if still.is_some() => Sheet::new(s, canvas, &self.config.words)?,
+            _ => Sheet::of_video(s, (w as u32, h as u32), &self.config.words)?,
         };
         let maker = Maker { s: &then, how, disc, logo, sheet, history };
 

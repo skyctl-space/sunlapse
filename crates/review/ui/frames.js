@@ -1,25 +1,25 @@
 'use strict';
 // The frames of the day: the line under the picture, leaving out and taking back, and the panel Frames.
-const BODIES = { sun: 'the Sun', moon: 'the Moon', planet: 'a planet' }, EDGE = { sun: 'The Sun’s edge', moon: 'The Moon’s edge', planet: 'The planet' };
-const SORTS = { header: 'the time in the files', clock: 'the time in the names', name: 'the name', file: 'the date of the files' };
-const GRADES = { soft: 'Soft', noisy: 'Grainy', patchy: 'Patches of different brightness', dim: 'Dimmer than the others', dark: 'Dark' };
-const HINTS = { soft: 'Thin clouds or bad air. In the draft they show as a short blur.', dim: 'Often thin clouds. In the draft they show as a short flicker.' };
-const cause = f => ({ bump: s.subject === 'planet' ? 'The planet had moved in the picture' : 'The mount had moved', dark: 'Too dark', dim: 'Clouds, much dimmer than the others', patchy: GRADES.patchy, 'no limb': `${EDGE[s.subject]} was not found`, 'too small': 'It would make the picture smaller' })[f.verdict.reason.split(':')[0]] ?? 'Other reasons';
+const BODIES = { sun: tr('frames.body.sun'), moon: tr('frames.body.moon'), planet: tr('frames.body.planet') }; // to stand alone, not in a sentence
+const SORTS = { header: tr('frames.by.header'), clock: tr('frames.by.clock'), name: tr('frames.by.name'), file: tr('frames.by.file') };
+const GRADES = { soft: tr('frames.grade.soft'), noisy: tr('frames.grade.noisy'), patchy: tr('frames.grade.patchy'), dim: tr('frames.grade.dim'), dark: tr('frames.grade.dark') };
+const HINTS = { soft: tr('frames.hint.soft'), dim: tr('frames.hint.dim') };
+const cause = f => ({ bump: tr(s.subject === 'planet' ? 'frames.cause.planetMoved' : 'frames.cause.bump'), dark: tr('frames.cause.dark'), dim: tr('frames.cause.dim'), patchy: GRADES.patchy, 'no limb': tr(`frames.edge.${s.subject}`), 'too small': tr('frames.cause.small') })[f.verdict.reason.split(':')[0]] ?? tr('frames.cause.other');
 /** The reasons are written for a log; this is the same one in a few words. The full text is in the tooltip. */
 function brief(r) {
-  const n = r.match(/([\d.]+) %/)?.[1], x = r.match(/noise ([\d.]+) times/)?.[1];
-  if (/^bump/.test(r)) return `the picture is ${n} % larger without it`;
-  if (/^too small/.test(r)) return `only ${r.match(/\d+ x \d+/)[0].replace('x', '×')} pixels`;
-  if (/level .* median/.test(r)) return `${n} % of the usual light`;
-  if (/sharpness .* median/.test(r)) return `${n} % of the usual sharpness`;
-  if (x) return `${x} times the usual noise`;
-  if (/^patchy|tiles|patchwork/.test(r)) return `tiles differ by ${n} %`;
-  return r.replace(/^[^:]*: /, '');
+  const here = x => x && num(+x, x.split('.')[1]?.length ?? 0), x = here(r.match(/([\d.]+) %/)?.[1]), noise = here(r.match(/noise ([\d.]+) times/)?.[1]);
+  if (/^bump/.test(r)) return tr('frames.why.bump', { x });
+  if (/^too small/.test(r)) return tr('frames.why.small', { size: r.match(/\d+ x \d+/)[0].replace('x', '×') });
+  if (/level .* median/.test(r)) return tr('frames.why.light', { x });
+  if (/sharpness .* median/.test(r)) return tr('frames.why.sharpness', { x });
+  if (noise) return tr('frames.why.noise', { x: noise });
+  if (/^patchy|tiles|patchwork/.test(r)) return tr('frames.why.tiles', { x });
+  return fromRust(r.replace(/^[^:]*: /, ''));
 }
 const isMarked = f => f.verdict.keep && !f.verdict.by_user && !!f.grade && f.grade !== 'good';
 const those = test => s.frames.flatMap((f, i) => test(f) ? [i] : []);
 const problems = () => those(f => isMarked(f) || rejected(f));
-const why = f => rejected(f) ? `${lower(cause(f))}, ${brief(f.verdict.reason)}` : !f.verdict.keep ? 'left out by you' : isMarked(f) ? `${lower(GRADES[f.grade] ?? f.grade)}, ${brief(f.note)}` : '';
+const why = f => rejected(f) ? `${lower(cause(f))}, ${brief(f.verdict.reason)}` : !f.verdict.keep ? tr('frames.byYou') : isMarked(f) ? `${lower(GRADES[f.grade] ?? f.grade)}, ${brief(f.note)}` : '';
 /** By how much the picture could be larger without the frames that were left out since it was aligned, in percent. */
 const gain = () => s.size.aligned && !s.next.field ? Math.max(0, Math.round(s.realign_gain * 100)) : 0;
 const selected = () => { const a = Math.min(at, from ?? at), b = Math.max(at, from ?? at); return Array.from({ length: b - a + 1 }, (_, k) => a + k); };
@@ -27,7 +27,7 @@ const selected = () => { const a = Math.min(at, from ?? at), b = Math.max(at, fr
 function samples() {
   const all = kept(), can = tab === 'stacks' ? all.filter(i => !s.frames[i].given) : all, by = (can.length ? can : all).sort((a, b) => s.frames[b].sharp - s.frames[a].sharp); // to try a way of stacking it takes a video
   const three = [by[0], by[by.length >> 1], by.at(-1)];
-  return ['Sharpest', 'Typical', 'Poorest'].map((name, k) => [name, three[k]]).filter(([, i], k) => i != null && three.indexOf(i) === k);
+  return ['sharpest', 'typical', 'poorest'].map((id, k) => [tr('frames.sample.' + id), three[k]]).filter(([, i], k) => i != null && three.indexOf(i) === k);
 }
 
 // ---- deciding ------------------------------------------------------------------------------------------------------------------
@@ -37,10 +37,10 @@ const decide = attempt(async (frames, keep, fine) => {
   if (!list.length) return;
   const old = list.map(i => ({ frame: s.frames[i].name, verdict: s.frames[i].verdict })), first = s.frames[list[0]], before = sizeNow(), could = gain();
   await change('decide', { frames: old.map(o => o.frame), keep, ...(fine && { reason: 'fine' }) });
-  const what = `${list.length === 1 ? time(first.clock) : count(list.length, word())} ${fine ? 'marked as fine' : keep ? 'taken back' : 'left out'}`, now = sizeNow(), k = now.w && before.w ? now.w * now.h / before.w / before.h : 1;
+  const what = tr(`frames.did.${fine ? 'fine' : keep ? 'back' : 'out'}.${list.length === 1 ? 'time' : word()}`, { time: time(first.clock), x: list.length }), now = sizeNow(), k = now.w && before.w ? now.w * now.h / before.w / before.h : 1;
   did(what, async () => { await change('restore_verdicts', { verdicts: old }); at = Math.max(0, s.frames.findIndex(f => f.name === old[0].frame)); from = null; });
   if (list.length > 1) from = null;
-  toast(what + (k < .995 ? `. The whole picture gets smaller, ${pixels(now)}` : k > 1.005 ? `. The whole picture gets larger, ${pixels(now)}` : gain() > could ? `. Aligned again, the picture would be ${gain()} % larger` : ''), true);
+  toast(what + (k < .995 ? `. ${tr('frames.smaller', { size: pixels(now) })}` : k > 1.005 ? `. ${tr('frames.larger', { size: pixels(now) })}` : gain() > could ? `. ${tr('frames.couldGain', { x: gain() })}` : ''), true);
   refresh();
 });
 function leave() {
@@ -54,28 +54,28 @@ let fading = 0;
 /** One line over the window for some seconds, with a way back (`true`) or something else to do: [words, what]. */
 function toast(t, more) {
   clearTimeout(fading); $('toast').hidden = !t; if (!t) return;
-  const b = $('toast').lastElementChild, [label, run] = more === true ? ['Undo', back] : more ?? ['Close', () => {}];
+  const b = $('toast').lastElementChild, [label, run] = more === true ? [tr('page.undo'), back] : more ?? [tr('base.close'), () => {}];
   $('toast').firstElementChild.textContent = t; b.textContent = label; b.onclick = () => { toast(); run(); };
   fading = setTimeout(() => toast(), 9000);
 }
 function nextOf(l, back) { if (l.length) go(back ? l.filter(i => i < at).at(-1) ?? l.at(-1) : l.find(i => i > at) ?? l[0]); }
 
 // ---- below the picture ---------------------------------------------------------------------------------------------------------
-const RATES = [[1, 'Full speed'], [.5, 'Half speed'], [.25, 'Quarter speed'], [.125, 'Very slow']];
+const RATES = [[1, tr('frames.rate.full')], [.5, tr('frames.rate.half')], [.25, tr('frames.rate.quarter')], [.125, tr('frames.rate.slow')]];
 function foot() {
   const f = s.frames[at], sel = selected(), n = sel.length, w = word(), done = tab === 'done', l = $('leave');
   $('clock').textContent = time(f.clock);
-  let t = `${w} ${at + 1} of ${s.frames.length}`, color = 'soft';
-  if (n > 1) [t, color] = [`${n} ${w}s selected, ${time(s.frames[sel[0]].clock)} to ${time(s.frames[sel.at(-1)].clock)}`, 'blue'];
-  else if (done) t += f.in_video ? '' : ', not in this video';
-  else if (!f.verdict.keep) [t, color] = [`${t}, left out`, 'coral'];
-  else if (isMarked(f)) [t, color] = [`${t}, still in: ${why(f)}`, 'amber'];
-  if (n === 1 && f.exposures > 1) t += `, ${f.exposures} exposures`;
-  $('about-frame').textContent = t; $('about-frame').className = 'cut ' + color; $('about-frame').title = f.verdict.keep ? f.note || '' : f.verdict.reason;
+  let t = tr(`frames.at.${w}`, { i: at + 1, all: s.frames.length }), color = 'soft';
+  if (n > 1) [t, color] = [tr(`frames.selected.${w}`, { x: n, from: time(s.frames[sel[0]].clock), to: time(s.frames[sel.at(-1)].clock) }), 'blue'];
+  else if (done) t += f.in_video ? '' : `, ${tr('frames.notInVideo')}`;
+  else if (!f.verdict.keep) [t, color] = [`${t}, ${tr('frames.isOut')}`, 'coral'];
+  else if (isMarked(f)) [t, color] = [`${t}, ${tr('frames.stillIn', { why: why(f) })}`, 'amber'];
+  if (n === 1 && f.exposures > 1) t += `, ${tr('frames.exposures', { x: f.exposures })}`;
+  $('about-frame').textContent = t; $('about-frame').className = 'cut ' + color; $('about-frame').title = fromRust(f.verdict.keep ? f.note || '' : f.verdict.reason);
   const some = sel.some(i => s.frames[i].verdict.keep);
-  l.textContent = playing ? 'Stop here' : (some ? 'Leave out' : 'Take back') + (n > 1 ? ` ${n} ${w}s` : ''); l.classList.toggle('many', !playing && n > 1 && some);
+  l.textContent = playing ? tr('frames.stopHere') : n > 1 ? tr(some ? `frames.leave.${w}` : `frames.takeBack.${w}`, { x: n }) : tr(some ? 'page.leave' : 'frames.takeBack'); l.classList.toggle('many', !playing && n > 1 && some);
   $('unselect').hidden = n < 2; $('problem').hidden = l.hidden = done; $('problem').disabled = !problems().length;
-  $('undo').disabled = !undo.length; $('undo').title = undo.length ? `Undo: ${undo.at(-1).text} (${CMD}+Z)` : 'Nothing to undo';
+  $('undo').disabled = !undo.length; $('undo').title = undo.length ? tr('frames.undo', { what: undo.at(-1).text, cmd: CMD }) : tr('frames.noUndo');
   $('slow').textContent = RATES.find(r => r[0] === rate)[1];
   const c = $('time'); c.setAttribute('aria-valuemax', s.frames.length); c.setAttribute('aria-valuenow', at + 1); c.setAttribute('aria-valuetext', `${time(f.clock)}, ${t}`);
   timeline();
@@ -102,7 +102,7 @@ function timeline() {
   for (const t of s.flips) {
     const i = s.frames.findIndex(f => f.clock === t); if (i < 0) continue;
     g.fillStyle = '#cfcfcf'; for (let y = 0; y < low; y += 6) g.fillRect(i * d, y, 1, 3);
-    const note = 'turned from here', wide = g.measureText(note).width + 6, x = [i * d + 5, i * d - wide].find(x => x >= 0 && x + wide <= w && !s.frames.some((f, k) => isMarked(f) && (k + 1) * d > x - 4 && k * d < x + wide));
+    const note = tr('frames.turnedHere'), wide = g.measureText(note).width + 6, x = [i * d + 5, i * d - wide].find(x => x >= 0 && x + wide <= w && !s.frames.some((f, k) => isMarked(f) && (k + 1) * d > x - 4 && k * d < x + wide));
     if (x != null) g.fillText(note, x, 13);                // where no dot is
   }
   g.fillStyle = '#fff'; g.fillRect(clamp((at + .5) * d - 1, 0, w - 2), 0, 2, h - 14);
@@ -124,7 +124,7 @@ const sync = () => syncs.forEach(f => f());
 /** The panel is built again only when its parts are others; a value moves in the slider that is there. */
 function panel() {
   const own = PANELS[measuring ? 'measure' : tab], none = !kept().length && !measuring && tab !== 'frames' && tab !== 'done', sign = JSON.stringify([s.date, tab, measuring, none || own.sign()]);
-  if (sign !== built && !pressed) { built = sign; syncs = []; editors = []; refill($('panel'), none ? [head(STATION[tab]), text(`All ${word()}s are left out. Take back those that are good first.`), el('div', { className: 'pair' }, el('button', { textContent: 'Go to Frames', data: { id: 'to frames' }, onclick: () => station('frames') }))] : own.make()); }
+  if (sign !== built && !pressed) { built = sign; syncs = []; editors = []; refill($('panel'), none ? [head(STATION[tab]), text(tr(`frames.none.${word()}`)), el('div', { className: 'pair' }, el('button', { textContent: tr('frames.goTo'), data: { id: 'to frames' }, onclick: () => station('frames') }))] : own.make()); }
   sync();
 }
 const head = (title, note) => el('div', { className: 'h' }, el('h2', { textContent: title }), note && el('span', { className: 'soft', textContent: note }));
@@ -152,9 +152,9 @@ function thumbs(id, frames, some = 12) {
   const few = whole.has(id) || frames.length <= some ? frames : frames.slice(0, some - 1);
   syncs.push(() => all('.thumbs [data-frame]').forEach(b => b.setAttribute('aria-current', +b.dataset.frame === at)));
   return el('div', { className: 'thumbs' }, few.map(i => {
-    const f = s.frames[i], t = `${time(f.clock)}: ${why(f)}`, img = el('img', { alt: '', decoding: 'async', data: { frame: i } }); eye.observe(img);
-    return el('button', { title: t, aria: { label: `Show ${t}` }, data: { id: `f${i}`, frame: i }, onclick: () => go(i) }, img);
-  }), few.length < frames.length && el('button', { className: 'rest', textContent: `+${frames.length - few.length}`, title: 'Show all of them', aria: { label: `Show all ${frames.length}` }, data: { id: 'all ' + id }, onclick: () => { whole.add(id); built = ''; panel(); } }));
+    const f = s.frames[i], p = { time: time(f.clock), why: why(f) }, img = el('img', { alt: '', decoding: 'async', data: { frame: i } }); eye.observe(img);
+    return el('button', { title: tr('frames.thumb', p), aria: { label: tr('frames.showOne', p) }, data: { id: `f${i}`, frame: i }, onclick: () => go(i) }, img);
+  }), few.length < frames.length && el('button', { className: 'rest', textContent: `+${frames.length - few.length}`, title: tr('frames.showAll'), aria: { label: tr('frames.showAllOf', { x: frames.length }) }, data: { id: 'all ' + id }, onclick: () => { whole.add(id); built = ''; panel(); } }));
 }
 
 PANELS.frames = {
@@ -162,46 +162,46 @@ PANELS.frames = {
   make() {
     const n = kept().length, out = those(rejected), mine = those(f => !f.verdict.keep && f.verdict.by_user), check = those(isMarked), w = word();
     const split = (l, name) => { const g = new Map(); for (const i of l) { const k = name(s.frames[i]); g.set(k, [...(g.get(k) ?? []), i]); } return [...g]; };
-    return [head('Frames', `${n} of ${s.frames.length} go into the video`),
-      s.new > 0 && el('div', { className: 'line' }, el('span', { textContent: thereAre(s) }), el('span', { className: 'gap' }), flat(s.new === 1 ? 'Take it in' : 'Take them in', 'take in', takeIn, { disabled: isBusy() })),
+    return [head(STATION.frames, tr('frames.goIn', { n, all: s.frames.length })),
+      s.new > 0 && el('div', { className: 'line' }, el('span', { textContent: thereAre(s) }), el('span', { className: 'gap' }), flat(tr('days.takeIn', { n: s.new }), 'take in', takeIn, { disabled: isBusy() })),
       otherVideos(),
-      out.length > 0 && group(`Left out for you, ${out.length}`, split(out, cause).map(([name, l]) => el('div', { className: 'why' }, el('div', { className: 'line' }, el('span', { textContent: name }), el('span', { className: 'soft', textContent: l.length }), el('span', { className: 'gap' }), flat('Take back', 'back ' + name, () => decide(l, true), { aria: { label: `Take back: ${name}` } })), thumbs(name, l)))),
-      mine.length > 0 && group(`Left out by you, ${mine.length}`, thumbs('mine', mine), el('div', { className: 'pair' }, el('button', { textContent: mine.length > 1 ? 'Take all back' : 'Take back', data: { id: 'back mine' }, onclick: () => decide(mine, true) }))),
-      split(check, f => f.grade).map(([grade, l]) => group(`${GRADES[grade] ?? big(grade)}, but still in, ${l.length}`, text(HINTS[grade] ?? 'They look worse than the others. Play shows whether that disturbs.', 'soft'), thumbs(grade, l),
-        el('div', { className: 'pair' }, el('button', { textContent: l.length > 1 ? 'Leave them out' : 'Leave it out', data: { id: 'out ' + grade }, onclick: () => decide(l, false) }), el('button', { textContent: l.length > 1 ? 'They are fine' : 'It is fine', title: 'They stay in the video and are not marked any more', data: { id: 'fine ' + grade }, onclick: () => decide(l, true, true) })))),
-      !out.length && !mine.length && !check.length && text(`Every ${w} is in the video, and none looked worse than the others.`, 'soft'),
-      group('What SunLapse worked out', workedOut(),
-        gain() > 0 && [text(`Without the frames that are left out now, the picture could be ${gain()} % larger.`), el('div', { className: 'pair' }, el('button', { textContent: `Align again for ${gain()} % more picture`, title: `Makes every frame again, ${about(s.disk.again)}`, disabled: isBusy(), data: { id: 'realign' }, onclick: () => run('align') }))],
-        flat('Correct something…', 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.every')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
-      everything('frames', 'All settings for frames', frameSettings)];
+      out.length > 0 && group(tr('frames.outForYou', { x: out.length }), split(out, cause).map(([name, l]) => el('div', { className: 'why' }, el('div', { className: 'line' }, el('span', { textContent: name }), el('span', { className: 'soft', textContent: l.length }), el('span', { className: 'gap' }), flat(tr('frames.takeBack'), 'back ' + name, () => decide(l, true), { aria: { label: tr('frames.takeBackAll', { what: name }) } })), thumbs(name, l)))),
+      mine.length > 0 && group(tr('frames.outByYou', { x: mine.length }), thumbs('mine', mine), el('div', { className: 'pair' }, el('button', { textContent: tr(mine.length > 1 ? 'frames.takeAllBack' : 'frames.takeBack'), data: { id: 'back mine' }, onclick: () => decide(mine, true) }))),
+      split(check, f => f.grade).map(([grade, l]) => group(tr('frames.but.' + (grade in GRADES ? grade : 'other'), { what: big(grade), x: l.length }), text(HINTS[grade] ?? tr('frames.hint.other'), 'soft'), thumbs(grade, l),
+        el('div', { className: 'pair' }, el('button', { textContent: tr('frames.leaveOut', { n: l.length }), data: { id: 'out ' + grade }, onclick: () => decide(l, false) }), el('button', { textContent: tr('frames.fine', { n: l.length }), title: tr('frames.fineHint'), data: { id: 'fine ' + grade }, onclick: () => decide(l, true, true) })))),
+      !out.length && !mine.length && !check.length && text(tr(`frames.allIn.${w}`), 'soft'),
+      group(tr('frames.workedOut'), workedOut(),
+        gain() > 0 && [text(tr('frames.gain', { x: gain() })), el('div', { className: 'pair' }, el('button', { textContent: tr('frames.realign', { x: gain() }), title: tr('frames.realignHint', { time: about(s.disk.again) }), disabled: isBusy(), data: { id: 'realign' }, onclick: () => run('align') }))],
+        flat(tr('frames.correct'), 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.every')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
+      everything('frames', tr('frames.all'), frameSettings)];
   },
 };
 /** What is different in the folder of the videos since it was read. */
 function otherVideos() {
   const v = s.videos; if (!v?.new) return null;
-  const alone = those(f => f.verdict.keep && v.alone.includes(f.name)), says = [v.came > 0 && `there ${v.came === 1 ? 'is' : 'are'} ${count(v.came, 'new video')}`, v.gone > 0 && `${count(v.gone, 'video')} ${v.gone === 1 ? 'is' : 'are'} not there any more`].filter(Boolean);
-  return [says.length > 0 && [text(`${big(listed(says))}.`, 'amber'), el('div', { className: 'pair' }, el('button', { textContent: 'Read the folder again', title: 'Takes in the new videos, and leaves out what cannot be stacked. What you decided about the others stays', disabled: isBusy(), data: { id: 'reread' }, onclick: () => reread() }))],
-    alone.length > 0 && [text(`The ${alone.length === 1 ? 'video of one frame is' : `videos of ${alone.length} frames are`} not there any more. ${alone.length === 1 ? 'Its stack stays' : 'Their stacks stay'} in the timelapse. If you recorded or cut them again under other names, leave these out.`, 'soft'), el('div', { className: 'pair' }, el('button', { textContent: alone.length === 1 ? 'Leave it out' : 'Leave them out', data: { id: 'out alone' }, onclick: () => decide(alone, false) }))]];
+  const alone = those(f => f.verdict.keep && v.alone.includes(f.name)), { came, gone } = v;
+  return [(came > 0 || gone > 0) && [text(!(gone > 0) ? tr('frames.came', { n: came }) : !(came > 0) ? tr('frames.gone', { n: gone }) : tr(came === 1 ? 'frames.cameGone.one' : 'frames.cameGone.more', { came, n: gone }), 'amber'), el('div', { className: 'pair' }, el('button', { textContent: tr('frames.reread'), title: tr('frames.rereadHint'), disabled: isBusy(), data: { id: 'reread' }, onclick: () => reread() }))],
+    alone.length > 0 && [text(tr('frames.alone', { n: alone.length }), 'soft'), el('div', { className: 'pair' }, el('button', { textContent: tr('frames.leaveOut', { n: alone.length }), data: { id: 'out alone' }, onclick: () => decide(alone, false) }))]];
 }
 /** What was found out about the day by itself. */
 function workedOut() {
   const c = s.colors, m = s.average?.minutes, far = c && Math.max(c.red, c.blue), most = Math.max(...s.frames.map(f => f.exposures)), flip = s.flips.map(short);
-  const rows = [['Pictures of', BODIES[s.subject]], most > 1 && ['Exposures', `${most} in each round, put together into one picture`], ['Order', SORTS[s.pictures?.by ?? 'header']],
-    flip.length > 0 && ['Turned', `all from ${listed(flip)} on, because the mount flipped`],
-    s.field.turned >= 1 && ['Field', `the view turned by ${s.field.turned}° over the day, ${s.field.back ? 'every frame is turned back' : 'and stays as recorded'}`],
-    m > 0 && ['Averaged', `with neighbors up to ${count(m, 'minute')} away, for less noise`],
-    far >= .1 && ['Colors', c.joined ? 'laid on each other' : `up to ${far.toFixed(1)} pixels apart, as recorded`],
-    sizeNow().w > 0 && ['Picture', `${pixels(sizeNow())}, what all frames share`], s.skipped.length > 0 && ['Not used', `${count(s.skipped.length, 'file')}, see All settings`]];
+  const rows = [[tr('frames.of'), BODIES[s.subject]], most > 1 && [tr('frames.fact.exposures'), tr('frames.fact.exposures.is', { x: most })], [tr('frames.fact.order'), SORTS[s.pictures?.by ?? 'header']],
+    flip.length > 0 && [tr('frames.fact.turned'), tr('frames.fact.turned.is', { times: listed(flip) })],
+    s.field.turned >= 1 && [tr('frames.fact.field'), tr(s.field.back ? 'frames.fact.field.back' : 'frames.fact.field.stays', { x: s.field.turned })],
+    m > 0 && [tr('frames.fact.averaged'), tr('frames.fact.averaged.is', { n: m })],
+    far >= .1 && [tr('frames.fact.colors'), c.joined ? tr('frames.fact.colors.joined') : tr('frames.fact.colors.apart', { x: num(far, 1) })],
+    sizeNow().w > 0 && [tr('frames.fact.picture'), tr('frames.fact.picture.is', { size: pixels(sizeNow()) })], s.skipped.length > 0 && [tr('frames.fact.skipped'), tr('frames.fact.skipped.is', { n: s.skipped.length })]];
   return el('dl', { className: 'facts' }, rows.filter(Boolean).map(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })]));
 }
 
 // ---- what can be corrected about a day --------------------------------------------------------------------------------------------
 /** One decision for the whole day, with a way back. */
 const settle = (f, words) => attempt(async (...a) => { if (playing) play(false); const [args, old, name] = f(...a), t = words(...a); await change(name, args); did(lower(t), () => change(name, old)); toast(t, true); refresh(); });
-const setAverage = settle(minutes => [{ minutes }, { minutes: s.average.minutes }, 'average'], minutes => minutes ? `Every picture is averaged with those up to ${count(minutes, 'minute')} away` : 'Every picture stays alone');
-const joinColors = settle(() => [{ on: !s.colors.joined }, { on: s.colors.joined }, 'colors'], () => s.colors.joined ? 'The colors stay as recorded' : 'Red and blue are laid on green');
-const derotate = settle(() => [{ on: !s.field.back }, { on: s.field.back }, 'derotate'], () => s.field.back ? 'The frames stay as recorded' : 'Every frame is turned back');
-const useWhole = settle(() => [{ on: !s.small.whole }, { on: s.small.whole }, 'whole'], () => s.small.whole ? `Only the part around ${BODIES[s.subject]} is used` : 'The whole pictures are used');
+const setAverage = settle(minutes => [{ minutes }, { minutes: s.average.minutes }, 'average'], minutes => minutes ? tr('frames.average.done', { n: minutes }) : tr('frames.average.off'));
+const joinColors = settle(() => [{ on: !s.colors.joined }, { on: s.colors.joined }, 'colors'], () => tr(s.colors.joined ? 'frames.colors.off' : 'frames.colors.done'));
+const derotate = settle(() => [{ on: !s.field.back }, { on: s.field.back }, 'derotate'], () => tr(s.field.back ? 'frames.field.off' : 'frames.field.done'));
+const useWhole = settle(() => [{ on: !s.small.whole }, { on: s.small.whole }, 'whole'], () => s.small.whole ? tr(`frames.part.done.${s.subject}`) : tr('frames.whole.done'));
 /** Reads the pictures again in another order, or as pictures of something else. */
 const reorder = attempt(async () => {
   const p = s.pictures, v = $('order-minutes')?.valueAsNumber, by = $('order-by')?.value ?? p?.by, minutes = v > 0 ? v : null, of = $('order-of').value;
@@ -212,17 +212,17 @@ function frameSettings() {
   const p = s.pictures, busy = isBusy(), m = s.average, c = s.colors, far = c && Math.max(c.red, c.blue) >= .1, wide = p?.whole && s.subject === 'sun', v = s.videos;
   const pick = (id, label, list, value, onchange) => el('label', { className: 'row' }, el('span', { textContent: label }), el('select', { id, disabled: busy, value, data: { id }, onchange }, list.map(([value, textContent]) => el('option', { value, textContent }))));
   const chosen = (row, value) => { row.lastElementChild.value = value; return row; }, minutes = [...new Set([0, 1, 2, 3, 5, m?.minutes ?? 0])].sort((a, b) => a - b);
-  return [busy && text('While something is being made, this stays as it is.', 'soft'),
-    p && chosen(pick('order-of', 'Pictures of', Object.entries(BODIES), s.subject, reorder), s.subject),
-    p && chosen(pick('order-by', 'Sorted by', p.can.map(c => [c, SORTS[c]]), p.by, reorder), p.by),
-    !p && el('div', { id: 'order-of', tabIndex: -1 }, text('SkyCtl tells what the pictures show and in which order they were made.', 'soft')),
-    p?.numbered && text(`The pictures do not tell their times, so they are numbered.${wide && !p.minutes ? ' With a mount that stays level, tell how many minutes are between two of them: then the turning of the Sun can be taken back.' : ''}`, 'soft'),
-    p?.numbered && wide && el('label', { className: 'row' }, el('span', { textContent: 'Minutes between two' }), el('input', { id: 'order-minutes', type: 'number', min: .01, max: 1440, step: 'any', placeholder: '?', value: p.minutes ?? '', disabled: busy, data: { id: 'order-minutes' }, onchange: reorder, onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } })),
-    m && [chosen(pick('average', 'Average with neighbors', minutes.map(n => [n, n ? `up to ${count(n, 'minute')} away` : 'no']), String(m.minutes), e => setAverage(+e.target.value)), String(m.minutes)), text('Averaged pictures have less noise, so they can be sharpened more. What changes within these minutes gets softer.', 'soft')],
-    (s.field.turned >= 1 || s.field.back) && [text(s.field.can ? `The camera’s view turned by ${s.field.turned}° over the day, as with a mount that stays level. ${s.field.back ? 'Every frame is turned back.' : 'The frames stay as recorded.'}` : `The camera’s view turned by ${s.field.turned}° over the day. The frames stay as recorded, and what you measure on them follows.`), s.field.can && el('button', { textContent: s.field.back ? 'Let it turn, as recorded' : 'Turn every frame back', disabled: busy, data: { id: 'derotate' }, onclick: () => derotate() })],
-    s.small && [text(`${`T${BODIES[s.subject].slice(1)}`} is small in these pictures of ${pixels(s.small.of)}. ${s.small.whole ? 'They are used as a whole, which takes much more time and space.' : 'Only the part around it is used, so it is larger in the video.'}`), el('button', { textContent: s.small.whole ? `Use only the part around ${BODIES[s.subject]}` : 'Use the whole pictures', disabled: busy, data: { id: 'whole' }, onclick: () => useWhole() })],
-    far && [text(`The air pulled the colors apart: red lies ${c.red.toFixed(1)} and blue ${c.blue.toFixed(1)} pixels beside green. ${c.joined ? 'They are laid on each other in every frame.' : 'They stay as recorded.'}`), el('button', { textContent: c.joined ? 'Leave them as recorded' : 'Lay them on each other', disabled: busy, data: { id: 'join' }, onclick: () => joinColors() })],
+  return [busy && text(tr('frames.busy'), 'soft'),
+    p && chosen(pick('order-of', tr('frames.of'), Object.entries(BODIES), s.subject, reorder), s.subject),
+    p && chosen(pick('order-by', tr('frames.sortedBy'), p.can.map(c => [c, SORTS[c]]), p.by, reorder), p.by),
+    !p && el('div', { id: 'order-of', tabIndex: -1 }, text(tr('frames.bySkyctl'), 'soft')),
+    p?.numbered && text([tr('frames.numbered'), wide && !p.minutes && tr('frames.numbered.level')].filter(Boolean).join(' '), 'soft'),
+    p?.numbered && wide && el('label', { className: 'row' }, el('span', { textContent: tr('frames.minutes') }), el('input', { id: 'order-minutes', type: 'number', min: .01, max: 1440, step: 'any', placeholder: '?', value: p.minutes ?? '', disabled: busy, data: { id: 'order-minutes' }, onchange: reorder, onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } })),
+    m && [chosen(pick('average', tr('frames.average'), minutes.map(n => [n, n ? tr('frames.average.upTo', { n }) : tr('frames.average.no')]), String(m.minutes), e => setAverage(+e.target.value)), String(m.minutes)), text(tr('frames.average.what'), 'soft')],
+    (s.field.turned >= 1 || s.field.back) && [text(tr(!s.field.can ? 'frames.field.cannot' : s.field.back ? 'frames.field.isBack' : 'frames.field.stays', { x: s.field.turned })), s.field.can && el('button', { textContent: tr(s.field.back ? 'frames.field.let' : 'frames.field.go'), disabled: busy, data: { id: 'derotate' }, onclick: () => derotate() })],
+    s.small && [text(`${tr(`frames.small.${s.subject}`, { size: pixels(s.small.of) })} ${tr(s.small.whole ? 'frames.whole.is' : 'frames.part.is')}`), el('button', { textContent: s.small.whole ? tr(`frames.part.go.${s.subject}`) : tr('frames.whole.go'), disabled: busy, data: { id: 'whole' }, onclick: () => useWhole() })],
+    far && [text(`${tr('frames.colors.apart', { red: num(c.red, 1), blue: num(c.blue, 1) })} ${tr(c.joined ? 'frames.colors.joined' : 'frames.colors.stay')}`), el('button', { textContent: tr(c.joined ? 'frames.colors.leave' : 'frames.colors.go'), disabled: busy, data: { id: 'join' }, onclick: () => joinColors() })],
     v && !v.new && restacking(v, busy),
-    !s.video && freeable() > 1e6 && [text(`What was made of this day so far takes ${bytes(freeable())} on the disk.`), el('button', { textContent: `Free ${bytes(freeable())}…`, disabled: busy, data: { id: 'free' }, onclick: freeSpace })],
-    s.skipped.length > 0 && el('div', { className: 'unused' }, el('h3', { textContent: `Files not used, ${s.skipped.length}` }), s.skipped.slice(0, 200).map(([name, reason]) => el('p', { title: `${name}: ${reason}` }, el('span', { className: 'cut', textContent: name }), el('span', { className: 'soft', textContent: reason }))))];
+    !s.video && freeable() > 1e6 && [text(tr('frames.disk', { bytes: bytes(freeable()) })), el('button', { textContent: tr('frames.free', { bytes: bytes(freeable()) }), disabled: busy, data: { id: 'free' }, onclick: freeSpace })],
+    s.skipped.length > 0 && el('div', { className: 'unused' }, el('h3', { textContent: tr('frames.skipped', { x: s.skipped.length }) }), s.skipped.slice(0, 200).map(([name, reason]) => el('p', { title: name + COLON + fromRust(reason) }, el('span', { className: 'cut', textContent: name }), el('span', { className: 'soft', textContent: fromRust(reason) }))))];
 }

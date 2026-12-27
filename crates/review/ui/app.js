@@ -17,7 +17,7 @@ function take(v) {
 }
 function bar() {
   $('to-days').hidden = !s && !opening;
-  const d = s ?? days?.find(d => d.date === opening?.date), t = d ? [d.title, isDated(d) && day(d.day), span(d), ownName(d)].filter(Boolean) : [opening ? theDay(opening.date) : 'SunLapse'];
+  const d = s ?? days?.find(d => d.date === opening?.date), t = d ? [titleOf(d), isDated(d) && day(d.day), span(d), ownName(d)].filter(Boolean) : [opening ? theDay(opening.date) : 'SunLapse'];
   fillIn($('title'), t.join(), () => t.map((x, i) => el(i ? 'span' : 'b', { className: i ? 'soft cut' : 'cut', textContent: x })));
 }
 /** Shows everything as it is now. While it plays, the picture and the panel look after themselves. */
@@ -77,7 +77,12 @@ new ResizeObserver(() => { if (!s) return; paint(); timeline(); if (tab === 'loo
 /** The day of the last time as it was left, unless its video is finished and a new day waits; otherwise the list. */
 async function begin() {
   try {
-    mem = await call('remember'); if (RATES.some(r => r[0] === mem.rate)) rate = mem.rate;
+    mem = await call('remember'); if ((mem.language ?? null) !== chosenLang && chosenLang !== 'qps' && storeLanguage(mem.language ?? null)) return location.reload();
+    // what stands in the pictures with measurements, also in the exported ones
+    await call('words', { words: { earth: tr('measure.word.earth'), moon: tr('measure.word.moon'), sides: tr('measure.word.sides').split(' '), millionths: tr('measure.word.millionths', { x: '{}' }), earths: tr('measure.word.earths', { x: '{}' }), point: num(.5, 1)[1] } });
+    // for the menu and the dialogs of the system
+    if (tauri) shell('words', { words: Object.fromEntries(Object.entries(WORDS.en).filter(([k]) => k.startsWith('app.')).map(([k, t]) => [t, tr(k)])) }).catch(() => {});
+    if (RATES.some(r => r[0] === mem.rate)) rate = mem.rate;
     await loadDays(); work = await call('work'); await poll(); // what ended before is no news
     const d = days?.find(d => d.date === mem.day && d.session);
     if (d && !(d.state === 'done' && days.some(d => d.state === 'new'))) return await open(d.date, true);

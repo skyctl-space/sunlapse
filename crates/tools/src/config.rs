@@ -2,6 +2,7 @@
 
 use crate::encoder::Encoding;
 use anyhow::{ensure, Context, Result};
+use disc_measure::Words;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,9 @@ pub struct Config {
     /// A program that version 0.1 needed. A settings file that names it is still good.
     #[serde(skip_serializing)]
     pub imppg: Option<IgnoredAny>,
+    /// The words in the pictures with measurements, in the language of the window. No setting: the window tells them.
+    #[serde(skip)]
+    pub words: Words,
 }
 
 /// What SkyCtl calls its data folder on a drive; the second is its earlier name.

@@ -27,28 +27,29 @@
 </svg>
 
 <header>
-  <button id="to-days" class="flat"><svg class="i"><use href="#i-left"/></svg>Days</button>
+  <button id="to-days" class="flat"><svg class="i"><use href="#i-left"/></svg><span data-t="page.days">Days</span></button>
   <h1 id="title"></h1>
   <span class="gap"></span>
   <button id="update" hidden></button>
-  <button id="help" class="flat">Help and keys</button>
-  <button id="gear" class="flat">Settings</button>
+  <select id="lang" class="flat"></select>
+  <button id="help" class="flat" data-t="page.help">Help and keys</button>
+  <button id="gear" class="flat" data-t="page.settings">Settings</button>
 </header>
-<nav id="path" aria-label="From the recordings to the video"></nav>
+<nav id="path" aria-label="From the recordings to the video" data-t-label="page.path"></nav>
 <div id="guide"><div id="back"></div><p id="say" role="status"><b></b> <span></span></p><div id="show"></div><div id="made"></div><div id="then"></div></div>
-<div id="error" role="alert" hidden><span></span><button>Close</button></div>
+<div id="error" role="alert" hidden><span></span><button data-t="base.close">Close</button></div>
 
 <main>
-  <section id="day" aria-label="The day">
+  <section id="day" aria-label="The day" data-t-label="page.day">
     <div id="stage">
-      <canvas id="picture" role="img" aria-label="The frame"></canvas>
+      <canvas id="picture" role="img" aria-label="The frame" data-t-label="page.frame"></canvas>
       <div id="glass" hidden></div>
       <div id="split" hidden>
-        <i></i><span class="tag was">In the video</span><span class="tag is">New</span>
-        <input type="range" min="2" max="98" value="50" aria-label="Where the two pictures meet">
+        <i></i><span class="tag was" data-t="page.was">In the video</span><span class="tag is" data-t="page.new">New</span>
+        <input type="range" min="2" max="98" value="50" aria-label="Where the two pictures meet" data-t-label="page.split">
       </div>
-      <div id="crop" tabindex="0" role="group" aria-label="The part of the picture that is taken. Arrows move it, plus and minus zoom." hidden>
-        <img id="mark" alt="" draggable="false" title="Drag to move the logo, pinch to change its size" hidden><i id="mark-size" title="Drag to change the size of the logo" hidden></i><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i>
+      <div id="crop" tabindex="0" role="group" aria-label="The part of the picture that is taken. Arrows move it, plus and minus zoom." data-t-label="page.crop" hidden>
+        <img id="mark" alt="" draggable="false" title="Drag to move the logo, pinch to change its size" data-t-title="page.logo" hidden><i id="mark-size" title="Drag to change the size of the logo" data-t-title="page.logoSize" hidden></i><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i>
       </div>
       <svg id="hands" role="application"></svg>
       <div id="see"></div>
@@ -56,53 +57,57 @@
       <output id="tag" class="tag" hidden></output>
       <div id="wait" role="status" hidden></div>
     </div>
-    <aside id="panel" aria-label="What you can change here"></aside>
+    <aside id="panel" aria-label="What you can change here" data-t-label="page.panel"></aside>
     <div id="foot">
       <div id="moves">
-        <button id="play" title="Play or stop (Space)" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M4.5 2.8v10.4L13 8z"/><path class="q" d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg></button>
+        <button id="play" title="Play or stop (Space)" data-t-title="page.playHint" aria-label="Play" data-t-label="page.play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M4.5 2.8v10.4L13 8z"/><path class="q" d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg></button>
         <b id="clock" class="num"></b><span id="about-frame" class="soft cut"></span>
-        <button id="unselect" class="flat" hidden>Clear the selection</button>
+        <button id="unselect" class="flat" hidden data-t="page.unselect">Clear the selection</button>
         <span class="gap"></span>
-        <button id="slow" class="flat" title="How fast it plays here. The video keeps its own speed"></button>
-        <button id="undo" class="flat" disabled>Undo</button>
-        <button id="problem" title="The next frame that was left out or looks worse (N; with Shift the one before)">Next problem</button>
-        <button id="leave" title="X">Leave out</button>
+        <button id="slow" class="flat" title="How fast it plays here. The video keeps its own speed" data-t-title="page.slow"></button>
+        <button id="undo" class="flat" disabled data-t="page.undo">Undo</button>
+        <button id="problem" title="The next frame that was left out or looks worse (N; with Shift the one before)" data-t-title="page.problemHint" data-t="page.problem">Next problem</button>
+        <button id="leave" title="X" data-t="page.leave">Leave out</button>
       </div>
-      <canvas id="time" tabindex="0" role="slider" aria-label="The day" aria-valuemin="1"></canvas>
-      <div id="legend" class="soft"><span><i class="kept"></i>kept, higher is sharper</span><span><i class="check"></i>to check</span><span><i class="out"></i>left out</span><span class="gap"></span><span>Drag to look, Shift and drag to select</span></div>
+      <canvas id="time" tabindex="0" role="slider" aria-label="The day" data-t-label="page.day" aria-valuemin="1"></canvas>
+      <div id="legend" class="soft"><span><i class="kept"></i><span data-t="page.legend.kept">kept, higher is sharper</span></span><span><i class="check"></i><span data-t="page.legend.check">to check</span></span><span><i class="out"></i><span data-t="page.legend.out">left out</span></span><span class="gap"></span><span data-t="page.legend.how">Drag to look, Shift and drag to select</span></div>
     </div>
   </section>
-  <section id="list" aria-label="Days"></section>
+  <section id="list" aria-label="Days" data-t-label="page.list"></section>
 </main>
 <div id="toast" role="status" hidden><span></span><button class="flat"></button></div>
 
 <dialog id="sheet" aria-labelledby="sheet-title"><h2 id="sheet-title"></h2><div id="sheet-body"></div><p id="sheet-error" class="coral" role="alert" hidden></p><div class="ends"></div></dialog>
-<dialog id="tour" aria-label="What is what here"></dialog>
+<dialog id="tour" aria-label="What is what here" data-t-label="page.tour"></dialog>
 <dialog id="settings" aria-labelledby="set-title">
-  <h2 id="set-title">Settings</h2>
+  <h2 id="set-title" data-t="page.settings">Settings</h2>
   <div id="set-rows"></div>
   <p id="set-error" class="coral" role="alert" hidden></p>
-  <div class="ends"><span id="set-file" class="soft cut"></span><button id="set-done" class="pri">Done</button></div>
+  <div class="ends"><span id="set-file" class="soft cut"></span><button id="set-done" class="pri" data-t="page.done">Done</button></div>
 </dialog>
 <dialog id="about" aria-labelledby="about-title">
   <img src="icon.png" alt="" width="84" height="84">
   <h2 id="about-title">SunLapse</h2>
   <p id="about-version" class="soft"></p>
-  <p>From a day of solar stacks to a timelapse.</p>
-  <div class="links"><button data-page="project">Project on GitHub</button><button data-page="issues">Report a problem</button><button data-page="sponsor"><span class="heart" aria-hidden="true">♥</span> Sponsor</button></div>
-  <p class="soft small">The sharpening is inspired by <button class="link" data-page="imppg">ImPPG</button> by Filip Szczerek. SunLapse does not need it and has none of its code. It was made for the stacks of <button class="link" data-page="skyctl">SkyCtl</button>, and takes those of other programs. Videos are made with ffmpeg (GPL). SunLapse is free software under the MIT license.</p>
+  <p data-t="about.what">From a day of solar stacks to a timelapse.</p>
+  <div class="links"><button data-page="project" data-t="about.project">Project on GitHub</button><button data-page="issues" data-t="help.report">Report a problem</button><button data-page="sponsor"><span class="heart" aria-hidden="true">♥</span> <span data-t="about.sponsor">Sponsor</span></button></div>
+  <p id="about-from" class="soft small"></p>
   <p id="about-newer" class="soft" role="status"></p>
-  <div class="links"><button id="about-update">Look for a new version</button><button id="about-close" class="pri">Close</button></div>
+  <div class="links"><button id="about-update" data-t="about.look">Look for a new version</button><button id="about-close" class="pri" data-t="base.close">Close</button></div>
 </dialog>
 <dialog id="update-box" aria-labelledby="update-title">
   <h2 id="update-title"></h2>
   <p id="update-notes"></p>
-  <p><button class="link" data-page="releases">Everything that is new</button></p>
+  <p><button class="link" data-page="releases" data-t="update.all">Everything that is new</button></p>
   <p id="update-state" class="soft num" role="status"></p>
-  <p id="update-error" class="coral" role="alert" hidden><span></span><button class="link" data-page="releases">Download it instead</button></p>
-  <div class="ends"><button id="update-later">Later</button><button id="update-now" class="pri" autofocus></button></div>
+  <p id="update-error" class="coral" role="alert" hidden><span></span><button class="link" data-page="releases" data-t="update.instead">Download it instead</button></p>
+  <div class="ends"><button id="update-later" data-t="update.later">Later</button><button id="update-now" class="pri" autofocus></button></div>
 </dialog>
 
+<script src="words.js"></script>
+<script src="words-en.js"></script>
+<script src="words-es.js"></script>
+<script src="words-fr.js"></script>
 <script src="base.js"></script>
 <script src="picture.js"></script>
 <script src="frames.js"></script>

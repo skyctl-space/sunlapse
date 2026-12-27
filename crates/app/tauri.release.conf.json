@@ -5,6 +5,6 @@
     "externalBin": ["bin/ffmpeg"],
     "resources": { "../../LICENSE": "licences/SunLapse.txt", "licences/ffmpeg.txt": "licences/ffmpeg.txt", "licences/GPL-3.txt": "licences/GPL-3.txt" },
     "macOS": { "signingIdentity": "-", "hardenedRuntime": false },
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "windows": { "nsis": { "installMode": "currentUser", "languages": ["English", "Spanish", "French"] } }
   }
 }

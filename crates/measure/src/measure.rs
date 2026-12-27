@@ -3,6 +3,7 @@
 use crate::scene::{along, between, At, Refusal, Scene, Spot};
 use crate::sky::{half, Body, EARTH_KM};
 use crate::time::Time;
+use crate::Words;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -307,39 +308,41 @@ fn grouped(v: f64) -> String {
 }
 
 /// Rounded to the first digit of its error: 41 837 with an error of 800 is 41 800.
-fn rounded(v: f64, error: f64) -> String {
+fn rounded(v: f64, error: f64, words: &Words) -> String {
     if v < 10.0 && error < 1.0 {
-        return if error < 0.1 { format!("{v:.2}") } else { format!("{v:.1}") };
+        return if error < 0.1 { format!("{v:.2}") } else { format!("{v:.1}") }.replace('.', &words.point);
     }
     let digit = 10f64.powf(error.max(1.0).log10().floor());
     grouped((v / digit).round() * digit)
 }
 
 /// A length, for labels.
-pub fn km(v: f64, error: f64) -> String {
-    format!("{}\u{a0}km", rounded(v, error))
+pub fn km(v: f64, error: f64, words: &Words) -> String {
+    format!("{}\u{a0}km", rounded(v, error, words))
 }
 
-fn degrees(v: f64) -> String {
-    format!("{:.1}°", v.abs())
+fn degrees(v: f64, words: &Words) -> String {
+    format!("{:.1}°", v.abs()).replace('.', &words.point)
 }
 
 impl Value {
     /// What stands beside it in the picture: one or two lines.
-    pub fn label(&self, body: Body) -> Vec<String> {
+    pub fn label(&self, body: Body, words: &Words) -> Vec<String> {
+        let put = |form: &str, v: f64, error: f64| form.replace("{}", &rounded(v, error, words));
         match self {
-            Value::Length { km: v, error } | Value::Height { km: v, error } => vec![km(*v, *error)],
-            Value::Area { km2, error, .. } if body == Body::Moon => vec![format!("{}\u{a0}km²", rounded(*km2, *error))],
+            Value::Length { km: v, error } | Value::Height { km: v, error } => vec![km(*v, *error, words)],
+            Value::Area { km2, error, .. } if body == Body::Moon => vec![put("{}\u{a0}km²", *km2, *error)],
             Value::Area { km2, error, millionths, earths, .. } => {
                 let part = error / km2;
-                vec![format!("{} millionths", rounded(*millionths, millionths * part)), format!("{} Earths", rounded(*earths, earths * part))]
+                vec![put(&words.millionths, *millionths, millionths * part), put(&words.earths, *earths, earths * part)]
             }
             Value::Place { lat, lon, carrington, .. } => {
                 // longitudes grow to the west of the sky: that is west on the Sun, and east on the Moon
-                let ns = if *lat < 0.0 { "S" } else { "N" };
-                let ew = if (*lon < 0.0) == (body == Body::Sun) { "E" } else { "W" };
-                let mut o = vec![format!("{ns}\u{a0}{}  {ew}\u{a0}{}", degrees(*lat), degrees(*lon))];
-                o.extend(carrington.map(|l| format!("L\u{a0}{}", degrees(l))));
+                let [north, east, south, west] = &words.sides;
+                let ns = if *lat < 0.0 { south } else { north };
+                let ew = if (*lon < 0.0) == (body == Body::Sun) { east } else { west };
+                let mut o = vec![format!("{ns}\u{a0}{}  {ew}\u{a0}{}", degrees(*lat, words), degrees(*lon, words))];
+                o.extend(carrington.map(|l| format!("L\u{a0}{}", degrees(l, words))));
                 o
             }
         }
@@ -380,11 +383,15 @@ mod tests {
 
     #[test]
     fn a_value_reads_the_same_at_every_size() {
-        let s = sun();
+        let (s, english) = (sun(), Words::default());
         for what in [What::Height { top: [-0.8, -0.8] }, What::Surface { from: [0.1, 0.1], to: [0.3, 0.2] }, What::Place { at: [0.2, 0.3] }] {
             let v = s.measure(&what).unwrap();
             for times in [0.2, 0.5, 7.0] {
-                assert_eq!(s.cut(300.0, 200.0, times).measure(&what).unwrap().label(Body::Sun), v.label(Body::Sun), "{what:?} {times}");
+                assert_eq!(
+                    s.cut(300.0, 200.0, times).measure(&what).unwrap().label(Body::Sun, &english),
+                    v.label(Body::Sun, &english),
+                    "{what:?} {times}"
+                );
             }
         }
     }
@@ -482,16 +489,19 @@ mod tests {
 
     #[test]
     fn numbers_have_no_more_digits_than_they_deserve() {
-        let t = |v, e| rounded(v, e).replace('\u{202f}', " ");
+        let t = |v, e| rounded(v, e, &Words::default()).replace('\u{202f}', " ");
         assert_eq!(
             (t(41837.0, 803.0), t(1_234_567.0, 12000.0), t(3.456, 0.2), t(0.123, 0.01), t(87.6, 2.0)),
             ("41 800".into(), "1 230 000".into(), "3.5".into(), "0.12".into(), "88".into())
         );
         let v = Value::Place { lat: -18.04, lon: -21.3, carrington: Some(316.1), from_middle: 0.0, error: 0.1 };
-        assert_eq!(v.label(Body::Sun), ["S\u{a0}18.0°  E\u{a0}21.3°", "L\u{a0}316.1°"]);
+        assert_eq!(v.label(Body::Sun, &Words::default()), ["S\u{a0}18.0°  E\u{a0}21.3°", "L\u{a0}316.1°"]);
+        let french = Words { sides: ["N", "E", "S", "O"].map(String::from), earths: "{} × la Terre".into(), point: ",".into(), ..Words::default() };
+        let v = Value::Place { lat: 17.0, lon: 21.3, carrington: None, from_middle: 0.0, error: 0.1 };
+        assert_eq!(v.label(Body::Sun, &french), ["N\u{a0}17,0°  O\u{a0}21,3°"]);
         // on the Moon east is where Mare Crisium is, and the longitudes grow there
         let v = Value::Place { lat: 17.0, lon: 59.0, carrington: None, from_middle: 0.0, error: 0.1 };
-        assert_eq!(v.label(Body::Moon), ["N\u{a0}17.0°  E\u{a0}59.0°"]);
+        assert_eq!(v.label(Body::Moon, &Words::default()), ["N\u{a0}17.0°  E\u{a0}59.0°"]);
     }
 
     #[test]

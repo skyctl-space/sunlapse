@@ -205,7 +205,12 @@ pub type Say<'a> = &'a (dyn Fn(&str, f64) + Sync);
 
 /// `40 %`, or `40 % in patches`
 pub fn name_of(how: How) -> String {
-    format!("{:.0} %{}", how.keep * 100.0, if how.patches { " in patches" } else { "" })
+    let part = how.keep * 100.0;
+    if how.patches {
+        format!("{part:.0} % in patches")
+    } else {
+        format!("{part:.0} %")
+    }
 }
 
 /// The name for the stacks. It is short enough that the name of the day still has all of it, also with a number behind it.

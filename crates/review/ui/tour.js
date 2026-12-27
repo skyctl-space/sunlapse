@@ -2,18 +2,18 @@
 // What is what: the buttons of a station that matter, in the order in which one uses them, and the way to the video in four pictures.
 const seenBy = q => [...document.querySelectorAll(q)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
 const byId = id => { const e = named(id); return e ? [e] : []; };
-const onAhead = () => { const f = onward(); return f && [() => seenBy('#then .ahead'), f.id === 'next' ? `The bright button always leads on. Here it takes you to ${STATION[f.to]}.` : f.id === 'run' ? s.video ? 'This brings your changes into the video. Only what they need is made again.' : 'This makes everything in one go. Nothing is made before you press it.' : 'This is what is being made now. You can stop it, and go on later.', f.to ?? 'done']; };
-const wayBack = () => { const to = backward(); return to && [() => seenBy('#back .back'), 'This leads back. Nothing is lost by it.', to]; };
+const onAhead = () => { const f = onward(); return f && [() => seenBy('#then .ahead'), f.id === 'next' ? tr('tour.ahead.next', { station: STATION[f.to] }) : f.id === 'run' ? s.video ? tr('tour.ahead.update') : tr('tour.ahead.make') : tr('tour.ahead.busy'), f.to ?? 'done']; };
+const wayBack = () => { const to = backward(); return to && [() => seenBy('#back .back'), tr('tour.back'), to]; };
 /** For each station what is pointed at: [where it is, what it does, whose color if not that of the station]. */
 const TOUR = {
-  stacks: () => [[() => seenBy('.ways'), 'The same moment, stacked in different ways. Click on the one that you like best.'], [() => seenBy('#panel .three'), 'Compare them on other videos of the night, too.'], onAhead()],
-  frames: () => [[() => seenBy('#play, #time'), 'Play your day. Drag along the line to go to any moment.'], [() => seenBy('#problem, #leave'), 'Go to the next poor frame, and leave it out. Press the same button again to take it back.'],
-    [() => seenBy('#panel .group').slice(0, 1), those(rejected).length ? 'These are out already, with the reason. A click shows one, and “Take back” brings it in again.' : 'Here you see what SunLapse found out about your day.'], onAhead()],
-  look: () => [[() => seenBy('.looks'), 'Begin with the look that you like best.'], [() => seenBy('#panel .slide'), 'Then move the sliders. The picture follows at once.'], [() => seenBy('#panel .three'), 'Is it good on a sharp and on a poor frame? Then it is good for all.'],
-    [() => seenBy('#tools > *'), 'Look closer, compare, or measure how large something is.', 'tools'], wayBack(), onAhead()],
-  video: () => [[() => seenBy('#panel .pace'), 'How fast the day goes by. Press play to see it.'], [() => seenBy('#panel .copy'), 'Tick the copies that you want, for a phone or a post. The full video is always made.'], wayBack(), onAhead()],
-  done: () => [[() => seenBy('#panel .file').slice(0, 1), 'Your video is a file. Show it, play it, or send it to somebody.'], [() => seenBy('#panel .links'), 'More that you can do with it, whenever you like.'],
-    [() => seenBy('#path .st').slice(0, -1), 'To change something, go back to any of these. The video stays as it is until you update it.'], onAhead()],
+  stacks: () => [[() => seenBy('.ways'), tr('tour.stacks.ways')], [() => seenBy('#panel .three'), tr('tour.stacks.others')], onAhead()],
+  frames: () => [[() => seenBy('#play, #time'), tr('tour.frames.play')], [() => seenBy('#problem, #leave'), tr('tour.frames.problem')],
+    [() => seenBy('#panel .group').slice(0, 1), those(rejected).length ? tr('tour.frames.out') : tr('tour.frames.found')], onAhead()],
+  look: () => [[() => seenBy('.looks'), tr('tour.look.looks')], [() => seenBy('#panel .slide'), tr('tour.look.sliders')], [() => seenBy('#panel .three'), tr('tour.look.check')],
+    [() => seenBy('#tools > *'), tr('tour.look.tools'), 'tools'], wayBack(), onAhead()],
+  video: () => [[() => seenBy('#panel .pace'), tr('tour.video.pace')], [() => seenBy('#panel .copy'), tr('tour.video.copies')], wayBack(), onAhead()],
+  done: () => [[() => seenBy('#panel .file').slice(0, 1), tr('tour.done.file')], [() => seenBy('#panel .links'), tr('tour.done.more')],
+    [() => seenBy('#path .st').slice(0, -1), tr('tour.done.back')], onAhead()],
 };
 const NS = 'http://www.w3.org/2000/svg', drawn2 = (tag, props) => { const e = document.createElementNS(NS, tag); for (const k in props) e.setAttribute(k, props[k]); return e; };
 /** The box around some elements, as far as it can be seen. */
@@ -33,7 +33,7 @@ function pointAt() {
   svg.append(mask, drawn2('rect', { class: 'dim', width: W, height: H, mask: 'url(#open-to-see)' }));
   items.forEach((i, k) => lines.append(drawn2('path', { class: 'ring', d: holes[k], 'data-station': i.of })));
   const notes = items.map((i, k) => el('li', { className: 'say', data: { station: i.of } }, el('i', { className: 'nr', textContent: k + 1 }), el('span', { textContent: i.words })));
-  const head = el('div', { className: 'what', data: { station: tab } }, el('h2', {}, el('i', { className: 'nr', textContent: stations().indexOf(tab) + 1 }), STATION[tab]), el('p', { textContent: 'What is what here, in the order you need it.' }), el('button', { className: 'got', textContent: 'Got it', autofocus: true }));
+  const head = el('div', { className: 'what', data: { station: tab } }, el('h2', {}, el('i', { className: 'nr', textContent: stations().indexOf(tab) + 1 }), STATION[tab]), el('p', { textContent: tr('tour.what') }), el('button', { className: 'got', textContent: tr('tour.got'), autofocus: true }));
   svg.append(lines); box.replaceChildren(svg, head, el('ol', {}, notes)); head.style.left = `${st.left + 22}px`;
   // the column beside the panel holds what is in the panel and the way on; the others are right at their place
   const wide = notes[0]?.offsetWidth ?? 0, aside = $('tools').getBoundingClientRect(), beside = aside.left - wide - 34, room = beside > 2 * 10 + wide, column = [], put = (i, x, y) => { i.x = clamp(x, 10, W - wide - 10); i.y = y; };
@@ -80,8 +80,8 @@ function meet() {
 }
 
 // ---- the way to the video -------------------------------------------------------------------------------------------------------------
-const WAY = [['frames', 'Watch your day as a small draft. Leave out what disturbs you.', '<path class="b" d="M8 14h28v36H8zM46 14h28v36H46zM84 14h28v36H84z"/><circle class="w" cx="22" cy="32" r="8"/><circle class="w" cx="98" cy="32" r="8"/><path class="x" d="m51 22 18 20M69 22 51 42"/>'],
-  ['look', 'Click on the look you like, then move the sliders.', '<circle class="b" cx="38" cy="32" r="21"/><path class="w" d="M38 11a21 21 0 0 1 0 42z"/><path class="t" d="M72 20h40M72 32h40M72 44h40"/><circle class="b" cx="98" cy="20" r="5"/><circle class="b" cx="83" cy="32" r="5"/><circle class="b" cx="92" cy="44" r="5"/>'],
-  ['video', 'Choose the speed, and copies for a phone or a post.', '<rect class="b" x="8" y="13" width="58" height="38" rx="4"/><rect class="w" x="76" y="9" width="24" height="46" rx="5"/><circle class="w" cx="37" cy="32" r="10"/><circle class="b" cx="88" cy="32" r="7"/>'],
-  ['done', 'Press “Make the video”, and have a coffee. Then show it to somebody.', '<circle class="b" cx="60" cy="32" r="20"/><path class="t" d="M60 3v4M60 57v4M31 32h-4M93 32h-4M39.500 11.500l2.800 2.800M77.700 49.700l2.800 2.800M80.500 11.500l-2.800 2.800M42.300 49.700l-2.800 2.800"/><path class="w" d="M54 22v20l17-10z"/>']];
+const WAY = [['frames', tr('tour.way.frames'), '<path class="b" d="M8 14h28v36H8zM46 14h28v36H46zM84 14h28v36H84z"/><circle class="w" cx="22" cy="32" r="8"/><circle class="w" cx="98" cy="32" r="8"/><path class="x" d="m51 22 18 20M69 22 51 42"/>'],
+  ['look', tr('tour.way.look'), '<circle class="b" cx="38" cy="32" r="21"/><path class="w" d="M38 11a21 21 0 0 1 0 42z"/><path class="t" d="M72 20h40M72 32h40M72 44h40"/><circle class="b" cx="98" cy="20" r="5"/><circle class="b" cx="83" cy="32" r="5"/><circle class="b" cx="92" cy="44" r="5"/>'],
+  ['video', tr('tour.way.video'), '<rect class="b" x="8" y="13" width="58" height="38" rx="4"/><rect class="w" x="76" y="9" width="24" height="46" rx="5"/><circle class="w" cx="37" cy="32" r="10"/><circle class="b" cx="88" cy="32" r="7"/>'],
+  ['done', tr('tour.way.done'), '<circle class="b" cx="60" cy="32" r="20"/><path class="t" d="M60 3v4M60 57v4M31 32h-4M93 32h-4M39.500 11.500l2.800 2.800M77.700 49.700l2.800 2.800M80.500 11.500l-2.800 2.800M42.300 49.700l-2.800 2.800"/><path class="w" d="M54 22v20l17-10z"/>']];
 const wayThere = () => el('ol', { className: 'way' }, WAY.map(([id, words, art], i) => { const v = drawn2('svg', { viewBox: '0 0 120 64', 'aria-hidden': 'true' }); v.innerHTML = art; return el('li', { data: { station: id } }, v, el('h3', {}, el('i', { className: 'nr', textContent: i + 1 }), STATION[id]), text(words)); }));

@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use sunlapse_core::folder::is_day;
 use sunlapse_core::session::Session;
 use sunlapse_core::subject::Subject;
 
@@ -74,11 +75,14 @@ fn text(s: &Session, how: &Export, fps: f64) -> String {
         .map(|(f, t)| if inside(&f.name) { json!([t, (part(f.quality.sharp) * 100.0).round() / 100.0]) } else { json!([t]) })
         .collect();
     let flips: Vec<u32> = (s.frames.windows(2).zip(&times[1..])).filter(|(f, _)| f[0].rotate != f[1].rotate).map(|(_, t)| *t).collect();
+    let title = how.page.as_ref().map(|p| p.title.trim()).filter(|t| !t.is_empty());
+    // without a title of the user's the page writes its own, in the language of whoever looks at it
+    let of = title.is_none().then_some(&s.date).filter(|d| is_day(d)).map(|d| json!([s.subject, d]));
     // it is inside of a script, which must not end early
-    let data = json!({ "fps": fps, "clock": !s.is_numbered(), "zone": zone, "midnight": midnight, "all": all, "flips": flips })
+    let data = json!({ "fps": fps, "clock": !s.is_numbered(), "zone": zone, "midnight": midnight, "of": of, "all": all, "flips": flips })
         .to_string()
         .replace('<', "\\u003c");
-    let title = how.page.as_ref().map(|p| p.title.trim()).filter(|t| !t.is_empty()).map_or_else(|| title(s), str::to_string);
+    let title = title.map_or_else(|| self::title(s), str::to_string);
     let shape = format!("{:.4}", how.width as f64 / how.height as f64);
     // the title is last, so that nothing in it is taken for a place to fill in
     PAGE.replace("{{SHAPE}}", &shape).replace("{{DATA}}", &data).replace("{{TITLE}}", &escaped(&title))
@@ -162,10 +166,14 @@ mod tests {
         let text = |s: &Session, zone: Option<&str>| {
             text(s, &Export { page: Some(Page { zone: zone.map(str::to_string), ..Page::default() }), ..Export::default() }, 24.0)
         };
-        assert!(text(&s, None).contains(r#""midnight":null,"zone":null"#));
+        assert!(text(&s, None).contains(r#""midnight":null,"of":["sun","2026-12-24"],"zone":null"#));
         // 05:59:50 in UTC, and nothing of the time at the place
         let t = text(&s, Some("Europe/Madrid"));
-        assert!(t.contains(r#""all":[[21590,1.0],[21610,1.0]]"#) && t.contains(r#""midnight":1798156800,"zone":"Europe/Madrid""#), "{t}");
+        assert!(
+            t.contains(r#""all":[[21590,1.0],[21610,1.0]]"#)
+                && t.contains(r#""midnight":1798156800,"of":["sun","2026-12-24"],"zone":"Europe/Madrid""#),
+            "{t}"
+        );
         s.pictures = Some(Pictures { by: Sort::Clock, can: vec![], day: None });
         assert!(text(&s, Some("Europe/Madrid")).contains(r#""zone":null"#));
         let bad = |z: &str| Export { page: Some(Page { zone: Some(z.into()), ..Page::default() }), ..Export::default() }.check().is_err();

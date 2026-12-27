@@ -4,8 +4,10 @@
 const $ = id => document.getElementById(id), all = q => [...document.querySelectorAll(q)];
 const tauri = window.__TAURI__;
 const MAC = /Mac/.test(navigator.platform), WIN = /^Win/.test(navigator.platform), CMD = MAC ? 'Cmd' : 'Ctrl';
-const FILES = MAC ? 'Finder' : WIN ? 'Explorer' : 'the file manager', BIN = WIN ? 'Recycle Bin' : 'Trash';
+const OS = MAC ? 'mac' : WIN ? 'win' : 'linux', BIN = tr(WIN ? 'base.bin.win' : 'base.bin');
 const calm = matchMedia('(prefers-reduced-motion: reduce)'); // nothing moves by itself then
+
+translatePage();
 
 // ---- the state of the window -----------------------------------------------------------------------------------------------------
 let s = null;            // the day as the Rust side describes it, or null while there is only the list of days
@@ -28,9 +30,9 @@ async function call(name, args = {}) {
   if (!r.ok) throw await r.text();
   return r.json();
 }
-function shell(name, args) { if (!tauri) throw 'Only the app can do this'; return tauri.core.invoke(name, args); }
+function shell(name, args) { if (!tauri) throw tr('base.onlyApp'); return tauri.core.invoke(name, args); }
 const pictures = tauri ? tauri.core.convertFileSrc('', 'frame') : '/frame/';
-const wordsOf = e => { const t = String(e?.message || e); return big(t) + (/[.?!]$/.test(t) ? '' : '.'); };
+const wordsOf = e => { const t = fromRust(String(e?.message || e)); return big(t) + (/[.?!]$/.test(t) ? '' : '.'); };
 function fail(e) { $('error').hidden = false; $('error').firstElementChild.textContent = wordsOf(e); }
 const attempt = f => async (...a) => { try { $('error').hidden = true; return await f(...a); } catch (e) { fail(e); } };
 async function change(name, args) { turn++; const v = await call(name, { date: s.date, ...args }); turn++; take(v); return v; }
@@ -48,36 +50,36 @@ function keep(key, value) {
 }
 
 // ---- words -----------------------------------------------------------------------------------------------------------------------
-const time = c => c.length === 6 ? `${c.slice(0, 2)}:${c.slice(2, 4)}:${c.slice(4)}` : `No. ${c}`; // pictures without times are numbered
-const short = c => c.length === 6 ? `${c.slice(0, 2)}:${c.slice(2, 4)}` : `No. ${c}`;
-const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const listed = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
+const time = c => c.length === 6 ? `${c.slice(0, 2)}:${c.slice(2, 4)}:${c.slice(4)}` : tr('base.number', { c }); // pictures without times are numbered
+const short = c => c.length === 6 ? `${c.slice(0, 2)}:${c.slice(2, 4)}` : tr('base.number', { c });
+/** So many of something: `count(3, 'picture')` has its words in `count.picture_one` and `count.picture_other`. */
+const count = (n, what) => tr('count.' + what, { n });
 const big = t => t ? t[0].toUpperCase() + t.slice(1) : '';
 const lower = t => t ? t[0].toLowerCase() + t.slice(1) : '';
 const nameOf = path => path.split(/[\\/]/).pop();
 const isDate = d => /^\d{4}-\d\d-\d\d$/.test(d);
-const day = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-const shortDay = d => isDate(d) ? new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : d;
+const day = d => new Date(d + 'T12:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
+const shortDay = d => isDate(d) ? new Date(d + 'T12:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : d;
 function when(t, words) {
-  const d = new Date(t * 1000), hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (d.toDateString() === new Date().toDateString()) return words ? `today at ${hm}` : hm;
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: words ? 'long' : 'short' }) + (words ? ' at ' : ' ') + hm;
+  const d = new Date(t * 1000), hm = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return words ? tr('base.today', { time: hm }) : hm;
+  const day = d.toLocaleDateString(LOCALE, { day: 'numeric', month: words ? 'long' : 'short' }); return words ? tr('base.dayAt', { day, time: hm }) : `${day} ${hm}`;
 }
 /** A length of time as one says it: a few seconds, 45 s, 3½ min. */
 function lasting(t) {
-  if (t < 8) return 'a few seconds';
-  if (t < 57) return `${Math.max(10, Math.round(t / 5) * 5)} s`;
-  if (t >= 5700) return `${(t / 3600).toFixed(1)} hours`;
-  if (t >= 570) return `${Math.round(t / 60)} min`;
-  const half = Math.round(t / 30), whole = half >> 1; return `${whole || ''}${half & 1 ? '½' : ''} min`;
+  if (t < 8) return tr('base.fewSeconds');
+  if (t < 57) return tr('base.s', { x: Math.max(10, Math.round(t / 5) * 5) });
+  if (t >= 5700) return tr('base.hours', { x: num(t / 3600, 1) });
+  if (t >= 570) return tr('base.min', { x: Math.round(t / 60) });
+  const half = Math.round(t / 30), whole = half >> 1; return tr('base.min', { x: `${whole || ''}${half & 1 ? '½' : ''}` });
 }
-const about = t => t < 8 ? 'a few seconds' : `about ${lasting(t)}`;
+const about = t => t < 8 ? tr('base.fewSeconds') : tr('base.about', { time: lasting(t) });
 /** The same where there is less room. */
-const seconds = t => t < 1.5 ? '1 s' : t < 8 ? `${Math.round(t)} s` : lasting(t);
+const seconds = t => t < 8 ? tr('base.s', { x: Math.max(1, Math.round(t)) }) : lasting(t);
 /** The length of a video. */
-const lengthOf = t => `${t < 9.95 ? +t.toFixed(1) : Math.round(t)} s`;
+const lengthOf = t => tr('base.s', { x: t < 9.95 ? +t.toFixed(1) : Math.round(t) });
 // a number and its unit are never on two lines
-const bytes = b => (b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : b >= 1e11 ? `${Math.round(b / 1e9)} GB` : b >= 9.5e8 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : 'less than 1 MB').replace(/ (?=.B$)/, '\u00a0');
+const bytes = b => (b >= 1e12 ? tr('base.tb', { x: num(b / 1e12, 1) }) : b >= 1e11 ? tr('base.gb', { x: Math.round(b / 1e9) }) : b >= 9.5e8 ? tr('base.gb', { x: num(b / 1e9, 1) }) : b >= 1e6 ? tr('base.mb', { x: Math.round(b / 1e6) }) : tr('base.lessMb')).replace(/ (?=.[Bo]$)/, '\u00a0');
 const sized = (w, h) => `${w}\u00a0×\u00a0${h}`, pixels = z => sized(Math.floor(z.w), Math.floor(z.h));
 /** What one picture of the day is made from: a stack, or a video that is not stacked yet. */
 const word = () => s.videos?.new ? 'video' : 'frame';
@@ -118,7 +120,7 @@ const pickPath = (what, title) => tauri ? shell('choose_path', { what, title }) 
 
 // ---- a question or a hint over the window ------------------------------------------------------------------------------------------
 /** Opens a small window. Each button is [text, what it does, more]; what it does may return true to leave it open. */
-function sheet(title, body, buttons = [['Close', null, { className: 'pri' }]], cls = '') {
+function sheet(title, body, buttons = [[tr('base.close'), null, { className: 'pri' }]], cls = '') {
   const d = $('sheet'); d.className = cls; $('sheet-title').textContent = title; $('sheet-error').hidden = true;
   $('sheet-body').replaceChildren(...body.flat(9).filter(Boolean));
   d.querySelector('.ends').replaceChildren(...buttons.map(([textContent, run, more]) => el('button', { ...more, onclick: async () => {

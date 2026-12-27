@@ -1,7 +1,7 @@
 'use strict';
 // The picture: which one is shown, where it comes from, and how it is drawn. While something moves it is the draft, which is there at once;
 // as soon as the hand is still, the frame with every pixel takes its place. Both have the same cut, so nothing jumps.
-const SHOWS = { processed: 'finished', calibrated: 'without color', aligned: 'only aligned', stack: 'as recorded', faint: 'faint smudges' };
+const SHOWS = Object.fromEntries(['processed', 'calibrated', 'aligned', 'stack', 'faint'].map(x => [x, tr('picture.show.' + x)]));
 let showing = 'processed';                                 // which step of the frames; "faint" is the recorded one with more contrast
 let compare = 'new', holding = false;                      // the look of the video beside the present one: old, split or new
 let shown = 'both';                                        // the disc or what is outside, alone, while one adjusts it
@@ -109,7 +109,7 @@ function blob(p) {
   if (!c.blobs.has(p.key)) {
     const slow = AbortSignal.timeout(p.live ? 60000 : 15000), get = async u => { const r = await fetch(u, { signal: slow }); if (!r.ok) throw await r.text(); return r.blob(); };
     const b = (p.live ? call('live', p.live).then(v => { if (v.given_up) throw GIVEN_UP; if (!p.live.area) learn(p, v); return get(address(p.i, 'live', v.id)).then(b => Object.assign(b, { area: v.area })); }) : get(p.url))
-      .catch(e => { throw slow.aborted ? 'The picture does not arrive. Is the drive it is on connected and awake?' : e; });
+      .catch(e => { throw slow.aborted ? tr('picture.late') : e; });
     b.catch(() => c.blobs.delete(p.key));
     c.blobs.set(p.key, b); drop(c.blobs, c.keep[0]);
   }
@@ -259,7 +259,7 @@ function paint() {
 function see() {
   if (!s) return;
   const box = $('see'), d = present(), f = s.frames[at], p = drawn?.main, points = measuring && !cannot(); box.hidden = !p || cropping() || points && (!tool || tool === 'north'); $('wait').hidden = !!p;
-  if (!p) return waiting('Making a small draft', d?.part);
+  if (!p) return waiting(tr('picture.making'), d?.part);
   if (box.hidden) return;
   const night = s.videos?.new, own = p.kind === 'draft' || p.kind === 'live' && !p.large, old = mode(at) === 'old';
   // of a video there may be a few pictures laid on each other, a stack made in another way for the video that is there, or one made for trying
@@ -268,22 +268,22 @@ function see() {
   const late = night && !own && isStacked(p.i) && (rough || coming && coming !== drawn.sign);
   let kind = own || waits ? 'draft' : 'full', a, b;
   if (points) [kind, a, b] = ['full', ...toolSays()];
-  else if (tab === 'done') [a, b] = ['The finished video', behind() ? 'Your latest changes are not in it.' : 'Every frame, as it is in the file.'];
-  else if (rejected(f) && !playing) [kind, a, b] = ['out', `Left out: ${lower(cause(f))}`, showing === 'faint' ? 'As it was recorded, with more contrast.' : 'As it was recorded.'];
-  else if (!f.verdict.keep && !playing) [kind, a, b] = ['out', 'Left out by you', 'The video goes on without it.'];
-  else if (showing === 'faint') [a, b] = ['Faint tiles and smudges', 'As it was recorded, with much more contrast.'];
-  else if (showing === 'stack') [a, b] = ['As it was recorded', night ? 'A few pictures of this video.' : 'The stack, before anything is done to it.'];
-  else if (p.kind === 'filed') [a, b] = coming ? ['As it is in the video', 'One moment…'] : ['The finished picture', night ? 'The video of this frame is not there.' : 'The stack of this frame is not there.'];
-  else if (p.kind === 'recorded') [a, b] = ['As it was recorded', 'More could not be made of this frame.'];
-  else if (old) [a, b] = ['As it is in the video', own ? 'Draft, small and quick.' : 'Every pixel, with the look of the video.'];
-  else if (partly() && !playing) [a, b] = [shown === 'disc' ? 'Only the disc' : 'Only what is outside', 'To adjust it. The video has both.'];
-  else if (withPixInsight(look) && p.kind !== 'tried') [a, b] = [look.color.pixinsight.alone ? 'The color is a stand-in' : 'Still without PixInsight', `PixInsight ${look.color.pixinsight.alone ? 'colors it' : 'does its part'} when the video is made.${playing ? '' : ' Try it on this frame in the panel.'}`];
-  else if (own && d?.running && !waits && !unsaved) [a, b] = [`Draft, ${Math.round(d.part * 100)} % ready`, 'It plays already, a little rougher.'];
-  else if (own) [a, b] = rough ? ['Rough draft, a few pictures of each', byItself() ? 'Shows motion and bad videos. Stop to see one stacked.' : 'Shows motion and bad videos.'] : waits ? ['Every pixel…', 'It comes in a moment.'] : ['Draft, small and quick', playing ? 'Shows motion, clouds, edges, color. Stop to see every pixel.' : 'Every pixel comes in a moment.'];
-  else if (night && !isStacked(p.i)) [a, b] = [now ? 'Stacking this one video…' : rough ? 'Rough, a few pictures of this video' : 'With the stack of the video', now ? `About ${seconds(s.videos.seconds_each)}. ${rough ? 'This is the rough one.' : 'This one has the old way.'}` : rough ? 'All of it is stacked when the video is made.' : 'The new way comes when the video is made.'];
-  else if (late) [a, b] = [rough ? 'Rough, a few pictures of this video' : 'With the stack from before', 'The new stack is ready. One moment…'];
-  else if (drawn.over && !night) [a, b] = ['What you see, every pixel', 'The rest of the picture follows when you pause.'];
-  else [a, b] = night && s.frames[p.i].rough ? ['Trial stack of this video, every pixel', 'Judge detail and grain here. Play shows the motion.'] : [p.kind === 'tried' ? 'This frame, colored by PixInsight' : 'This frame, every pixel', showing === 'processed' ? 'As it will be in the video. Play shows the motion.' : `${big(SHOWS[showing])}. The video gets all steps.`];
+  else if (tab === 'done') [a, b] = [tr('picture.done'), tr(behind() ? 'picture.done.behind' : 'picture.done.is')];
+  else if (rejected(f) && !playing) [kind, a, b] = ['out', tr('picture.out', { why: lower(cause(f)) }), tr(showing === 'faint' ? 'picture.out.contrast' : 'picture.out.is')];
+  else if (!f.verdict.keep && !playing) [kind, a, b] = ['out', tr('picture.byYou'), tr('picture.byYou.is')];
+  else if (showing === 'faint') [a, b] = [tr('picture.faint'), tr('picture.faint.is')];
+  else if (showing === 'stack') [a, b] = [tr('picture.recorded'), tr(night ? 'picture.recorded.video' : 'picture.recorded.stack')];
+  else if (p.kind === 'filed') [a, b] = coming ? [tr('picture.old'), tr('picture.moment')] : [tr('picture.filed'), tr(night ? 'picture.filed.noVideo' : 'picture.filed.noStack')];
+  else if (p.kind === 'recorded') [a, b] = [tr('picture.recorded'), tr('picture.recorded.only')];
+  else if (old) [a, b] = [tr('picture.old'), tr(own ? 'picture.old.draft' : 'picture.old.full')];
+  else if (partly() && !playing) [a, b] = [tr(shown === 'disc' ? 'picture.disc' : 'picture.outside'), tr('picture.partly')];
+  else if (withPixInsight(look) && p.kind !== 'tried') [a, b] = [tr(look.color.pixinsight.alone ? 'picture.pixinsight.standIn' : 'picture.pixinsight.without'), [tr(look.color.pixinsight.alone ? 'picture.pixinsight.colors' : 'picture.pixinsight.does'), !playing && tr('picture.pixinsight.try')].filter(Boolean).join(' ')];
+  else if (own && d?.running && !waits && !unsaved) [a, b] = [tr('picture.draft.part', { x: Math.round(d.part * 100) }), tr('picture.draft.plays')];
+  else if (own) [a, b] = rough ? [tr('picture.roughDraft'), tr(byItself() ? 'picture.roughDraft.stop' : 'picture.roughDraft.is')] : waits ? [tr('picture.waits'), tr('picture.waits.is')] : [tr('picture.draft'), tr(playing ? 'picture.draft.playing' : 'picture.draft.still')];
+  else if (night && !isStacked(p.i)) [a, b] = now ? [tr('picture.stacking'), tr(rough ? 'picture.stacking.rough' : 'picture.stacking.old', { time: seconds(s.videos.seconds_each) })] : rough ? [tr('picture.rough'), tr('picture.rough.later')] : [tr('picture.oldWay'), tr('picture.oldWay.later')];
+  else if (late) [a, b] = [tr(rough ? 'picture.rough' : 'picture.before'), tr('picture.stackReady')];
+  else if (drawn.over && !night) [a, b] = [tr('picture.seen'), tr('picture.seen.rest')];
+  else [a, b] = night && s.frames[p.i].rough ? [tr('picture.trial'), tr('picture.trial.is')] : [tr(p.kind === 'tried' ? 'picture.colored' : 'picture.full'), showing === 'processed' ? tr('picture.full.is') : tr('picture.step.' + showing)];
   box.dataset.kind = kind; if (box.dataset.sign === a + b) return;
   box.dataset.sign = a + b; box.replaceChildren(el('b', { textContent: a }), el('span', { textContent: b }));
 }
@@ -298,19 +298,19 @@ const nowAt = () => drawn && ready(drawn) ? place(drawn)[2] / widthOf(drawn) : 1
 function tools() {
   const box = $('tools'), cut = cropping(), done = tab === 'done', two = comparable(at) && !measuring, f = s.frames[at], can = !measuring && (!done || f.in_video), ruler = !measuring && !!s.overlay && (done || tab === 'look'), has = ruler && !isBlank(laid), hides = mem.glass === false, stack = !measuring && couldTry();
   fillIn(box, JSON.stringify([two, cut, done, !!zoom, can, measuring, ruler, has, hides, stack, s.editor]), () => cut ? [] : [
-    two && el('div', { id: 'compare', className: 'seg', role: 'group', aria: { label: 'Compare with the video' } }, [['old', 'Old', 'As it is in the video (hold B)'], ['split', 'Split', 'Old on the left, new on the right, with a line to drag'], ['new', 'New', 'With your changes']]
+    two && el('div', { id: 'compare', className: 'seg', role: 'group', aria: { label: tr('picture.compare') } }, [['old', tr('picture.compare.old'), tr('picture.compare.old.hint')], ['split', tr('picture.compare.split'), tr('picture.compare.split.hint')], ['new', tr('picture.compare.new'), tr('picture.compare.new.hint')]]
       .map(([v, textContent, title]) => el('button', { textContent, title, data: { v, id: 'compare ' + v }, onclick: () => { compare = v; tools(); show(); draft(); } }))),
-    zoom && el('div', { id: 'size', className: 'seg', role: 'group', aria: { label: 'Size' } }, el('button', { title: 'Smaller (−)', aria: { label: 'Smaller' }, data: { id: 'smaller' }, onclick: () => closer(.8) }, icon('minus')), el('button', { id: 'zoom-now', className: 'num', title: 'Every pixel', data: { id: 'pixels' }, onclick: () => zoomTo(1) }), el('button', { title: 'Larger (+)', aria: { label: 'Larger' }, data: { id: 'larger' }, onclick: () => closer(1.25) }, icon('plus'))),
-    el('button', { title: zoom ? 'Z, or double-click the picture' : 'Every pixel, at the same place in all frames (Z, or double-click the picture)', data: { id: 'zoom' }, onclick: () => zoomTo(zoom ? 0 : 1) }, icon('zoom'), zoom ? 'Whole picture' : 'Closer'),
-    !done && !measuring && el('select', { id: 'show-as', aria: { label: 'What the picture shows' }, data: { id: 'show' }, onchange: e => showAs(e.target.value) }, Object.entries(SHOWS).map(([value, t]) => el('option', { value, textContent: 'Show ' + t }))),
-    stack && el('button', { title: `Shows this video as it will be in the timelapse. It takes ${about(s.videos.seconds_each)}`, data: { id: 'stack this' }, onclick: stackThis }, icon('plus'), 'Stack this video'),
-    can && el('button', { title: `${s.editor ? `Opens this frame in ${s.editor}, or saves it` : 'Saves this frame'} as a file with its full depth. It needs no video`, data: { id: 'one' }, onclick: () => oneFrame() }, icon('out'), el('span', { className: 'cut', textContent: s.editor ? `Frame to ${s.editor}…` : 'Save this frame…' })),
-    ruler && el('div', { className: 'both' }, el('button', { title: 'The Earth for scale, heights, distances and places (M)', data: { id: 'measure' }, onclick: () => measure(true) }, icon('ruler'), 'Measure'),
-      has && el('button', { title: hides ? 'Show the measurements' : 'Hide the measurements', aria: { label: hides ? 'Show the measurements' : 'Hide the measurements' }, data: { id: 'glass' }, onclick: () => { keep('glass', hides); tools(); paint(); } }, icon(hides ? 'closed' : 'eye'))),
+    zoom && el('div', { id: 'size', className: 'seg', role: 'group', aria: { label: tr('picture.size') } }, el('button', { title: tr('picture.smaller.hint'), aria: { label: tr('picture.smaller') }, data: { id: 'smaller' }, onclick: () => closer(.8) }, icon('minus')), el('button', { id: 'zoom-now', className: 'num', title: tr('picture.pixels'), data: { id: 'pixels' }, onclick: () => zoomTo(1) }), el('button', { title: tr('picture.larger.hint'), aria: { label: tr('picture.larger') }, data: { id: 'larger' }, onclick: () => closer(1.25) }, icon('plus'))),
+    el('button', { title: tr(zoom ? 'picture.whole.hint' : 'picture.closer.hint'), data: { id: 'zoom' }, onclick: () => zoomTo(zoom ? 0 : 1) }, icon('zoom'), tr(zoom ? 'picture.whole' : 'picture.closer')),
+    !done && !measuring && el('select', { id: 'show-as', aria: { label: tr('picture.show') }, data: { id: 'show' }, onchange: e => showAs(e.target.value) }, Object.entries(SHOWS).map(([value, t]) => el('option', { value, textContent: t }))),
+    stack && el('button', { title: tr('picture.stackThis.hint', { time: about(s.videos.seconds_each) }), data: { id: 'stack this' }, onclick: stackThis }, icon('plus'), tr('picture.stackThis')),
+    can && el('button', { title: s.editor ? tr('picture.one.editor.hint', { name: s.editor }) : tr('picture.one.hint'), data: { id: 'one' }, onclick: () => oneFrame() }, icon('out'), el('span', { className: 'cut', textContent: s.editor ? tr('picture.one.editor', { name: s.editor }) : tr('picture.one') })),
+    ruler && el('div', { className: 'both' }, el('button', { title: tr('picture.measure.hint'), data: { id: 'measure' }, onclick: () => measure(true) }, icon('ruler'), tr('picture.measure')),
+      has && el('button', { title: tr(hides ? 'picture.glass.show' : 'picture.glass.hide'), aria: { label: tr(hides ? 'picture.glass.show' : 'picture.glass.hide') }, data: { id: 'glass' }, onclick: () => { keep('glass', hides); tools(); paint(); } }, icon(hides ? 'closed' : 'eye'))),
   ]);
   for (const b of all('#compare button')) b.setAttribute('aria-pressed', b.dataset.v === mode(at));
   if ($('show-as')) $('show-as').value = showing;
-  if ($('zoom-now')) $('zoom-now').textContent = `${Math.round(zoom * 100)} %`;
+  if ($('zoom-now')) $('zoom-now').textContent = tr('picture.percent', { x: Math.round(zoom * 100) });
 }
 function showAs(v) { showing = v; if (playing) play(false); refresh(); draft(); }
 
@@ -319,7 +319,7 @@ let playList = null, filling = 0;
 function play(on) {
   const order = on && s ? reel() : [];
   playing = order.length > 1; playList = order; roll = false;
-  $('play').classList.toggle('on', playing); $('play').setAttribute('aria-label', playing ? 'Stop' : 'Play');
+  $('play').classList.toggle('on', playing); $('play').setAttribute('aria-label', tr(playing ? 'picture.stop' : 'page.play'));
   if (!playing) { refresh(); return; }
   from = null; toast(); clearTimeout(still); coming = ''; waits = false; if (tab === 'done') fill(); refresh();
   let due = performance.now(), n = Math.max(0, order.findIndex(i => i >= at));

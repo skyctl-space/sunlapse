@@ -1232,9 +1232,11 @@ fn drop_bumps(frames: &mut [Frame], rules: &Rules) {
     }
     for d in crop::worst(&pts, budget, rules.crop_min_gain) {
         for i in &d.indices {
-            let with = if d.indices.len() > 1 { format!(" together with {} more", d.indices.len() - 1) } else { String::new() };
-            frames[*i].verdict =
-                Verdict::auto(format!("bump: dropping it{with} enlarges the picture by {:.0} % to {} x {}", d.gain * 100.0, d.after.w, d.after.h));
+            let (gain, w, h) = (d.gain * 100.0, d.after.w, d.after.h);
+            frames[*i].verdict = Verdict::auto(match d.indices.len() - 1 {
+                0 => format!("bump: dropping it enlarges the picture by {gain:.0} % to {w} x {h}"),
+                more => format!("bump: dropping it together with {more} more enlarges the picture by {gain:.0} % to {w} x {h}"),
+            });
         }
     }
 }

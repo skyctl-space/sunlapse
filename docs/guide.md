@@ -31,6 +31,8 @@ sessions = "/Volumes/My Drive/Solar"          # one folder per day is made in he
 # fps = 30.0
 ```
 
+**The language** of the window is that of your computer, if it is English, Spanish or French, and otherwise English. *Language* in the settings, or the choice above the list of days, changes it. This guide, the command line and the names of files are in English. If a translation is wrong or odd, [tell us](https://github.com/skyctl-space/sunlapse/issues), or [correct it](translating.md).
+
 **New versions:** SunLapse asks GitHub when it starts, and once a day. If there is one, a button *Get …* appears at the top. Nothing is loaded or installed before you press it and say so. You can switch this off, and look yourself in *Help and keys*, *About SunLapse*. *Also test versions* offers what comes next, earlier and less tried; it is off unless you switch it on.
 
 ## A day
@@ -383,7 +385,7 @@ The full video is always made, with every frame and every pixel. *Speed* says ho
 - **On your web site,** upload the whole folder. If you call it `sun`, the page is at `your-site/sun/`. It needs nothing else, and loads nothing from other sites.
 - **Inside another page,** `<iframe src="sun/" width="100%" height="700" style="border:0"></iframe>` shows it.
 
-Type a *Title*, or leave it empty for one with the date. *Times* are as recorded, in UTC, in any other time zone, or in that of whoever looks at the page; for these the page also tells the zone and the date there. If your pictures only have a time in their names, their time in UTC is not known, and they stay as recorded. The video in it is made small, about 13 MB for a day of the Sun. The page is made again with the next video, so if you change something in `index.html`, keep a copy elsewhere.
+The page is in the language of whoever looks at it, if that is English, Spanish or French. Type a *Title*, or leave it empty for one with the date, which is translated with the rest. *Times* are as recorded, in UTC, in any other time zone, or in that of whoever looks at the page; for these the page also tells the zone and the date there. If your pictures only have a time in their names, their time in UTC is not known, and they stay as recorded. The video in it is made small, about 13 MB for a day of the Sun. The page is made again with the next video, so if you change something in `index.html`, keep a copy elsewhere.
 
 All other copies are H.264 in MP4, which plays everywhere. A copy is in the folder of the day, and *Finished* has a button to show it. If you take a copy out again, its file stays. *Save this copy somewhere else…* makes one from the finished video in a place of your choice; SunLapse does not follow what becomes of that file.
 
@@ -464,6 +466,8 @@ The value stands beside the pointer before you click. The list below has everyth
 **What moves:** if north is set, marks on the Sun move with it through the day. Otherwise they are shown only close to the time when they were measured, and so are heights, because a prominence changes. A mark that is not on the present frame is gray in the list; click on its time to go there.
 
 **What you laid over the picture stays with the day.** The video never shows it. Copies, finished pictures and a single frame can have it: tick *With the measurements*. The eye beside *Measure* hides it for a while.
+
+**The words in the picture,** such as *Earth*, are in the language of the window. A copy that is made already keeps the ones it has.
 
 **How exact is it?** Values are rounded to what one recorded pixel is worth. Near the edge that is a lot, so farther than 80 degrees from the middle nothing is measured on the surface. In H-alpha the edge lies a little higher than the Sun's official one, so lengths may be too small by up to half a percent. With an equatorial mount that is not aligned well the picture turns a little over the day. That is measured, and a mark is within two or three recorded pixels of its spot after five hours. On a day from an earlier version it is looked up when you open *Measure* for the first time, which takes some seconds.
 

@@ -1,7 +1,7 @@
 //! Measuring in the window: what is laid over a picture, drawn for the size it has on the screen (ADR 0030).
 
 use anyhow::{ensure, Context, Result};
-use disc_measure::{Body, North, Time, What};
+use disc_measure::{Body, North, Time, What, Words};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sunlapse_core::canvas::Canvas;
@@ -29,7 +29,7 @@ pub fn draw(s: &Session, canvas: Option<Canvas>, f: &Frame, laid: &Laid, shown: 
     let (o, refused) = d.contents.overlay(&scene, shown.width, shown.height)?;
     let mut marks = vec![Value::Null; laid.marks.len()];
     for (mark, i) in d.contents.marks.iter().zip(&d.which) {
-        marks[*i] = measured(&d.scene, &mark.what);
+        marks[*i] = measured(&d.scene, &mark.what, &laid.contents.words);
         // where it is in this picture: it may have turned with the Sun
         marks[*i]["what"] = json!(mark.what);
     }
@@ -52,9 +52,9 @@ fn disc(c: &Canvas) -> Value {
     json!({ "x": c.middle.0 / w, "y": c.middle.1 / h, "r": c.radius / w, "width": w, "height": h })
 }
 
-fn measured(scene: &disc_measure::Scene, what: &What) -> Value {
+fn measured(scene: &disc_measure::Scene, what: &What, words: &Words) -> Value {
     match scene.measure(what) {
-        Ok(v) => json!({ "value": v, "label": v.label(scene.body) }),
+        Ok(v) => json!({ "value": v, "label": v.label(scene.body, words) }),
         Err(e) => json!({ "why": e.to_string() }),
     }
 }
@@ -63,7 +63,7 @@ fn measured(scene: &disc_measure::Scene, what: &What) -> Value {
 pub fn measure(s: &Session, canvas: Option<Canvas>, f: &Frame, laid: &Laid, what: &What) -> Result<Value> {
     ensure!(s.body().is_some(), "only the Sun and the Moon can be measured");
     let scene = s.scene(&canvas.context(NO)?, f, laid.north, &laid.frame).context(NO)?;
-    Ok(measured(&scene, what))
+    Ok(measured(&scene, what, &laid.contents.words))
 }
 
 /// What the window has to know to begin with.

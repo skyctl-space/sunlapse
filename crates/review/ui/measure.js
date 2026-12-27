@@ -2,13 +2,13 @@
 // Measuring on the Sun and the Moon: the Earth for scale, rulers, marks and a grid over the picture. The Rust side measures and draws; here one
 // says what is wanted and points at places. Places are in units of the disc: from its middle, x to the right, y down, and 1 is its radius.
 const TOOLS = {
-  height: ['Height', 'How high something stands above the edge', 'Click on the top of it.'],
-  distance: ['Distance', 'Between two points: along the surface, or straight across if one of them is not on the disc', 'Click where it begins.', 'Click where it ends.'],
-  path: ['Path', 'How long a filament is, along several points', 'Click along it, or draw along it.', 'Go on. A double click ends it.'],
-  area: ['Area', 'How large a spot or a bright region is', 'Click around it, or draw around it.', 'Go on. A double click closes it.'],
-  place: ['Place', 'Where a point is on the globe', 'Click on the disc.'],
+  height: [tr('measure.tool.height'), tr('measure.tool.height.tip'), tr('measure.tool.height.first')],
+  distance: [tr('measure.tool.distance'), tr('measure.tool.distance.tip'), tr('measure.tool.distance.first'), tr('measure.tool.distance.next')],
+  path: [tr('measure.tool.path'), tr('measure.tool.path.tip'), tr('measure.tool.path.first'), tr('measure.tool.path.next')],
+  area: [tr('measure.tool.area'), tr('measure.tool.area.tip'), tr('measure.tool.area.first'), tr('measure.tool.area.next')],
+  place: [tr('measure.tool.place'), tr('measure.tool.place.tip'), tr('measure.tool.place.first')],
 };
-const KINDS = { height: 'Height', surface: 'Distance', straight: 'Distance', path: 'Path', area: 'Area', ellipse: 'Area', place: 'Place' };
+const KINDS = { height: 'height', surface: 'distance', straight: 'distance', path: 'path', area: 'area', ellipse: 'area', place: 'place' }; // the tool that makes it
 const NOTHING = { earth: null, heights: null, scale: false, edge: false, grid: null, north: false, time: false, cover: false, size: 1 };
 const RADIUS = { sun: 695700, moon: 1737.4 }, EARTH = 6371, AWAY = 384400; // kilometers; the last one is from the Earth to the Moon
 
@@ -26,7 +26,7 @@ const isBlank = l => !l || !l.marks.length && !Object.keys(NOTHING).some(k => k 
 const here = () => s.frames[drawn?.main.i ?? at].name;
 const isOnDisc = p => Math.hypot(...p) < .984;             // where lengths along the surface can be told: up to 80° from the middle
 const farFrom = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const kindOf = m => KINDS[m.kind].toLowerCase();
+const kindOf = m => KINDS[m.kind];
 const pointsOf = w => w.top ? [w.top] : w.at ? [w.at] : w.from ? [w.from, w.to] : w.points ?? [];
 const withPoints = (w, p) => w.top ? { kind: w.kind, top: p[0] } : w.at ? { kind: w.kind, at: p[0] } : w.from ? { kind: p.every(isOnDisc) ? w.kind : 'straight', from: p[0], to: p[1] } : { kind: w.kind, points: p };
 /** What the points mean for a tool, or null as long as there are too few. */
@@ -76,7 +76,7 @@ function dress() {
   const last = mem.measure?.contents, sun = s.overlay.body === 'sun', c = { ...NOTHING, ...(last ? copyOf(last) : sun ? { earth: { at: [9, 9], moon: 'no' } } : { scale: true }), grid: null, north: false };
   if (!sun) c.earth = null;
   if (c.earth && !isInView(c.earth.at)) c.earth.at = freePlace();
-  if (!isBlank({ contents: c, marks: [] })) { relay(last ? 'what you had the last time' : 'the Earth', l => { l.contents = c; }); panel(); }
+  if (!isBlank({ contents: c, marks: [] })) { relay(last ? tr('measure.undo.last') : tr('measure.undo.earth'), l => { l.contents = c; }); panel(); }
 }
 
 // ---- the layer on the picture ------------------------------------------------------------------------------------------------------
@@ -153,7 +153,7 @@ let mouseAt = null, other = [0, 0];                        // where the pointer 
 /** Writes beside the mouse what it would be. */
 const tell = latest(async what => {
   const v = await ask(what, here()).on; if (!tool && !drag) return;
-  tag.textContent = v.why ? wordsOf(v.why) : v.label.join('\n'); tag.classList.toggle('no', !!v.why); tag.hidden = false; beside();
+  tag.textContent = v.why ? wordsOf(v.why) : v.label.map(l => fromRust(l)).join('\n'); tag.classList.toggle('no', !!v.why); tag.hidden = false; beside();
 });
 /** The value stands on the side where the line is not. */
 function beside() {
@@ -182,7 +182,7 @@ function useTool(t, then) {
     const mirrored = n?.mirrored ?? last?.mirrored ?? false;
     north = { angle: half(n?.angle ?? foundNorth(mirrored) ?? last?.angle ?? 0), mirrored, then }; north.first = north.angle;
   }
-  refresh(); hands.setAttribute('aria-label', `The arrow keys ${t === 'north' ? 'turn the grid' : 'move the cross, Enter sets a point'}`); if (mouse) return;
+  refresh(); hands.setAttribute('aria-label', tr(t === 'north' ? 'measure.keys.turn' : 'measure.keys.cross')); if (mouse) return;
   if (!t || !lies()) return land(named(was === 'north' ? was : `tool ${was}`));
   land(hands); if (t !== 'north') { const [x, y, w, h] = boxNow(); aim(t === 'height' ? toView(freePlace()) : [x + w / 2, y + h / 2]); } // a cross that the arrows move
 }
@@ -201,7 +201,7 @@ async function finish(p = spots) {
   const t = tool; let what = whatOf(t, t === 'area' ? uncrossed(p) : p); if (!what) return;
   let v = await ask(what, here()).on; if (v.why && what.kind === 'surface') { what = { ...what, kind: 'straight' }; v = await ask(what, here()).on; }
   if (tool !== t) return; if (v.why) return tell(what);
-  dropTool(); relay(`the ${kindOf(what)}`, l => l.marks.push({ ...what, name: '', frame: here() })); refresh(); if (!mouse) land(named('tool ' + t)); await saveLaid();
+  dropTool(); relay(tr(`measure.undo.${kindOf(what)}`), l => l.marks.push({ ...what, name: '', frame: here() })); refresh(); if (!mouse) land(named('tool ' + t)); await saveLaid();
 }
 /** An outline that was drawn by hand crosses itself where its ends meet: only the loop is taken. */
 function uncrossed(p) {
@@ -253,9 +253,9 @@ const markHere = i => laid.marks[i]?.frame === here() ? laid.marks[i] : said[i]?
 function gripList() {
   if (!measuring || tool || !laid || !lies()) return [];
   const e = laid.contents.earth, l = [], km = RADIUS[s.overlay.body], a = e?.moon?.away * Math.PI / 180;
-  if (e) l.push({ id: 'earth', at: e.at, r: EARTH * place(drawn)[2] * disc.r / km + 6, name: 'The Earth. The arrow keys move it' });
-  if (a === a) l.push({ id: 'moon', at: [e.at[0] + Math.sin(a) * AWAY / km, e.at[1] - Math.cos(a) * AWAY / km], r: 10, name: 'The Moon. The arrow keys turn it around the Earth' });
-  laid.marks.forEach((m, i) => { const p = pointsOf(markHere(i) ?? {}); if (p.length <= 12) p.forEach((at, k) => l.push({ id: `${i} ${k}`, at, r: 6, name: `${m.name || KINDS[m.kind]}, point ${k + 1} of ${p.length}` })); });
+  if (e) l.push({ id: 'earth', at: e.at, r: EARTH * place(drawn)[2] * disc.r / km + 6, name: tr('measure.grip.earth') });
+  if (a === a) l.push({ id: 'moon', at: [e.at[0] + Math.sin(a) * AWAY / km, e.at[1] - Math.cos(a) * AWAY / km], r: 10, name: tr('measure.grip.moon') });
+  laid.marks.forEach((m, i) => { const p = pointsOf(markHere(i) ?? {}); if (p.length <= 12) p.forEach((at, k) => l.push({ id: `${i} ${k}`, at, r: 6, name: tr('measure.grip.point', { name: m.name || TOOLS[kindOf(m)][0], k: k + 1, all: p.length }) })); });
   return l;
 }
 /** Draws the line that is being made, and what can be moved. */
@@ -273,10 +273,10 @@ function pins() {
 }
 /** Moves one of them to another place. */
 function moveTo(id, to) {
-  if (id === 'earth') return relay('the Earth', l => { l.contents.earth.at = to; });
-  if (id === 'moon') return relay('the Moon', l => { const e = l.contents.earth; e.moon = { away: half(Math.atan2(to[0] - e.at[0], e.at[1] - to[1]) * 180 / Math.PI) }; });
+  if (id === 'earth') return relay(tr('measure.undo.earth'), l => { l.contents.earth.at = to; });
+  if (id === 'moon') return relay(tr('measure.undo.moon'), l => { const e = l.contents.earth; e.moon = { away: half(Math.atan2(to[0] - e.at[0], e.at[1] - to[1]) * 180 / Math.PI) }; });
   const [i, k] = id.split(' ').map(Number), w = markHere(i), m = laid.marks[i]; if (!w) return;
-  relay(`the ${kindOf(m)}`, l => { l.marks[i] = { ...withPoints(w, pointsOf(w).map((p, j) => j === k ? to : p)), name: m.name ?? '', frame: here() }; });
+  relay(tr(`measure.undo.${kindOf(m)}`), l => { l.marks[i] = { ...withPoints(w, pointsOf(w).map((p, j) => j === k ? to : p)), name: m.name ?? '', frame: here() }; });
 }
 /** Takes hold of one of them. A measurement that is not possible at the new place goes back to where it was. */
 function pull(id, first) {
@@ -287,12 +287,12 @@ function pull(id, first) {
     cancel: back,
   };
 }
-const without = i => { relay(`the ${kindOf(laid.marks[i])} that was taken out`, l => { l.marks.splice(i, 1); }); said.splice(i, 1); refresh(); };
+const without = i => { relay(tr(`measure.undo.out.${kindOf(laid.marks[i])}`), l => { l.marks.splice(i, 1); }); said.splice(i, 1); refresh(); };
 hands.onkeydown = e => {
   const id = e.target.dataset.grip, by = e.shiftKey ? 10 : 1, go = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[e.key]; if (e.metaKey || e.ctrlKey || !lies()) return;
   const done = f => { e.preventDefault(); e.stopPropagation(); f(); };
   if (id && go) return done(() => { const [x, y] = toView(gripList().find(g => g.id === id).at); moveTo(id, toDisc([x + go[0], y + go[1]])); });
-  if (id && (e.key === 'Delete' || e.key === 'Backspace')) return done(() => { if (id === 'earth' || id === 'moon') { relay('the Earth', l => { l.contents.earth = null; }); refresh(); } else without(parseInt(id)); land($('undo')); });
+  if (id && (e.key === 'Delete' || e.key === 'Backspace')) return done(() => { if (id === 'earth' || id === 'moon') { relay(tr('measure.undo.earth'), l => { l.contents.earth = null; }); refresh(); } else without(parseInt(id)); land($('undo')); });
   if (tool === 'north' && go) return done(() => turnTo(north.angle + (go[0] || go[1]) / 10));
   if (!tool || !mouseAt) return;
   if (go) return done(() => aim([clamp(mouseAt[0] + go[0], 0, stage.clientWidth), clamp(mouseAt[1] + go[1], 0, stage.clientHeight)]));
@@ -301,7 +301,7 @@ hands.onkeydown = e => {
 
 // ---- the panel ---------------------------------------------------------------------------------------------------------------------
 /** Why nothing can be measured on this picture. */
-const cannot = () => tab !== 'done' && rejected(s.frames[at]) ? 'This frame was left out, so you see it as it was recorded. Go to another one to measure.' : tab === 'done' && !s.overlay.video ? 'The frames are aligned in another way now than in this video. Update the video first, or measure in Look.' : '';
+const cannot = () => tab !== 'done' && rejected(s.frames[at]) ? tr('measure.cannot.out') : tab === 'done' && !s.overlay.video ? tr('measure.cannot.aligned') : '';
 const toolSays = () => [TOOLS[tool][0], TOOLS[tool][spots.length && TOOLS[tool][3] ? 3 : 2]];
 PANELS.measure = {
   sign: () => { const c = laid?.contents ?? NOTHING; return [tool, cannot(), !!laid?.north, !!c.earth, !!c.heights, !!c.grid, laid?.marks.map(m => [m.kind, m.frame, m.name]), isShut('measure more'), isBlank(laid)]; },
@@ -309,62 +309,62 @@ PANELS.measure = {
 };
 function measureRows() {
   const c = laid?.contents ?? NOTHING, sun = s.overlay.body === 'sun', bad = cannot(), n = laid?.north, marks = laid?.marks ?? [], hint = text('', 'soft'), last = mem.measure?.contents;
-  const step = el('select', { aria: { label: 'Distance between the circles' }, data: { id: 'step' }, onchange: () => edit('laid', 'the heights', c => { c.heights.step_km = +step.value || null; }) }, [['', 'as it suits'], ...(sun ? [10000, 20000, 50000, 100000] : [2, 5, 10, 20]).map(k => [k, `${k.toLocaleString('en').replace(',', '\u202f')} km`])].map(([value, textContent]) => el('option', { value, textContent })));
-  syncs.push(() => { step.value = laid?.contents.heights?.step_km ?? ''; hint.textContent = tool ? `${TOOLS[tool][1]}.` : marks.length || bad ? '' : 'Choose one, then click on the picture.'; hint.hidden = !hint.textContent; });
+  const step = el('select', { aria: { label: tr('measure.step.label') }, data: { id: 'step' }, onchange: () => edit('laid', tr('measure.undo.heights'), c => { c.heights.step_km = +step.value || null; }) }, [['', tr('measure.step.auto')], ...(sun ? [10000, 20000, 50000, 100000] : [2, 5, 10, 20]).map(k => [k, tr('measure.km', { x: k.toLocaleString('en').replace(',', '\u202f') })])].map(([value, textContent]) => el('option', { value, textContent })));
+  syncs.push(() => { step.value = laid?.contents.heights?.step_km ?? ''; hint.textContent = tool ? `${TOOLS[tool][1]}.` : marks.length || bad ? '' : tr('measure.pick'); hint.hidden = !hint.textContent; });
   /** What needs north: without it, it asks for that first. */
-  const needs = (key, name, tip, put) => { const row = tick(name, `the ${name.toLowerCase()}`, c => !!laid?.north && !!c[key], put, tip), box = row.firstChild, turn = box.onchange; box.onchange = () => { if (laid?.north) return turn(); box.checked = false; useTool('north', key); }; return row; };
-  return [el('div', { className: 'h' }, el('h2', { textContent: 'Measure' }), el('span', { className: 'gap' }), el('button', { className: 'pri', textContent: 'Done', title: 'M', data: { id: 'measured' }, onclick: () => measure(false) })), bad && text(bad, 'amber'),
-    sun && tick('Earth for scale', 'the Earth', c => !!c.earth, (c, on) => { c.earth = on ? { at: last?.earth && isInView(last.earth.at) ? last.earth.at : freePlace(), moon: last?.earth?.moon ?? 'no' } : null; }, 'As large as it would be there'),
-    sun && c.earth && el('div', { className: 'below' }, choices('The Moon', 'moon', [['no', 'Alone'], ['beside', 'With the Moon', 'Beside it, for its size'], ['away', 'At its distance', 'The Moon as far away as it is']], () => { const m = laid?.contents.earth?.moon; return m?.away != null ? 'away' : m ?? 'no'; }, v => relay('the Moon', l => { const e = l.contents.earth; e.moon = v === 'away' ? { away: awayTo(e.at) } : v; })), !bad && text('Drag it on the picture to where you need it.', 'soft')),
-    el('div', { className: 'ticks' }, tick('Heights', 'the heights', c => !!c.heights, (c, on) => { c.heights = on ? { step_km: last?.heights?.step_km ?? null, numbers: null } : null; }, 'Circles above the edge, and ticks along it'), tick('Scale', 'the scale', c => c.scale, (c, on) => { c.scale = on; }, 'A bar with its length'), s.overlay.utc && tick('Time', 'the time', c => c.time, (c, on) => { c.time = on; }, 'When it was recorded, in UT'), tick('Edge', 'the edge', c => c.edge, (c, on) => { c.edge = on; }, 'Where the edge of the disc is')),
-    c.heights && el('label', { className: 'row' }, el('span', { textContent: 'Circles every' }), step),
-    group('Measure on the picture', el('div', { className: 'seg wide', role: 'group', aria: { label: 'What to measure' } }, Object.entries(TOOLS).map(([t, [name, tip]]) => el('button', { textContent: name, title: tip, disabled: !!bad || t === 'place' && !s.overlay.utc, aria: { pressed: tool === t }, data: { id: 'tool ' + t }, onclick: () => takeTool(t) }))), hint,
+  const needs = (key, name, what, tip, put) => { const row = tick(name, what, c => !!laid?.north && !!c[key], put, tip), box = row.firstChild, turn = box.onchange; box.onchange = () => { if (laid?.north) return turn(); box.checked = false; useTool('north', key); }; return row; };
+  return [el('div', { className: 'h' }, el('h2', { textContent: tr('measure.title') }), el('span', { className: 'gap' }), el('button', { className: 'pri', textContent: tr('page.done'), title: 'M', data: { id: 'measured' }, onclick: () => measure(false) })), bad && text(bad, 'amber'),
+    sun && tick(tr('measure.earth'), tr('measure.undo.earth'), c => !!c.earth, (c, on) => { c.earth = on ? { at: last?.earth && isInView(last.earth.at) ? last.earth.at : freePlace(), moon: last?.earth?.moon ?? 'no' } : null; }, tr('measure.earth.tip')),
+    sun && c.earth && el('div', { className: 'below' }, choices(tr('measure.moon'), 'moon', [['no', tr('measure.moon.no')], ['beside', tr('measure.moon.beside'), tr('measure.moon.beside.tip')], ['away', tr('measure.moon.away'), tr('measure.moon.away.tip')]], () => { const m = laid?.contents.earth?.moon; return m?.away != null ? 'away' : m ?? 'no'; }, v => relay(tr('measure.undo.moon'), l => { const e = l.contents.earth; e.moon = v === 'away' ? { away: awayTo(e.at) } : v; })), !bad && text(tr('measure.earth.drag'), 'soft')),
+    el('div', { className: 'ticks' }, tick(tr('measure.heights'), tr('measure.undo.heights'), c => !!c.heights, (c, on) => { c.heights = on ? { step_km: last?.heights?.step_km ?? null, numbers: null } : null; }, tr('measure.heights.tip')), tick(tr('measure.scale'), tr('measure.undo.scale'), c => c.scale, (c, on) => { c.scale = on; }, tr('measure.scale.tip')), s.overlay.utc && tick(tr('measure.time'), tr('measure.undo.time'), c => c.time, (c, on) => { c.time = on; }, tr('measure.time.tip')), tick(tr('measure.edge'), tr('measure.undo.edge'), c => c.edge, (c, on) => { c.edge = on; }, tr('measure.edge.tip'))),
+    c.heights && el('label', { className: 'row' }, el('span', { textContent: tr('measure.step') }), step),
+    group(tr('measure.tools'), el('div', { className: 'seg wide', role: 'group', aria: { label: tr('measure.tools.label') } }, Object.entries(TOOLS).map(([t, [name, tip]]) => el('button', { textContent: name, title: tip, disabled: !!bad || t === 'place' && !s.overlay.utc, aria: { pressed: tool === t }, data: { id: 'tool ' + t }, onclick: () => takeTool(t) }))), hint,
       marks.length > 0 && el('ul', { className: 'marks' }, marks.map(markRow)), marks.length > 0 && elsewhere()),
-    group('North', !s.overlay.utc ? text('The files do not tell their time in UT. The grid, the arrows and the place of a point need it.', 'soft') : [
-      n ? el('div', { className: 'line' }, northText(), el('span', { className: 'gap' }), flat('Change…', 'north', () => useTool('north'))) : text('The grid, the arrows and the place of a point need to know where north is.', 'soft'),
-      el('div', { className: 'ticks' }, needs('grid', 'Grid', 'Latitudes and longitudes', (c, on) => { c.grid = on ? last?.grid ?? 'middle' : null; }), needs('north', 'Arrows', 'To north and to east in the sky', (c, on) => { c.north = on; })),
-      n && c.grid && sun && el('div', { className: 'below' }, choices('The grid', 'grid', [['middle', 'Stands still', 'Longitudes from the middle of the disc'], ['surface', 'Turns with the Sun', 'The longitudes of Carrington']], () => laid?.contents.grid, v => edit('laid', 'the grid', c => { c.grid = v; }))),
-      !n && el('button', { textContent: 'Set north…', disabled: !!bad, data: { id: 'north' }, onclick: () => useTool('north') })]),
-    fold('measure more', 'More', 'every', '', () => [knob('Size of texts', 'Measure', c => c.size, (c, v) => { c.size = v; }, { min: .5, max: 3, least: .2, most: 10, step: .1, digits: 1 }), tick('Cover the disc', 'the cover', c => c.cover, (c, on) => { c.cover = on; }, 'In black, as in a telescope for the corona'),
-      !isBlank(laid) && flat('Take everything out', 'lay nothing', () => { relay('all that was laid over the picture', l => { l.contents = { ...NOTHING, size: l.contents.size }; l.marks = []; }); refresh(); })]),
-    !isBlank(laid) && group('Take it with you', text('The full video stays without it.', 'soft'), flat('This picture as a file…', 'with still', () => oneFrame({ overlay: true })), flat('A copy of the video…', 'with copy', withCopy))];
+    group(tr('measure.north'), !s.overlay.utc ? text(tr('measure.north.noTime'), 'soft') : [
+      n ? el('div', { className: 'line' }, northText(), el('span', { className: 'gap' }), flat(tr('measure.north.change'), 'north', () => useTool('north'))) : text(tr('measure.north.why'), 'soft'),
+      el('div', { className: 'ticks' }, needs('grid', tr('measure.grid'), tr('measure.undo.grid'), tr('measure.grid.tip'), (c, on) => { c.grid = on ? last?.grid ?? 'middle' : null; }), needs('north', tr('measure.arrows'), tr('measure.undo.arrows'), tr('measure.arrows.tip'), (c, on) => { c.north = on; })),
+      n && c.grid && sun && el('div', { className: 'below' }, choices(tr('measure.grid.label'), 'grid', [['middle', tr('measure.grid.middle'), tr('measure.grid.middle.tip')], ['surface', tr('measure.grid.surface'), tr('measure.grid.surface.tip')]], () => laid?.contents.grid, v => edit('laid', tr('measure.undo.grid'), c => { c.grid = v; }))),
+      !n && el('button', { textContent: tr('measure.north.set'), disabled: !!bad, data: { id: 'north' }, onclick: () => useTool('north') })]),
+    fold('measure more', tr('measure.more'), 'every', '', () => [knob(tr('measure.size'), tr('measure.title'), c => c.size, (c, v) => { c.size = v; }, { min: .5, max: 3, least: .2, most: 10, step: .1, digits: 1 }), tick(tr('measure.cover'), tr('measure.undo.cover'), c => c.cover, (c, on) => { c.cover = on; }, tr('measure.cover.tip')),
+      !isBlank(laid) && flat(tr('measure.clear'), 'lay nothing', () => { relay(tr('measure.undo.all'), l => { l.contents = { ...NOTHING, size: l.contents.size }; l.marks = []; }); refresh(); })]),
+    !isBlank(laid) && group(tr('measure.take'), text(tr('measure.take.note'), 'soft'), flat(tr('measure.take.still'), 'with still', () => oneFrame({ overlay: true })), flat(tr('measure.take.copy'), 'with copy', withCopy))];
 }
 /** Goes to the copies. The one that is there gets the measurements, or else the next one that is added. */
 function withCopy() { measure(false); station('video'); if (copyNow()) editCopy(o => { o.overlay = true; }); else carry = true; built = ''; refresh(); }
 /** Marks that are not on this picture: why, and what to do. */
 function elsewhere() {
-  const t = text('', 'soft'); syncs.push(() => { const n = (laid?.marks ?? []).filter((m, i) => m.frame !== s.frames[at].name && said[i]?.why).length; t.hidden = !n; t.textContent = `The gray ${n === 1 ? 'one belongs' : 'ones belong'} to another time of the day. Click on the time to go there.`; });
+  const t = text('', 'soft'); syncs.push(() => { const n = (laid?.marks ?? []).filter((m, i) => m.frame !== s.frames[at].name && said[i]?.why).length; t.hidden = !n; t.textContent = tr('measure.gray', { n }); });
   return t;
 }
 /** One measurement: its name, what it says on its own frame, when that was, and a way to take it out. */
 function markRow(m, i) {
-  const kind = KINDS[m.kind], f = s.frames.findIndex(f => f.name === m.frame), is = el('b', { className: 'num' }), more = el(m.from ? 'button' : 'span', { className: m.from ? 'link soft' : 'soft num', data: { id: 'way ' + i } }), when = flat('', 'frame ' + i, () => go(f));
-  const name = el('input', { type: 'text', value: m.name ?? '', placeholder: kind, title: 'A name for it, if you like', maxLength: 40, spellcheck: false, aria: { label: `${kind}: its name` }, data: { id: 'name ' + i }, onchange: () => relay('the name', l => { l.marks[i].name = name.value.trim(); }), onkeydown: e => { if (e.key === 'Enter') name.blur(); } });
-  const row = el('li', {}, name, el('span', { className: 'says' }, is, more), when, cross(`Take out the ${kind.toLowerCase()}`, () => without(i)));
-  if (m.from) more.onclick = () => { relay('the distance', l => { const m = l.marks[i]; m.kind = m.kind === 'surface' ? 'straight' : 'surface'; }); panel(); };
+  const kind = TOOLS[kindOf(m)][0], f = s.frames.findIndex(f => f.name === m.frame), is = el('b', { className: 'num' }), more = el(m.from ? 'button' : 'span', { className: m.from ? 'link soft' : 'soft num', data: { id: 'way ' + i } }), when = flat('', 'frame ' + i, () => go(f));
+  const name = el('input', { type: 'text', value: m.name ?? '', placeholder: kind, title: tr('measure.name.tip'), maxLength: 40, spellcheck: false, aria: { label: tr('measure.name', { kind }) }, data: { id: 'name ' + i }, onchange: () => relay(tr('measure.undo.name'), l => { l.marks[i].name = name.value.trim(); }), onkeydown: e => { if (e.key === 'Enter') name.blur(); } });
+  const row = el('li', {}, name, el('span', { className: 'says' }, is, more), when, cross(tr(`measure.out.${kindOf(m)}`), () => without(i)));
+  if (m.from) more.onclick = () => { relay(tr('measure.undo.distance'), l => { const m = l.marks[i]; m.kind = m.kind === 'surface' ? 'straight' : 'surface'; }); panel(); };
   syncs.push(() => {
     const m = laid?.marks[i]; if (!m) return; const v = ask(m), mine = m.frame === s.frames[at].name, away = !mine && said[i]?.why; if (!v.is) return v.on.then(sync);
-    is.textContent = v.is.label?.[0] ?? '–'; is.title = v.is.why ? wordsOf(v.is.why) : kind === 'Area' && s.overlay.body === 'sun' ? 'Millionths of the half of the Sun that we see: this is how the size of spots is told' : ''; if (m.from) { more.textContent = m.kind === 'surface' ? 'on the surface' : 'straight across'; more.disabled = !pointsOf(m).every(isOnDisc); more.title = more.disabled ? '' : 'Measure it the other way'; } else more.textContent = v.is.label?.[1] ?? '';
-    when.textContent = f < 0 ? '' : short(s.frames[f].clock); when.disabled = mine || f < 0; when.title = mine ? 'Measured on this frame' : 'Go to the frame it was measured on'; row.classList.toggle('away', !!away); row.title = away ? `Not on this picture: ${away}` : '';
+    is.textContent = fromRust(v.is.label?.[0]) ?? '–'; is.title = v.is.why ? wordsOf(v.is.why) : kindOf(m) === 'area' && s.overlay.body === 'sun' ? tr('measure.millionths') : ''; if (m.from) { more.textContent = m.kind === 'surface' ? tr('measure.way.surface') : tr('measure.way.straight'); more.disabled = !pointsOf(m).every(isOnDisc); more.title = more.disabled ? '' : tr('measure.way.other'); } else more.textContent = fromRust(v.is.label?.[1]) ?? '';
+    when.textContent = f < 0 ? '' : short(s.frames[f].clock); when.disabled = mine || f < 0; when.title = mine ? tr('measure.when.here') : tr('measure.when.go'); row.classList.toggle('away', !!away); row.title = away ? tr('measure.away', { why: fromRust(away) }) : '';
   });
   return row;
 }
-const northText = () => { const t = el('span'); syncs.push(() => { const n = laid?.north, a = n && half(n.angle); if (n) t.textContent = `North is ${!a ? 'up' : Math.abs(a) === 180 ? 'down' : `${Math.abs(a)}° ${a < 0 ? 'left' : 'right'} of up`}${n.mirrored ? ', mirrored' : ''}`; }); return t; };
+const northText = () => { const t = el('span'); syncs.push(() => { const n = laid?.north, a = n && half(n.angle); if (n) t.textContent = tr(`measure.north.${n.mirrored ? 'mirrored' : 'is'}.${!a ? 'up' : Math.abs(a) === 180 ? 'down' : a < 0 ? 'left' : 'right'}`, { angle: Math.abs(a) }); }); return t; };
 /** Where north is: the grid is turned by hand until it fits. */
 function northRows() {
-  const range = el('input', { type: 'range', min: -180, max: 180, step: .5, aria: { label: 'Direction of north' }, data: { id: 'turn' }, oninput: () => turnTo(+range.value) }), box = el('input', { type: 'number', min: -180, max: 360, step: .5, aria: { label: 'Direction of north, degrees clockwise from up' }, data: { id: 'turn by' }, oninput: () => { if (Math.abs(box.valueAsNumber) <= 360) turnTo(box.valueAsNumber); }, onblur: () => sync() }), flip = el('input', { type: 'checkbox', data: { id: 'flip' }, onchange: () => { const asFound = north.angle === foundNorth(north.mirrored); north.mirrored = flip.checked; const same = north.angle === north.first; turnTo(asFound ? foundNorth(north.mirrored) : north.angle); if (same) north.first = north.angle; } });
+  const range = el('input', { type: 'range', min: -180, max: 180, step: .5, aria: { label: tr('measure.turn.label') }, data: { id: 'turn' }, oninput: () => turnTo(+range.value) }), box = el('input', { type: 'number', min: -180, max: 360, step: .5, aria: { label: tr('measure.turn.degrees') }, data: { id: 'turn by' }, oninput: () => { if (Math.abs(box.valueAsNumber) <= 360) turnTo(box.valueAsNumber); }, onblur: () => sync() }), flip = el('input', { type: 'checkbox', data: { id: 'flip' }, onchange: () => { const asFound = north.angle === foundNorth(north.mirrored); north.mirrored = flip.checked; const same = north.angle === north.first; turnTo(asFound ? foundNorth(north.mirrored) : north.angle); if (same) north.first = north.angle; } });
   syncs.push(() => { if (!north) return; range.value = north.angle; range.style.setProperty('--at', (north.angle + 180) / 360); if (document.activeElement !== box) box.value = north.angle; flip.checked = north.mirrored; });
-  const take = () => { const { angle, mirrored, then } = north; relay('north', l => { l.north = { angle, mirrored }; l.frame = here(); if (then === 'grid') l.contents.grid = mem.measure?.contents.grid ?? 'middle'; if (then === 'north') l.contents.north = true; }); useTool(then === 'place' ? then : null); saveLaid(); };
-  return [head('Where is north?'),
-    text(s.overlay.body === 'moon' ? 'Turn the grid with the mouse until it fits: Tycho is at 43° south and 11° west, the middle of Mare Crisium at 17° north and 59° east.' : 'Turn the grid with the mouse until it fits: every active region has to be at the place that a map of this day tells.'), s.overlay.body === 'sun' && s.day && flat('Open a map of this day…', 'sun map', attempt(() => shell('open_sun_map', { day: s.day })), { title: 'solarmonitor.org, in your browser' }),
-    el('label', { className: 'slide turn' }, el('span', { textContent: 'Turned by' }), range, box),
-    el('label', { className: 'tick', title: 'East is left of north in the sky, and right of it in a mirrored picture' }, flip, 'Mirrored, as behind a star diagonal'),
-    text(s.overlay.north ? 'The grid begins where the Sun’s own turning says, right to a few degrees. If the regions are on the opposite side, change “Mirrored”.' : work.running && work.doing === 'Looking how the view turned' ? 'SunLapse looks how the Sun turned on this day. In a few seconds the grid goes to about the right place.' : 'The next day begins with the same.', 'soft'),
-    el('div', { className: 'pair' }, el('button', { className: 'pri', textContent: 'It fits', data: { id: 'north take' }, onclick: take }), el('button', { textContent: 'Cancel', data: { id: 'north leave' }, onclick: () => useTool(null) }), laid?.north && el('button', { textContent: 'Forget north', title: 'Then there is no grid, no arrows and no places', data: { id: 'north none' }, onclick: () => { relay('north', l => { l.north = l.contents.grid = null; l.contents.north = false; }); useTool(null); } }))];
+  const take = () => { const { angle, mirrored, then } = north; relay(tr('measure.undo.north'), l => { l.north = { angle, mirrored }; l.frame = here(); if (then === 'grid') l.contents.grid = mem.measure?.contents.grid ?? 'middle'; if (then === 'north') l.contents.north = true; }); useTool(then === 'place' ? then : null); saveLaid(); };
+  return [head(tr('measure.where')),
+    text(s.overlay.body === 'moon' ? tr('measure.where.moon') : tr('measure.where.sun')), s.overlay.body === 'sun' && s.day && flat(tr('measure.map'), 'sun map', attempt(() => shell('open_sun_map', { day: s.day })), { title: tr('measure.map.tip') }),
+    el('label', { className: 'slide turn' }, el('span', { textContent: tr('measure.turn') }), range, box),
+    el('label', { className: 'tick', title: tr('measure.flip.tip') }, flip, tr('measure.flip')),
+    text(s.overlay.north ? tr('measure.where.found') : work.running && work.doing === 'Looking how the view turned' ? tr('measure.where.looking') : tr('measure.where.next'), 'soft'),
+    el('div', { className: 'pair' }, el('button', { className: 'pri', textContent: tr('measure.fits'), data: { id: 'north take' }, onclick: take }), el('button', { textContent: tr('measure.cancel'), data: { id: 'north leave' }, onclick: () => useTool(null) }), laid?.north && el('button', { textContent: tr('measure.forget'), title: tr('measure.forget.tip'), data: { id: 'north none' }, onclick: () => { relay(tr('measure.undo.north'), l => { l.north = l.contents.grid = null; l.contents.north = false; }); useTool(null); } }))];
 }
 /** Whether a copy, or the finished files, get the measurements. */
 function laidRow() {
   const t = target; if (!s.overlay || isBlank(laid) && !state(t).overlay) return null;
   const box = el('input', { type: 'checkbox', data: { id: 'with laid' }, onchange: () => { editCopy(o => { if (box.checked) o.overlay = true; else delete o.overlay; }); panel(); } }); syncs.push(() => (box.checked = !!state(t)?.overlay));
-  return el('label', { className: 'tick', title: 'The Earth for scale, rulers and marks, as you laid them over the picture' }, box, el('span', { textContent: 'With the measurements' }), el('span', { className: 'gap' }), isBlank(laid) && el('span', { className: 'soft', textContent: 'none on this day' }));
+  return el('label', { className: 'tick', title: tr('measure.laid.tip') }, box, el('span', { textContent: tr('measure.laid') }), el('span', { className: 'gap' }), isBlank(laid) && el('span', { className: 'soft', textContent: tr('measure.laid.none') }));
 }

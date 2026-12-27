@@ -1,7 +1,7 @@
 'use strict';
 // Days from videos: how many pictures of each video are put together. It is decided on single videos, stacked while one looks at them.
 const isHow = (a, b) => !!a && !!b && a.keep === b.keep && a.patches === b.patches;
-const howName = h => `Best ${Math.round(h.keep * 100)} %`;
+const howName = h => tr('stacks.name', { x: Math.round(h.keep * 100) });
 /** Whether there is a stack of this frame made in this way: by the run, or for trying. */
 const isStacked = (i, how = s.videos.how) => isHow(how, s.videos.how) && !s.frames[i].rough || s.videos.trials.some(t => t.frame === s.frames[i].name && isHow(t.how, how));
 const suggested = () => s.videos.best ?? s.videos.ways.find(h => h.keep === .2 && h.patches) ?? s.videos.ways[0];
@@ -44,14 +44,14 @@ function tryStack() {
 const chooseWay = attempt(async how => {
   if (playing) play(false);
   const old = s.videos.how; if (isHow(old, how)) return;
-  await flush(); await change('stacking', { how }); did('the way of stacking', () => change('stacking', { how: old })); refresh();
+  await flush(); await change('stacking', { how }); did(tr('stacks.undo'), () => change('stacking', { how: old })); refresh();
 });
 const findWay = attempt(async () => { await start('ways', { date: s.date }); });
 const trials = new Map();                                  // pictures of trial stacks, by frame, way and look
 async function paintWays() {
   for (const c of all('canvas[data-how]')) {
     const i = at, f = s.frames[i], how = JSON.parse(c.dataset.how), has = isStacked(i, how), t = trialNow(), key = JSON.stringify([s.date, i, how, look.sharpening, look.color, f.rough]), note = c.nextElementSibling;
-    note.textContent = has ? trials.get(key) === false ? 'It could not be shown' : '' : t?.frame === f.name && isHow(t.how, how) ? `Stacking video ${i + 1}…` : f.given ? 'Only the recorder’s stack is there, no video' : f.verdict.keep ? 'Not stacked yet' : 'This one is left out'; note.hidden = !note.textContent;
+    note.textContent = has ? trials.get(key) === false ? tr('stacks.tile.failed') : '' : t?.frame === f.name && isHow(t.how, how) ? tr('stacks.tile.now', { i: i + 1 }) : f.given ? tr('stacks.tile.given') : tr(f.verdict.keep ? 'stacks.tile.notYet' : 'stacks.tile.out'); note.hidden = !note.textContent;
     if (!has) { c.getContext('2d').clearRect(0, 0, c.width, c.height); continue; }
     if (trials.has(key)) { const b = trials.get(key); if (b) closeUp(c, b); continue; }
     trials.set(key, null); drop(trials, 24);
@@ -63,34 +63,34 @@ PANELS.stacks = {
   make() {
     const v = s.videos, best = suggested(), far = waysShown()[1];
     syncs.push(paintWays);
-    return [head('Stacks', 'one frame from each video'),
-      text('A video has hundreds of pictures, some sharp and some blurred by the air. How many of them should be put together?'),
-      el('div', { className: 'ways', role: 'group', aria: { label: 'How many pictures of a video' } }, waysShown().map(h => el('button', { aria: { pressed: isHow(h, v.how) }, data: { id: 'way ' + JSON.stringify(h) }, onclick: () => chooseWay(h) },
+    return [head(STATION.stacks, tr('stacks.each')),
+      text(tr('stacks.what')),
+      el('div', { className: 'ways', role: 'group', aria: { label: tr('stacks.howMany') } }, waysShown().map(h => el('button', { aria: { pressed: isHow(h, v.how) }, data: { id: 'way ' + JSON.stringify(h) }, onclick: () => chooseWay(h) },
         el('span', { className: 'tile' }, el('canvas', { data: { how: JSON.stringify(h) } }), el('i')), el('b', { textContent: howName(h) }),
-        el('span', { textContent: isHow(h, best) ? `${far && h.keep > far.keep ? 'Smoother' : 'Crisp, a little more grain'}. SunLapse suggests this.` : isHow(h, far) ? h.keep > best.keep ? 'Smoother, but softer. It takes longer.' : 'Crisper, but with more grain.' : `Your choice, ${h.patches ? 'in small patches' : 'the whole picture'}.` })))),
-      group('Tried on', el('div', { className: 'three' }, samples().map(([name, i]) => {
-        const b = el('button', { data: { id: 'try ' + name }, onclick: () => go(i) }, el('b', { textContent: name }), el('span', { textContent: `Video ${i + 1}` })); syncs.push(() => b.setAttribute('aria-pressed', at === i)); return b;
-      })), text(`Or stop at any video in the line below. One takes ${about(v.seconds_each)}.`, 'soft'),
-        el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: byItself(), data: { id: 'by itself' }, onchange: e => { keep('trials', e.target.checked ? null : false); wished = ''; refresh(); } }), 'Stack each video I stop at'),
-        !byItself() && text('Off: “Stack this video”, on the picture, stacks the one that you see.', 'soft')),
-      everything('ways', 'All 12 ways', () => [text(v.scores ? 'How much detail each way brings out; the best is 100. SunLapse suggests the fewest pictures that reach 75: the fewer, the sharper they are.' : 'The sharpest pictures of a video are put together. In small patches, each part of the picture is laid on the others on its own.', 'soft'), table(v), !v.scores && v.count > 0 && (isFinding() ? finding() : [el('div', { className: 'pair' }, el('button', { textContent: 'Find out which is best', title: 'Stacks three of the videos in all 12 ways', disabled: isBusy(), data: { id: 'find way' }, onclick: findWay })), text('This tries all of them on three videos and takes some minutes. You can go on meanwhile.', 'soft')])]),
-      !v.count && text('The videos are not there now. Connect their drive before you start.', 'amber'),
-      text('Nothing else is stacked before you start. The draft is made from a few pictures of each video.', 'soft')];
+        el('span', { textContent: tr(isHow(h, best) ? far && h.keep > far.keep ? 'stacks.best.smoother' : 'stacks.best.crisp' : isHow(h, far) ? h.keep > best.keep ? 'stacks.far.smoother' : 'stacks.far.crisper' : h.patches ? 'stacks.own.patches' : 'stacks.own.whole') })))),
+      group(tr('stacks.triedOn'), el('div', { className: 'three' }, samples().map(([name, i]) => {
+        const b = el('button', { data: { id: 'try ' + name }, onclick: () => go(i) }, el('b', { textContent: name }), el('span', { textContent: tr('stacks.video', { i: i + 1 }) })); syncs.push(() => b.setAttribute('aria-pressed', at === i)); return b;
+      })), text(tr('stacks.orStop', { time: about(v.seconds_each) }), 'soft'),
+        el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: byItself(), data: { id: 'by itself' }, onchange: e => { keep('trials', e.target.checked ? null : false); wished = ''; refresh(); } }), tr('stacks.byItself')),
+        !byItself() && text(tr('stacks.byItself.off'), 'soft')),
+      everything('ways', tr('stacks.all'), () => [text(tr(v.scores ? 'stacks.all.scores' : 'stacks.all.what'), 'soft'), table(v), !v.scores && v.count > 0 && (isFinding() ? finding() : [el('div', { className: 'pair' }, el('button', { textContent: tr('stacks.find'), title: tr('stacks.find.hint'), disabled: isBusy(), data: { id: 'find way' }, onclick: findWay })), text(tr('stacks.find.what'), 'soft')])]),
+      !v.count && text(tr('stacks.away'), 'amber'),
+      text(tr('stacks.nothingElse'), 'soft')];
   },
 };
 /** How far it is with trying all ways. */
 function finding() {
-  const t = text('', 'soft'), m = el('i'); syncs.push(() => { t.textContent = stopping ? 'Stopping…' : `Trying them on three videos, ${leftSays()}`; m.style.transform = `scaleX(${work.part ?? 0})`; });
-  return [el('div', { className: 'meter' }, m), t, el('div', { className: 'pair' }, el('button', { textContent: 'Stop', data: { id: 'find stop' }, onclick: halt }))];
+  const t = text('', 'soft'), m = el('i'); syncs.push(() => { t.textContent = stopping ? tr('stacks.find.stopping') : tr('stacks.find.now', { left: leftSays() }); m.style.transform = `scaleX(${work.part ?? 0})`; });
+  return [el('div', { className: 'meter' }, m), t, el('div', { className: 'pair' }, el('button', { textContent: tr('stacks.find.stop'), data: { id: 'find stop' }, onclick: halt }))];
 }
 function table(v) {
   const keeps = [...new Set(v.ways.map(h => h.keep))], score = h => v.scores?.find(x => isHow(x.how, h))?.score, best = Math.max(...(v.scores ?? []).map(x => x.score));
-  return el('table', {}, el('tr', {}, el('th', { textContent: 'Pictures' }), keeps.map(k => el('th', { textContent: `${Math.round(k * 100)} %` }))), [[false, 'Whole picture'], [true, 'Small patches']].map(([patches, name]) => el('tr', {}, el('th', { textContent: name }),
-    keeps.map(k => { const h = { keep: k, patches }, x = score(h); return el('td', {}, el('button', { textContent: x == null ? '·' : Math.round(x / best * 100), title: `${howName(h)}, ${patches ? 'in small patches' : 'the whole picture'}`, aria: { label: `${howName(h)}, ${name.toLowerCase()}`, pressed: isHow(h, v.how) }, data: { id: `cell ${k} ${patches}` }, onclick: () => chooseWay(h) })); }))));
+  return el('table', {}, el('tr', {}, el('th', { textContent: tr('stacks.table.pictures') }), keeps.map(k => el('th', { textContent: tr('picture.percent', { x: Math.round(k * 100) }) }))), [[false, tr('stacks.table.whole')], [true, tr('stacks.table.patches')]].map(([patches, name]) => el('tr', {}, el('th', { textContent: name }),
+    keeps.map(k => { const h = { keep: k, patches }, x = score(h); return el('td', {}, el('button', { textContent: x == null ? '·' : Math.round(x / best * 100), title: `${howName(h)}, ${tr(patches ? 'stacks.inPatches' : 'stacks.inWhole')}`, aria: { label: `${howName(h)}, ${lower(name)}`, pressed: isHow(h, v.how) }, data: { id: `cell ${k} ${patches}` }, onclick: () => chooseWay(h) })); }))));
 }
 
 // ---- days that an earlier version stacked ------------------------------------------------------------------------------------------
 function restacking(v, busy) {
-  return [text(v.how ? `Stacked from videos with ${Math.round(v.how.keep * 100)} % of the pictures${v.how.patches ? ', in small patches' : ''}.${v.count ? '' : ' The videos are not there now.'}` : `There are also ${count(v.count, 'video')} of this day.`),
-    v.count > 0 && el('button', { textContent: 'Stack the videos again…', title: 'Makes another day, where you choose how they are stacked. This one stays as it is', disabled: busy, data: { id: 'again' }, onclick: () => restack() })];
+  return [text(v.how ? [tr(v.how.patches ? 'stacks.were.patches' : 'stacks.were.whole', { x: Math.round(v.how.keep * 100) }), !v.count && tr('stacks.were.away')].filter(Boolean).join(' ') : tr('stacks.also', { n: v.count })),
+    v.count > 0 && el('button', { textContent: tr('stacks.again'), title: tr('stacks.again.hint'), disabled: busy, data: { id: 'again' }, onclick: () => restack() })];
 }

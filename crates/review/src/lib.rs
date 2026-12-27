@@ -9,6 +9,7 @@ mod work;
 
 use anyhow::{bail, ensure, Context, Result};
 use days::day_of;
+use disc_measure::Words;
 use draft::Drafts;
 use live::Live;
 use picture::{Picture, Show, Size};
@@ -58,6 +59,8 @@ pub struct Review {
     open: Mutex<Option<Arc<Session>>>,
     /// The video, the folder or the picture exported last, to open it or to show where it is.
     exported: Arc<Mutex<Option<PathBuf>>>,
+    /// What stands in the pictures with measurements.
+    words: Mutex<Words>,
 }
 
 #[derive(Deserialize)]
@@ -84,8 +87,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// What the window wants to have laid over a picture, or what the day has.
-fn laid(s: &Session, v: &Value) -> Result<Laid> {
-    Ok(if v.is_null() { s.laid().unwrap_or_default() } else { serde_json::from_value(v.clone())? })
+fn laid(s: &Session, v: &Value, words: Words) -> Result<Laid> {
+    let mut l: Laid = if v.is_null() { s.laid().unwrap_or_default() } else { serde_json::from_value(v.clone())? };
+    l.contents.words = words;
+    Ok(l)
 }
 
 fn index(s: &Session, name: &str) -> Result<usize> {
@@ -136,6 +141,7 @@ impl Review {
             drafts: Arc::default(),
             open: Mutex::default(),
             exported: Arc::default(),
+            words: Mutex::default(),
         }
     }
 
@@ -413,16 +419,27 @@ impl Review {
                 let subject = a["subject"].as_str().map(Subject::parse).transpose()?;
                 self.order(date()?, by, minutes, subject)
             }
+            // what stands in the pictures with measurements, in the language of the window
+            "words" => {
+                *lock(&self.words) = serde_json::from_value(a["words"].clone())?;
+                Ok(Value::Null)
+            }
             // what is measured, drawn over the part of a picture that is shown; without `laid` what the day has
             "overlay" => {
                 let s = self.opened(date()?)?;
                 let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
-                overlay::draw(&s, self.drafts.canvas(&s), f, &laid(&s, &a["laid"])?, serde_json::from_value(a.clone())?)
+                overlay::draw(&s, self.drafts.canvas(&s), f, &laid(&s, &a["laid"], lock(&self.words).clone())?, serde_json::from_value(a.clone())?)
             }
             "measure" => {
                 let s = self.opened(date()?)?;
                 let f = &s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?];
-                overlay::measure(&s, self.drafts.canvas(&s), f, &laid(&s, &a["laid"])?, &serde_json::from_value(a["what"].clone())?)
+                overlay::measure(
+                    &s,
+                    self.drafts.canvas(&s),
+                    f,
+                    &laid(&s, &a["laid"], lock(&self.words).clone())?,
+                    &serde_json::from_value(a["what"].clone())?,
+                )
             }
             "overlay_save" => {
                 let laid: Option<Laid> = serde_json::from_value(a["laid"].clone())?;
@@ -481,7 +498,7 @@ impl Review {
     }
 
     fn config(&self) -> Config {
-        lock(&self.config).clone()
+        Config { words: lock(&self.words).clone(), ..lock(&self.config).clone() }
     }
 
     /// The settings a user has to make, what was found for each, and whether a video can be made with them.

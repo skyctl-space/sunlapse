@@ -36,7 +36,7 @@ mod time;
 
 pub use draw::Rgba;
 pub use measure::{km, Value, What};
-pub use overlay::{Align, Color, Contents, EarthAt, Grid, Heights, Mark, Overlay, Shape, WithMoon};
+pub use overlay::{Align, Color, Contents, EarthAt, Grid, Heights, Mark, Overlay, Shape, WithMoon, Words};
 pub use scene::{At, Disc, North, Refusal, Scene, NEAR_EDGE};
 pub use sky::{Body, Sky, AU_KM, EARTH_KM, MOON_AWAY_KM};
 pub use time::Time;

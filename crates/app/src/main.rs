@@ -4,6 +4,7 @@
 #[cfg(target_os = "macos")]
 mod place;
 mod update;
+mod words;
 
 use serde_json::Value;
 use std::path::Path;
@@ -46,6 +47,11 @@ fn call(r: State<Shared>, name: &str, args: Value) -> Result<Value, String> {
     review(&r)?.call(name, &args).map_err(|e| format!("{e:#}"))
 }
 
+/// An English text in the language of the window.
+fn say(app: &tauri::AppHandle, english: &str) -> String {
+    app.state::<words::Words>().of(english)
+}
+
 /// A window for choosing a file. On Linux it would begin with the files used last, which are none of ours, and without a folder that can be
 /// chosen, so it begins at home.
 fn dialog(app: &tauri::AppHandle) -> FileDialogBuilder<tauri::Wry> {
@@ -58,7 +64,7 @@ fn dialog(app: &tauri::AppHandle) -> FileDialogBuilder<tauri::Wry> {
 
 #[tauri::command(async)]
 fn choose_look(app: tauri::AppHandle) -> Option<String> {
-    let f = dialog(&app).add_filter("Adjustments or ImPPG settings", &["json", "xml", "xpsm"]).blocking_pick_file()?;
+    let f = dialog(&app).add_filter(say(&app, "Adjustments or ImPPG settings"), &["json", "xml", "xpsm"]).blocking_pick_file()?;
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
@@ -68,9 +74,9 @@ fn choose_path(app: tauri::AppHandle, what: &str, title: &str) -> Option<String>
     let d = dialog(&app).set_title(title);
     let f = match what {
         "folder" => d.blocking_pick_folder()?,
-        "icons" => d.add_filter("Process icons", &["xpsm"]).blocking_pick_file()?,
-        _ if cfg!(target_os = "macos") => d.set_directory("/Applications").add_filter("Applications", &["app"]).blocking_pick_file()?,
-        _ if cfg!(windows) => d.add_filter("Programs", &["exe"]).blocking_pick_file()?,
+        "icons" => d.add_filter(say(&app, "Process icons"), &["xpsm"]).blocking_pick_file()?,
+        _ if cfg!(target_os = "macos") => d.set_directory("/Applications").add_filter(say(&app, "Applications"), &["app"]).blocking_pick_file()?,
+        _ if cfg!(windows) => d.add_filter(say(&app, "Programs"), &["exe"]).blocking_pick_file()?,
         _ => d.set_directory("/usr/bin").blocking_pick_file()?,
     };
     Some(f.into_path().ok()?.to_string_lossy().to_string())
@@ -79,7 +85,7 @@ fn choose_path(app: tauri::AppHandle, what: &str, title: &str) -> Option<String>
 #[tauri::command(async)]
 fn choose_logo(app: tauri::AppHandle) -> Option<String> {
     let ends = MARKS.map(|m| m.0);
-    let f = dialog(&app).set_title("Choose a logo").add_filter("Pictures", &ends).blocking_pick_file()?;
+    let f = dialog(&app).set_title(say(&app, "Choose a logo")).add_filter(say(&app, "Pictures"), &ends).blocking_pick_file()?;
     Some(f.into_path().ok()?.to_string_lossy().to_string())
 }
 
@@ -90,11 +96,11 @@ fn choose_export(app: tauri::AppHandle, r: State<Shared>, date: &str, how: Expor
     let folder = folder.map(Path::new).filter(|f| f.is_dir()).unwrap_or(&own);
     let text = |f: Option<tauri_plugin_dialog::FilePath>| f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string());
     if how.page.is_some() {
-        let d = app.dialog().file().set_title("Choose where the folder with the web page goes").set_directory(folder);
+        let d = app.dialog().file().set_title(say(&app, "Choose where the folder with the web page goes")).set_directory(folder);
         return Ok(text(d.set_can_create_directories(true).blocking_pick_folder()));
     }
-    let d = app.dialog().file().set_title("Save the copy").set_directory(folder).set_file_name(name);
-    let d = if how.gif.is_some() { d.add_filter("GIF", &["gif"]) } else { d.add_filter("Video", &["mp4", "mov"]) };
+    let d = app.dialog().file().set_title(say(&app, "Save the copy")).set_directory(folder).set_file_name(name);
+    let d = if how.gif.is_some() { d.add_filter("GIF", &["gif"]) } else { d.add_filter(say(&app, "Video"), &["mp4", "mov"]) };
     Ok(text(d.blocking_save_file()))
 }
 
@@ -112,10 +118,10 @@ fn choose_pictures(
     let d = dialog(&app);
     let f = if let Some(frame) = still {
         let (own, name) = review(&r)?.still_name(date, &how, frame).map_err(|e| format!("{e:#}"))?;
-        let d = d.set_title("Export this frame").set_directory(folder.unwrap_or(&own)).set_file_name(name);
+        let d = d.set_title(say(&app, "Export this frame")).set_directory(folder.unwrap_or(&own)).set_file_name(name);
         d.add_filter(how.kind(), how.ends()).blocking_save_file()
     } else {
-        let d = d.set_title("Choose where the folder with the pictures goes").set_can_create_directories(true);
+        let d = d.set_title(say(&app, "Choose where the folder with the pictures goes")).set_can_create_directories(true);
         if let Some(f) = folder { d.set_directory(f) } else { d }.blocking_pick_folder()
     };
     Ok(f.and_then(|f| f.into_path().ok()).map(|f| f.to_string_lossy().to_string()))
@@ -290,6 +296,7 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&["place"]).build())
         .manage(Shared::default())
         .manage(update::Found::default())
+        .manage(words::Words::default())
         .register_asynchronous_uri_scheme_protocol("frame", |c, q, answer| {
             let r = c.app_handle().state::<Shared>().inner().clone();
             // decoding takes a while; the window must not wait for it
@@ -319,6 +326,7 @@ fn main() {
             reveal_extra,
             update::look_for_update,
             update::update,
+            words::words,
             #[cfg(target_os = "macos")]
             place::place_there,
             #[cfg(target_os = "macos")]

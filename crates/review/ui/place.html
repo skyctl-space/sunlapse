@@ -9,11 +9,15 @@
 <body class="place">
 <img src="icon.png" alt="" width="84" height="84">
 <main>
-  <h1>SunLapse belongs in Applications</h1>
-  <p id="why" class="soft">It was opened from the disk image it came in. Nothing can be written there, so it could never be updated.</p>
+  <h1 data-t="place.title">SunLapse belongs in Applications</h1>
+  <p id="why" class="soft" data-t="place.why">It was opened from the disk image it came in. Nothing can be written there, so it could never be updated.</p>
   <p id="bad" class="coral" role="alert" hidden></p>
-  <div><button id="go" class="pri" autofocus>Copy to Applications and open</button><button id="quit">Quit</button></div>
+  <div><button id="go" class="pri" data-t="place.go" autofocus>Copy to Applications and open</button><button id="quit" data-t="place.quit">Quit</button></div>
 </main>
+<script src="words.js"></script>
+<script src="words-en.js"></script>
+<script src="words-es.js"></script>
+<script src="words-fr.js"></script>
 <script src="place.js"></script>
 </body>
 </html>

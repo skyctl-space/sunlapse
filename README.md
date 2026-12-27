@@ -69,6 +69,8 @@ Put the **Earth for scale** beside a prominence, measure its height, the length 
 
 [Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. The [guide](docs/guide.md) has the rest: the keys, every setting, measuring, the command line, and freeing disk space.
 
+The window is in English, Spanish and French. The translations were made by a machine: if one reads oddly, [tell us, or correct it](docs/translating.md).
+
 SunLapse is in beta. It has been used on a Mac and on Windows, with one telescope and one camera. The Linux version is new, and was only tried by us on virtual computers: please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does on yours.
 
 ## Inside

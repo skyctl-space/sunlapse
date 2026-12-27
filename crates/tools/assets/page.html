@@ -49,6 +49,14 @@ button:focus-visible,.line:has(input:focus-visible){outline:3px solid var(--past
 // "UTC", a name like "Europe/Madrid", or "viewer" for that of whoever looks at it; null for the times where it was recorded.
 // With a zone, the times are in UTC, and midnight is where they begin, in seconds since 1970.
 const day = {{DATA}};
+// The page is in the visitor's language if it is one of these, and otherwise in English. A title that somebody wrote stays as it is.
+const WORDS = {
+  en: { play: 'Play', pause: 'Pause', time: 'Time', drag: 'Drag along the line.', kept: n => `${n} pictures in the video, taller when sharper`, gone: n => `${n} left out`, of: (n, all) => `${n} of ${all}`, flip: 'meridian flip', sun: 'The Sun', moon: 'The Moon', planet: 'Timelapse', dates: 'en-GB', lost: 'The video could not be loaded: video.mp4 has to be in the same folder as this page.' },
+  es: { play: 'Reproducir', pause: 'Pausa', time: 'Hora', drag: 'Arrastra a lo largo de la línea.', kept: n => `${n} imágenes en el vídeo, más altas cuanto más nítidas`, gone: n => `${n} ${n === 1 ? 'descartada' : 'descartadas'}`, of: (n, all) => `${n} de ${all}`, flip: 'giro de meridiano', sun: 'El Sol', moon: 'La Luna', planet: 'Timelapse', dates: 'es', lost: 'No se pudo cargar el vídeo: video.mp4 tiene que estar en la misma carpeta que esta página.' },
+  fr: { play: 'Lecture', pause: 'Pause', time: 'Heure', drag: 'Faites glisser le long de la ligne.', kept: n => `${n} images dans la vidéo, d’autant plus hautes qu’elles sont nettes`, gone: n => `${n} ${n < 2 ? 'écartée' : 'écartées'}`, of: (n, all) => `${n} sur ${all}`, flip: 'retournement au méridien', sun: 'Le Soleil', moon: 'La Lune', planet: 'Timelapse', dates: 'fr', lost: 'La vidéo n’a pas pu être chargée : video.mp4 doit être dans le même dossier que cette page.' },
+};
+const lang = navigator.languages.map(l => l.slice(0, 2)).find(l => WORDS[l]) ?? 'en', say = WORDS[lang];
+document.documentElement.lang = lang;
 let shift = 0, zone = '';
 if (day.zone) { // what its clocks are called, and by how much they differ; a zone that the browser does not know is shown in UTC
   const clocks = timeZone => new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
@@ -61,10 +69,15 @@ const all = day.all.map(([t, v]) => ({ t: t + shift, v })), kept = all.filter(p 
 const $ = id => document.getElementById(id), film = $('film'), at = $('at'), line = $('line'), pen = line.getContext('2d'), two = n => String(n).padStart(2, '0');
 const [bar, out, past, ink, soft] = ['--bar', '--out', '--past', '--ink', '--soft'].map(n => getComputedStyle(document.documentElement).getPropertyValue(n).trim());
 const hour = t => two(Math.floor(t / 3600) % 24) + ':' + two(Math.floor(t / 60) % 60), quick = last - first < 1800;
-const name = p => day.clock ? hour(p.t) + (quick ? ':' + two(Math.floor(p.t) % 60) : '') : `${p.t} of ${last}`;
-const date = t => new Date((day.midnight + t) * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+const name = p => day.clock ? hour(p.t) + (quick ? ':' + two(Math.floor(p.t) % 60) : '') : say.of(p.t, last);
+const date = t => new Date((day.midnight + t) * 1000).toLocaleDateString(say.dates, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 at.min = first; at.max = last; at.value = first;
-$('kept').textContent = `${kept.length} pictures in the video, taller when sharper`; $('gone').textContent = `${all.length - kept.length} left out`; $('none').hidden = all.length === kept.length;
+$('kept').textContent = say.kept(kept.length); $('gone').textContent = say.gone(all.length - kept.length); $('hint').textContent = say.drag; at.setAttribute('aria-label', say.time);
+if (day.of) { // nobody gave it a title
+  const title = `${say[day.of[0]]}, ${new Date(day.of[1]).toLocaleDateString(say.dates, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' })}`;
+  document.title = document.querySelector('h1').textContent = title; film.setAttribute('aria-label', title);
+}
+ $('none').hidden = all.length === kept.length;
 
 let now = 0, width = 0;
 const x = t => 1 + (t - first) / (last - first) * (width - 4);
@@ -81,7 +94,7 @@ function draw() {
   pen.font = `12px ${getComputedStyle(document.body).fontFamily}`; pen.fillStyle = soft;
   for (let n = step(), t = Math.ceil(first / n) * n; t <= last; t += n) { const s = day.clock ? hour(t) : String(t), w = pen.measureText(s).width; pen.fillText(s, Math.min(x(t), width - w), 91); }
   for (const t of day.flips) {
-    const p = x(t + shift), note = 'meridian flip', w = pen.measureText(note).width; pen.strokeStyle = soft; pen.lineWidth = 1; pen.setLineDash([3, 3]); pen.beginPath(); pen.moveTo(p, 0); pen.lineTo(p, base + 11); pen.stroke(); pen.setLineDash([]);
+    const p = x(t + shift), note = say.flip, w = pen.measureText(note).width; pen.strokeStyle = soft; pen.lineWidth = 1; pen.setLineDash([3, 3]); pen.beginPath(); pen.moveTo(p, 0); pen.lineTo(p, base + 11); pen.stroke(); pen.setLineDash([]);
     pen.fillText(note, p + 6 + w < width ? p + 6 : p - 6 - w, 10);
   }
   pen.fillStyle = ink; pen.fillRect(Math.max(0, Math.min(x(here), width - 2)), 0, 2, base + 11);
@@ -104,11 +117,11 @@ at.addEventListener('keydown', e => { if (e.key === ' ') turn(); else if (keys[e
 
 const turn = () => film.paused ? start() : film.pause();
 function tick() { if (film.paused) return; if (frame() !== now) tell(); requestAnimationFrame(tick); }
-const state = () => { $('sign').setAttribute('d', film.paused ? 'M5 2.5v15l12-7.5z' : 'M4 3h4.500v14H4zM11.500 3H16v14h-4.500z'); $('play').setAttribute('aria-label', film.paused ? 'Play' : 'Pause'); tick(); };
+const state = () => { $('sign').setAttribute('d', film.paused ? 'M5 2.5v15l12-7.5z' : 'M4 3h4.500v14H4zM11.500 3H16v14h-4.500z'); $('play').setAttribute('aria-label', film.paused ? say.play : say.pause); tick(); };
 film.addEventListener('play', state); film.addEventListener('pause', state); film.addEventListener('click', turn); $('play').addEventListener('click', turn);
-film.addEventListener('error', () => { $('hint').textContent = 'The video could not be loaded: video.mp4 has to be in the same folder as this page.'; });
+film.addEventListener('error', () => { $('hint').textContent = say.lost; });
 new ResizeObserver(e => { width = e[0].contentRect.width; draw(); }).observe(line.parentElement);
-tell(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) start();
+state(); tell(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) start();
 </script>
 </body>
 </html>

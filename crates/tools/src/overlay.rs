@@ -4,7 +4,7 @@ use crate::export::{Export, Layers};
 use crate::process::go_on;
 use crate::Stopped;
 use anyhow::{ensure, Context, Result};
-use disc_measure::{Contents, Rgba};
+use disc_measure::{Contents, Rgba, Words};
 use rayon::prelude::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -21,15 +21,16 @@ pub(crate) struct Sheet {
 
 impl Sheet {
     /// `None` when nothing is laid over the day, or nothing can be. `canvas` is that of the pictures.
-    pub fn new(s: &Session, canvas: Option<Canvas>) -> Result<Option<Sheet>> {
-        let Some(laid) = s.laid().filter(|l| !l.is_empty() && s.body().is_some()) else { return Ok(None) };
+    pub fn new(s: &Session, canvas: Option<Canvas>, words: &Words) -> Result<Option<Sheet>> {
+        let Some(mut laid) = s.laid().filter(|l| !l.is_empty() && s.body().is_some()) else { return Ok(None) };
         let canvas = canvas.context("the edge was not found on this day, so nothing can be measured; export without the measurements")?;
+        laid.contents.words = words.clone();
         Ok(Some(Sheet { laid, canvas }))
     }
 
     /// For pictures of this size that were made with the video.
-    pub fn of_video(s: &Session, (w, h): (u32, u32)) -> Result<Option<Sheet>> {
-        let Some(sheet) = Sheet::new(s, Canvas::of(s))? else { return Ok(None) };
+    pub fn of_video(s: &Session, (w, h): (u32, u32), words: &Words) -> Result<Option<Sheet>> {
+        let Some(sheet) = Sheet::new(s, Canvas::of(s), words)? else { return Ok(None) };
         ensure!(s.in_video.is_some(), "there is no video yet");
         let size = sheet.canvas.size;
         // the video has even numbers
@@ -71,11 +72,12 @@ pub(crate) fn layers(
     s: &Session,
     how: &Export,
     (w, h): (u32, u32),
+    words: &Words,
     folder: &Path,
     stop: &AtomicBool,
     progress: &(dyn Fn(f64) + Sync),
 ) -> Result<Option<Layers>> {
-    let Some(mut sheet) = Sheet::of_video(s, (w, h))? else { return Ok(None) };
+    let Some(mut sheet) = Sheet::of_video(s, (w, h), words)? else { return Ok(None) };
     let video = s.in_video.as_ref().context("there is no video yet")?;
     let mut frames: Vec<&Frame> = s.frames.iter().filter(|f| video.frames.contains(&f.name)).collect();
     ensure!(frames.len() == video.frames.len(), "some pictures of the video are not in this day any more; update the video first");
@@ -147,7 +149,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("sunlapse-layers-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (mut s, how, go) = (day(), Export { width: 640, height: 360, overlay: true, ..Export::default() }, AtomicBool::new(false));
-        let make = |s: &Session, size| layers(s, &how, size, &folder, &go, &|_| {});
+        let make = |s: &Session, size| layers(s, &how, size, &Words::default(), &folder, &go, &|_| {});
         assert!(make(&s, (400, 300)).unwrap().is_none());
         let contents = Contents { edge: true, heights: Some(Heights::default()), ..Contents::default() };
         let laid = Laid { contents, frame: "f0".into(), ..Laid::default() };

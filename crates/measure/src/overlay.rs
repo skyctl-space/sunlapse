@@ -136,6 +136,37 @@ pub struct Contents {
     pub marks: Vec<Mark>,
     /// The size of texts and lines; 1 suits a picture that is looked at as a whole.
     pub size: f64,
+    /// Not a part of what is laid over a picture, but how it is told to whoever looks at it: it is not kept.
+    #[serde(skip)]
+    pub words: Words,
+}
+
+/// The words in the picture. In place of these English ones there can be those of another language.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Words {
+    pub earth: String,
+    pub moon: String,
+    /// North, east, south and west, one letter for each.
+    pub sides: [String; 4],
+    /// An area on the Sun, with `{}` for the number: in millionths of the half that is seen, and in areas of the Earth's disc.
+    pub millionths: String,
+    pub earths: String,
+    /// What stands before the decimals.
+    pub point: String,
+}
+
+impl Default for Words {
+    fn default() -> Words {
+        Words {
+            earth: "Earth".into(),
+            moon: "Moon".into(),
+            sides: ["N", "E", "S", "W"].map(String::from),
+            millionths: "{} millionths".into(),
+            earths: "{} Earths".into(),
+            point: ".".into(),
+        }
+    }
 }
 
 impl Default for Contents {
@@ -151,6 +182,7 @@ impl Default for Contents {
             cover: false,
             marks: vec![],
             size: 1.0,
+            words: Words::default(),
         }
     }
 }
@@ -188,6 +220,7 @@ struct Label {
 
 struct Sheet<'a> {
     s: &'a Scene,
+    words: &'a Words,
     size: [f64; 2],
     /// The size of the texts.
     text: f64,
@@ -224,7 +257,7 @@ impl Contents {
         }
         let size = [width as f64, height as f64];
         let text = (size[0].min(size[1]) * 0.024 * self.size.clamp(0.2, 10.0)).max(5.0);
-        let mut o = Sheet { s: scene, size, text, shapes: vec![], taken: vec![], labels: vec![], numbers: None };
+        let mut o = Sheet { s: scene, words: &self.words, size, text, shapes: vec![], taken: vec![], labels: vec![], numbers: None };
         if self.cover {
             let black = Some([0, 0, 0, 255]);
             o.shapes.push(Shape::Circle { middle: [scene.disc.x, scene.disc.y], r: scene.disc.r, color: [0; 4], width: 0.0, fill: black, gap: None });
@@ -392,7 +425,7 @@ impl Sheet<'_> {
         let tick = 0.3 * self.text;
         self.line(vec![[x, y - tick], [x, y], [x + w, y], [x + w, y - tick]], WHITE, 2.0 * self.thin());
         self.taken.push([x, y - tick, x + w, y + tick]);
-        self.text([x + w / 2.0, y - 0.8 * self.text], &km(long, 1.0), self.text, WHITE, Align::Middle);
+        self.text([x + w / 2.0, y - 0.8 * self.text], &km(long, 1.0, self.words), self.text, WHITE, Align::Middle);
     }
 
     /// Two arrows at the upper right: to north and to east.
@@ -400,12 +433,13 @@ impl Sheet<'_> {
         let (n, w) = self.s.north.ok_or(Refusal::NoNorth)?.directions();
         let e = [-w[0], -w[1]];
         let long = 2.2 * self.text;
+        let words = self.words;
         // the box around the arrows and their letters lies in the corner
         let whole = long + 1.5 * self.text;
         let ends = [[0.0, 0.0], n, e];
         let most = |k: usize, sign: f64| ends.iter().map(|p| sign * p[k]).fold(0.0, f64::max) * whole;
         let from = [self.size[0] - self.text - most(0, 1.0), self.text + most(1, -1.0)];
-        for (d, name) in [(n, "N"), (e, "E")] {
+        for (d, name) in [n, e].into_iter().zip(&words.sides) {
             let to = [from[0] + d[0] * long, from[1] + d[1] * long];
             let side = [-d[1], d[0]];
             let barb = |k: f64| {
@@ -448,14 +482,14 @@ impl Sheet<'_> {
                 self.keep_free(&way);
                 self.line(way.to_vec(), SOFT, self.thin());
                 self.shapes.push(Shape::Moon { middle: along(far), r: moon });
-                self.label(vec![along(far)], moon, vec!["Moon".into()], true);
-                self.label([0.5, 0.4, 0.6].map(|t| along(far * t)).to_vec(), 0.0, vec![km(MOON_AWAY_KM, 1.0)], true);
+                self.label(vec![along(far)], moon, vec![self.words.moon.clone()], true);
+                self.label([0.5, 0.4, 0.6].map(|t| along(far * t)).to_vec(), 0.0, vec![km(MOON_AWAY_KM, 1.0, self.words)], true);
                 r
             }
         };
         self.shapes.push(Shape::Earth { middle, r, facing });
         self.taken.push([middle[0] - r, middle[1] - r, middle[0] + near, middle[1] + r]);
-        self.label(vec![middle], near, vec!["Earth".into()], true);
+        self.label(vec![middle], near, vec![self.words.earth.clone()], true);
         Ok(())
     }
 
@@ -484,7 +518,7 @@ impl Sheet<'_> {
         }
         // the numbers stand on the circles, all in one direction, where the most of them have room
         let size = 0.8 * self.text;
-        let name = |k: usize| km(k as f64 * step, 1.0);
+        let name = |k: usize| km(k as f64 * step, 1.0, self.words);
         let put = |angle: f64, k: usize| {
             let t = toward(angle);
             [d.x + t[0] * radius(k), d.y + t[1] * radius(k)]
@@ -545,13 +579,14 @@ impl Sheet<'_> {
         // latitudes are written along one column, longitudes along one row: where the most of them have room
         let size = 0.7 * self.text;
         let half = STEP as f64 / 2.0;
-        let lat_name = |v: i32| if v == 0 { "0°".into() } else { format!("{}{}°", if v < 0 { "S" } else { "N" }, v.abs()) };
+        let [north, east, south, west] = &self.words.sides;
+        let lat_name = |v: i32| if v == 0 { "0°".into() } else { format!("{}{}°", if v < 0 { south } else { north }, v.abs()) };
         let lon_name = |l: f64| {
             let v = (l + zero).round() as i32;
             match (g, self.s.body) {
                 (Grid::Surface, Body::Sun) => format!("{}°", v.rem_euclid(360)),
                 // west on the Sun is towards the west of the sky, west on the Moon is the other way
-                (_, body) if v != 0 => format!("{}{}°", if (v > 0) == (body == Body::Sun) { "W" } else { "E" }, v.abs()),
+                (_, body) if v != 0 => format!("{}{}°", if (v > 0) == (body == Body::Sun) { west } else { east }, v.abs()),
                 _ => "0°".into(),
             }
         };
@@ -594,7 +629,7 @@ impl Sheet<'_> {
 
     fn mark(&mut self, m: &Mark) -> Result<(), Refusal> {
         let v = self.s.measure(&m.what)?;
-        let mut label = v.label(self.s.body);
+        let mut label = v.label(self.s.body, self.words);
         if !m.name.is_empty() {
             label.insert(0, m.name.clone());
         }
@@ -734,7 +769,7 @@ mod tests {
                 mark(What::Ellipse { middle: [0.0, -0.3], half: [0.05, 0.03], turn: 10.0 }),
                 mark(What::Path { points: vec![[-0.5, -0.3], [-0.45, -0.2], [-0.3, -0.25]] }),
             ],
-            size: 1.0,
+            ..Contents::default()
         }
     }
 

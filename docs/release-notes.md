@@ -1,7 +1,18 @@
-**A copy can be a web page now, and SunLapse runs on Linux.** Put the page on your own site, and visitors can drag through your day.
+**SunLapse speaks Spanish and French now, and making a day from videos is kinder to smaller computers.**
 
-- **A web page:** choose it among the copies in *Video*. You get a folder with the video and a page that has a line of the day under it, as on [SunLapse's own page](https://skyctl.space/sunlapse/). It plays, or one drags to any moment. The times can be as recorded, in UTC, in any time zone, or in the one of whoever looks at it. [More about it](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#video-and-copies)
-- **Linux:** there is an AppImage for any distribution, and a `.deb` for Ubuntu, Debian and Linux Mint. You need an Intel or AMD processor and a system from 2022 or later. We have tried it only on virtual computers so far, so please [tell](https://github.com/skyctl-space/sunlapse/issues) how it does on yours.
+- **Spanish and French:** the window takes the language of your computer. You can change it above the list of days or in *Settings*. The translations were made by a machine, so if something reads oddly, please [tell](https://github.com/skyctl-space/sunlapse/issues). Web pages that you export show themselves in the language of whoever looks at them.
+
+The next points come from [the first report from Linux](https://github.com/skyctl-space/sunlapse/issues/1). Thank you!
+
+- **Finding the best way to stack your videos is much less work.** It tries three videos instead of five, reads each only as often as needed, and compares only the part with the planet.
+- **Your computer stays free.** SunLapse stops stacking a video as soon as you go on to another one, and leaves some of the processor to everything else. You can also turn off that each video you stop at is stacked, and press *Stack this video* for those you want.
+- **A video is no longer left out only because its first rough picture looks bad,** unless it is dark. It is marked instead.
+- **You cut or renamed videos after opening the day?** SunLapse notices, and reads the folder again.
+- **Remove a day** with the bin beside it in the list. Its videos and stacks from your recorder stay where they are.
+- **The estimate before the first stack** comes from your own computer now.
+- *Correct something…* opens what was called *Something is wrong here…* before, and a folder with a single video or picture says why it cannot become a timelapse.
+
+**If you come from beta 12 or earlier, a copy can also be a web page, and there is a Linux version.** The page has a line of the day under the video, to drag to any moment, as on [SunLapse's own page](https://skyctl.space/sunlapse/). Choose it among the copies in *Video*. [More about it](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#video-and-copies)
 
 **If you come from beta 11 or earlier, *Show me* is easier to read.** Its heading no longer covers the path at the top, and in a narrow window no note covers the list on the right.
 
@@ -23,7 +34,7 @@ In an eclipse, clouds that cover only a part of the Sun are often not noticed: s
 
 **If you come from beta 6 or earlier,** the window is new as well: you look first, then SunLapse works. A small draft of your whole day plays after a few seconds, a path in colors leads to the finished video, and **Show me** explains the buttons. You can also [measure, with the Earth for scale](https://github.com/skyctl-space/sunlapse/blob/main/docs/guide.md#measuring).
 
-**If you have an earlier beta,** press *Get 1.0 beta 13* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
+**If you have an earlier beta,** press *Get 1.0 beta 14* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
 
 | Your computer | File |
 |---|---|

@@ -536,7 +536,7 @@ impl Pipeline<'_> {
         let mut work = None;
         if how.overlay {
             let w = work.insert(pictures::Work::beside(&std::path::absolute(to)?)?);
-            from.layers = overlay::layers(s, how, from.size, &w.0, self.stop, &|f| say(0.3 * f))?;
+            from.layers = overlay::layers(s, how, from.size, &self.config.words, &w.0, self.stop, &|f| say(0.3 * f))?;
         }
         let begin = if from.layers.as_ref().is_some_and(|l| l.files.len() > 1) { 0.3 } else { 0.0 };
         let say = |f| say(begin + (1.0 - begin) * f);

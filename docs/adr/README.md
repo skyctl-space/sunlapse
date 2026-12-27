@@ -46,3 +46,4 @@ Decisions that shape sunlapse. Add one by copying [`template.md`](template.md) t
 | [0040](0040-a-web-page-with-the-day.md) | A copy can be a web page, to drag through the day | Accepted |
 | [0041](0041-linux.md) | A Linux version, as an AppImage and as a .deb | Accepted |
 | [0042](0042-kind-to-smaller-computers.md) | Days from videos on smaller computers: trials that end, three videos, removing a day | Accepted |
+| [0043](0043-the-window-in-spanish-and-french.md) | The window in Spanish and French, by keys, and Rust sentences by their pattern | Accepted |
