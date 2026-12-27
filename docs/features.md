@@ -20,7 +20,8 @@ SunLapse guesses from the names of your files what they show. If it is wrong, ch
 | Faint parts on their own | *Outside the disc*, *Prominences* | *Lift the dark* | *Lift the dark* |
 | Looks to start with | H-alpha orange, red, gold, calcium blue, gray | natural, softer, crisper, more color | natural, softer, crisper, more color |
 | Stacks from SER videos (Mac, Linux) | yes | yes | yes |
-| Measuring, Earth for scale | yes | yes | no |
+| Measuring | yes | yes | no |
+| Earth for scale | yes | no | no |
 | Video, copies, files for other programs | yes | yes | yes |
 
 The looks are for monochrome pictures of the Sun. In color, the Sun has the same ones as the Moon and the planets. *More color* is only there for pictures in color.
@@ -150,10 +151,10 @@ For the Sun and the Moon: *Measure* on the picture, or `M`, in *Look* and *Finis
 
 | Feature | Where |
 |---|---|
-| The Earth for scale, alone, with the Moon, or with the Moon at its distance | *Earth for scale* |
+| The Earth for scale, alone, with the Moon, or with the Moon at its distance; only on the Sun | *Earth for scale* |
 | Height of a prominence | *Height* |
 | Length along the surface or straight across, and of a filament | *Distance*, *Path* |
-| Area of a spot, in millionths of the visible half of the Sun and in Earths | *Area* |
+| Area of a spot, in millionths of the visible half of the Sun and in Earths; on the Moon in km² | *Area* |
 | Latitude and longitude, a grid, arrows to north and east | *Place*, *Grid*, *Arrows*, after *Set north…* |
 | Circles of height, a scale bar, the time | *Heights*, *Scale*, *Time* |
 | Cover the disc in black, as in a telescope for the corona | *More* |

@@ -445,7 +445,7 @@ On the Sun and the Moon you can measure, and show how large things are. Press *M
 
 | | |
 |---|---|
-| Earth for scale | as large as it would be there. Drag it to where you need it. *With the Moon* puts the Moon beside it, *At its distance* as far away as it is |
+| Earth for scale | only on the Sun: as large as it would be there. Drag it to where you need it. *With the Moon* puts the Moon beside it, *At its distance* as far away as it is |
 | Heights | circles above the edge, with their height |
 | Scale | a bar with its length |
 | Time | when the frame was recorded, in universal time |
@@ -458,7 +458,7 @@ On the Sun and the Moon you can measure, and show how large things are. Press *M
 | Height | of a prominence above the edge: click on its top |
 | Distance | between two points, along the curved surface or straight across: click on the words beside the value to change that |
 | Path | along a filament: click on several points, or draw with the button held |
-| Area | of a spot or a region, in millionths of the visible half of the Sun, and in Earths |
+| Area | of a spot or a region, in millionths of the visible half of the Sun, and in Earths; on the Moon in km² |
 | Place | latitude and longitude of a point |
 
 The value stands beside the pointer before you click. The list below has everything that you measured, with a name if you give it one. The points can be dragged afterwards.
@@ -470,6 +470,8 @@ The value stands beside the pointer before you click. The list below has everyth
 **What you laid over the picture stays with the day.** The video never shows it. Copies, finished pictures and a single frame can have it: tick *With the measurements*. The eye beside *Measure* hides it for a while.
 
 **The words in the picture,** such as *Earth*, are in the language of the window. A copy that is made already keeps the ones it has.
+
+**On the Moon,** latitude and longitude are lunar coordinates. They are worked out for the middle of the Earth, so they can be up to 1 degree off where you are. Lengths and areas are not affected. *Height* is for what stands out beyond the edge, not for the depth of a crater.
 
 **How exact is it?** Values are rounded to what one recorded pixel is worth. Near the edge that is a lot, so farther than 80 degrees from the middle nothing is measured on the surface. In H-alpha the edge lies a little higher than the Sun's official one, so lengths may be too small by up to half a percent. With an equatorial mount that is not aligned well the picture turns a little over the day. That is measured, and a mark is within two or three recorded pixels of its spot after five hours. On a day from an earlier version it is looked up when you open *Measure* for the first time, which takes some seconds.
 
