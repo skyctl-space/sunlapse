@@ -264,6 +264,8 @@ function see() {
   const night = s.videos?.new, own = p.kind === 'draft' || p.kind === 'live' && !p.large, old = mode(at) === 'old';
   // of a video there may be a few pictures laid on each other, a stack made in another way for the video that is there, or one made for trying
   const rough = night && (own ? s.frames[p.i].rough && !s.frames[p.i].in_video : roughs.has(p.key)), now = trialNow()?.frame === f.name;
+  // the stack is there, but what one sees was made before
+  const late = night && !own && isStacked(p.i) && (rough || coming && coming !== drawn.sign);
   let kind = own || waits ? 'draft' : 'full', a, b;
   if (points) [kind, a, b] = ['full', ...toolSays()];
   else if (tab === 'done') [a, b] = ['The finished video', behind() ? 'Your latest changes are not in it.' : 'Every frame, as it is in the file.'];
@@ -277,8 +279,9 @@ function see() {
   else if (partly() && !playing) [a, b] = [shown === 'disc' ? 'Only the disc' : 'Only what is outside', 'To adjust it. The video has both.'];
   else if (withPixInsight(look) && p.kind !== 'tried') [a, b] = [look.color.pixinsight.alone ? 'The color is a stand-in' : 'Still without PixInsight', `PixInsight ${look.color.pixinsight.alone ? 'colors it' : 'does its part'} when the video is made.${playing ? '' : ' Try it on this frame in the panel.'}`];
   else if (own && d?.running && !waits && !unsaved) [a, b] = [`Draft, ${Math.round(d.part * 100)} % ready`, 'It plays already, a little rougher.'];
-  else if (own) [a, b] = rough ? ['Rough draft, a few pictures of each', 'Shows motion and bad videos. Stop to see one stacked.'] : waits ? ['Every pixel…', 'It comes in a moment.'] : ['Draft, small and quick', playing ? 'Shows motion, clouds, edges, color. Stop to see every pixel.' : 'Every pixel comes in a moment.'];
+  else if (own) [a, b] = rough ? ['Rough draft, a few pictures of each', byItself() ? 'Shows motion and bad videos. Stop to see one stacked.' : 'Shows motion and bad videos.'] : waits ? ['Every pixel…', 'It comes in a moment.'] : ['Draft, small and quick', playing ? 'Shows motion, clouds, edges, color. Stop to see every pixel.' : 'Every pixel comes in a moment.'];
   else if (night && !isStacked(p.i)) [a, b] = [now ? 'Stacking this one video…' : rough ? 'Rough, a few pictures of this video' : 'With the stack of the video', now ? `About ${seconds(s.videos.seconds_each)}. ${rough ? 'This is the rough one.' : 'This one has the old way.'}` : rough ? 'All of it is stacked when the video is made.' : 'The new way comes when the video is made.'];
+  else if (late) [a, b] = [rough ? 'Rough, a few pictures of this video' : 'With the stack from before', 'The new stack is ready. One moment…'];
   else if (drawn.over && !night) [a, b] = ['What you see, every pixel', 'The rest of the picture follows when you pause.'];
   else [a, b] = night && s.frames[p.i].rough ? ['Trial stack of this video, every pixel', 'Judge detail and grain here. Play shows the motion.'] : [p.kind === 'tried' ? 'This frame, colored by PixInsight' : 'This frame, every pixel', showing === 'processed' ? 'As it will be in the video. Play shows the motion.' : `${big(SHOWS[showing])}. The video gets all steps.`];
   box.dataset.kind = kind; if (box.dataset.sign === a + b) return;
@@ -293,13 +296,14 @@ function waiting(t, part, note) {
 }
 const nowAt = () => drawn && ready(drawn) ? place(drawn)[2] / widthOf(drawn) : 1;
 function tools() {
-  const box = $('tools'), cut = cropping(), done = tab === 'done', two = comparable(at) && !measuring, f = s.frames[at], can = !measuring && (!done || f.in_video), ruler = !measuring && !!s.overlay && (done || tab === 'look'), has = ruler && !isBlank(laid), hides = mem.glass === false;
-  fillIn(box, JSON.stringify([two, cut, done, !!zoom, can, measuring, ruler, has, hides, s.editor]), () => cut ? [] : [
+  const box = $('tools'), cut = cropping(), done = tab === 'done', two = comparable(at) && !measuring, f = s.frames[at], can = !measuring && (!done || f.in_video), ruler = !measuring && !!s.overlay && (done || tab === 'look'), has = ruler && !isBlank(laid), hides = mem.glass === false, stack = !measuring && couldTry();
+  fillIn(box, JSON.stringify([two, cut, done, !!zoom, can, measuring, ruler, has, hides, stack, s.editor]), () => cut ? [] : [
     two && el('div', { id: 'compare', className: 'seg', role: 'group', aria: { label: 'Compare with the video' } }, [['old', 'Old', 'As it is in the video (hold B)'], ['split', 'Split', 'Old on the left, new on the right, with a line to drag'], ['new', 'New', 'With your changes']]
       .map(([v, textContent, title]) => el('button', { textContent, title, data: { v, id: 'compare ' + v }, onclick: () => { compare = v; tools(); show(); draft(); } }))),
     zoom && el('div', { id: 'size', className: 'seg', role: 'group', aria: { label: 'Size' } }, el('button', { title: 'Smaller (−)', aria: { label: 'Smaller' }, data: { id: 'smaller' }, onclick: () => closer(.8) }, icon('minus')), el('button', { id: 'zoom-now', className: 'num', title: 'Every pixel', data: { id: 'pixels' }, onclick: () => zoomTo(1) }), el('button', { title: 'Larger (+)', aria: { label: 'Larger' }, data: { id: 'larger' }, onclick: () => closer(1.25) }, icon('plus'))),
     el('button', { title: zoom ? 'Z, or double-click the picture' : 'Every pixel, at the same place in all frames (Z, or double-click the picture)', data: { id: 'zoom' }, onclick: () => zoomTo(zoom ? 0 : 1) }, icon('zoom'), zoom ? 'Whole picture' : 'Closer'),
     !done && !measuring && el('select', { id: 'show-as', aria: { label: 'What the picture shows' }, data: { id: 'show' }, onchange: e => showAs(e.target.value) }, Object.entries(SHOWS).map(([value, t]) => el('option', { value, textContent: 'Show ' + t }))),
+    stack && el('button', { title: `Shows this video as it will be in the timelapse. It takes ${about(s.videos.seconds_each)}`, data: { id: 'stack this' }, onclick: stackThis }, icon('plus'), 'Stack this video'),
     can && el('button', { title: `${s.editor ? `Opens this frame in ${s.editor}, or saves it` : 'Saves this frame'} as a file with its full depth. It needs no video`, data: { id: 'one' }, onclick: () => oneFrame() }, icon('out'), el('span', { className: 'cut', textContent: s.editor ? `Frame to ${s.editor}…` : 'Save this frame…' })),
     ruler && el('div', { className: 'both' }, el('button', { title: 'The Earth for scale, heights, distances and places (M)', data: { id: 'measure' }, onclick: () => measure(true) }, icon('ruler'), 'Measure'),
       has && el('button', { title: hides ? 'Show the measurements' : 'Hide the measurements', aria: { label: hides ? 'Show the measurements' : 'Hide the measurements' }, data: { id: 'glass' }, onclick: () => { keep('glass', hides); tools(); paint(); } }, icon(hides ? 'closed' : 'eye'))),

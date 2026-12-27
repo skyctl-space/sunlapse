@@ -16,7 +16,30 @@ function edit(t, what, f) {
   if (t === 'copy' || t === 'files') return editCopy(f);
   if (t === 'one') return single?.change(f);
   if (t === 'laid') return relay(what, l => f(l.contents));
-  f(look[t]); look.start = null; touched(what);
+  const was = copyOf({ sharpening: look.sharpening, color: look.color });
+  f(look[t]); look.start = slidersAfter(look, was); touched(what);
+}
+/** What each of the five sliders changes in the settings. The Rust side has a test for this list (`dials.rs`). */
+const WORKS = {
+  detail: ['sharpening.iterations', 'sharpening.masks', 'sharpening.wavelets', 'sharpening.outside.iterations', 'sharpening.outside.mask'],
+  grain: ['sharpening.denoise'], bright: ['color.all'], prom: ['sharpening.outside.light'], sat: ['color.saturation', 'color.saturated'],
+};
+/** After a single setting was changed: the sliders stay where they are, but for the ones that work on the same setting. These begin again in their
+ *  middle, and what they did is part of the settings from now on. */
+function slidersAfter(l, was) {
+  if (isMiddle(l.start?.dials)) return null;
+  const from = l.start.base, dials = { ...l.start.dials }, base = copyOf({ sharpening: l.sharpening, color: l.color }), get = (o, path) => path.split('.').reduce((x, k) => x?.[k], o), changed = path => !same(get(was, path) ?? null, get(l, path) ?? null);
+  const own = o => !o.sharpening.outside; // the outside of the disc is treated by itself, or not, or only because of a slider
+  if (changed('sharpening.outside') && [from, was, l].some(own)) [dials.prom, dials.detail] = [MIDDLE.prom, MIDDLE.detail];
+  for (const id in WORKS) if (WORKS[id].some(changed)) dials[id] = MIDDLE[id];
+  if (isMiddle(dials)) return null;
+  for (const id in WORKS) if (dials[id] !== MIDDLE[id]) for (const path of WORKS[id]) {
+    const at = path.lastIndexOf('.'), to = get(base, path.slice(0, at)), what = path.slice(at + 1), v = get(from, path); if (!to || !get(from, path.slice(0, at))) continue;
+    if (v == null) delete to[what]; else to[what] = copyOf(v); // what is as usual is not written down
+  }
+  if (dials.prom !== MIDDLE.prom && own(from)) delete base.sharpening.outside;
+  if (dialer) dialing = true; // what the sliders make of it is on its way, and has to be asked for again
+  return exact({ id: 'own', base, dials });
 }
 function touched(what) {
   if (playing) play(false);

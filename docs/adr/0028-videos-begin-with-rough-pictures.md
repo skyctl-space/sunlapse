@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-24
 - Extends: [0023](0023-stacks-from-videos.md), whose order of the work it changes
+- Changed by: [0042](0042-kind-to-smaller-computers.md): three videos are tried, not five
 
 ## Context
 

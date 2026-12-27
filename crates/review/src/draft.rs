@@ -17,7 +17,7 @@ use sunlapse_core::fits;
 use sunlapse_core::session::{fingerprint, Frame, Session, Stage};
 use sunlapse_core::subject::{self, Subject};
 use sunlapse_develop::{scaled, Color, Round, Sharpening};
-use sunlapse_tools::frame::{mean, neighbors};
+use sunlapse_tools::frame::{is_of_day, mean, neighbors};
 
 /// About how wide the pictures are.
 const WIDTH: f64 = 640.0;
@@ -156,6 +156,9 @@ fn key_of(s: &Session, f: &Frame) -> String {
 
 /// What a frame's aligned picture is made from, with its neighbors.
 pub fn made_from(s: &Session, f: &Frame) -> String {
+    if !is_of_day(s, f) {
+        return format!("alone {}", key_of(s, f));
+    }
     let of = s.frames.iter().position(|x| x.name == f.name).unwrap_or(0);
     let all: Vec<String> = neighbors(s, of).into_iter().map(|(j, k)| format!("{} {k}", key_of(s, &s.frames[j]))).collect();
     format!("{} {}", all.join(" "), stamp(&s.path(Stage::Align, &f.name)))

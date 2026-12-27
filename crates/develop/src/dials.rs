@@ -226,6 +226,38 @@ mod tests {
         assert!(colorful(&with(|d, v| d.sat = v, 160.0)) > colorful(&make(own)) && colorful(&with(|d, v| d.sat = v, 0.0)) == 0.0);
     }
 
+    /// The window counts on this when one of these settings is changed by itself (`WORKS` in `adjust.js`).
+    #[test]
+    fn every_slider_changes_only_its_own_settings() {
+        let works = |d: Dials, paths: &[&str]| {
+            for (s, c) in starts() {
+                for colored in [false, true] {
+                    let (s2, c2) = d.apply(&s, &c, colored);
+                    let json = |s: &Sharpening, c: &Color| serde_json::json!({ "sharpening": s, "color": c });
+                    let (mut a, mut b) = (json(&s, &c), json(&s2, &c2));
+                    // an outside that only the slider made counts as a whole
+                    let paths: Vec<&str> = if s.outside.is_none() && s2.outside.is_some() { vec!["/sharpening/outside"] } else { paths.to_vec() };
+                    for v in [&mut a, &mut b] {
+                        for (of, what) in paths.iter().filter_map(|p| p.rsplit_once('/')) {
+                            v.pointer_mut(of).and_then(|o| o.as_object_mut()?.remove(what));
+                        }
+                    }
+                    assert_eq!(a, b, "{d:?}");
+                }
+            }
+        };
+        let own = Dials::default();
+        for end in [-70.0, 70.0] {
+            let detail =
+                ["/sharpening/iterations", "/sharpening/masks", "/sharpening/wavelets", "/sharpening/outside/iterations", "/sharpening/outside/mask"];
+            works(Dials { detail: end, ..own }, &detail);
+            works(Dials { bright: end, ..own }, &["/color/all"]);
+            works(Dials { prom: end, ..own }, &["/sharpening/outside/light"]);
+            works(Dials { sat: 100.0 + end, ..own }, &["/color/saturation", "/color/saturated"]);
+        }
+        works(Dials { grain: 40.0, ..own }, &["/sharpening/denoise"]);
+    }
+
     #[test]
     fn a_curve_with_a_power_is_the_curve_and_then_the_power() {
         for t in [Tone::default(), Tone { gamma: Some(1.7), ..Tone::default() }, Tone::through(&[(0.0, 0.1), (0.4, 0.7), (1.0, 0.9)], Joined::Akima)]

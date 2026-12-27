@@ -44,7 +44,8 @@ function home() {
     return el('div', { className: 'days' }, lack && el('div', { className: 'lack' }, text(lack, 'amber'), more),
       el('ul', {}, days.map(d => el('li', { data: { day: d.date } }, el('span', { className: 'cover' }, d.cover && el('img', { loading: 'lazy', src: `${pictures}${encodeURIComponent(d.date)}/-/cover/-?${d.video ?? ''}`, alt: '', decoding: 'async', draggable: false, onerror: e => e.target.remove() })),
         el('div', {}, el('b', { textContent: d.title }), el('span', { textContent: isDated(d) ? [day(d.day), span(d)].filter(Boolean).join(', ') : d.date }), el('span', { className: 'soft cut', textContent: [pictureCount(d), isDated(d) && ownName(d)].filter(Boolean).join(', '), title: d.folder ?? '' })),
-        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' || d.new ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${tells(d).join(', ')}` }, disabled: !d.session && busy, title: !d.session && busy ? 'It can be opened when the present work is done' : '', data: { id: 'open ' + d.date }, onclick: () => pick(d) })))),
+        el('span', { className: 'state' + (d.state === 'new' || d.state === 'changed' || d.new ? ' fresh' : '') }), el('button', { className: d === fresh && !busy ? 'pri' : '', textContent: 'Open', aria: { label: `Open ${tells(d).join(', ')}` }, disabled: !d.session && busy, title: !d.session && busy ? 'It can be opened when the present work is done' : '', data: { id: 'open ' + d.date }, onclick: () => pick(d) }),
+        d.session ? el('button', { className: 'flat bin', title: 'Remove this day…', aria: { label: `Remove ${tells(d).join(', ')}` }, disabled: busy, data: { id: 'remove ' + d.date }, onclick: () => removeDay(d) }, icon('bin')) : el('span')))),
       el('div', { className: 'under' }, el('button', { disabled: busy, title: busy ? 'One at a time: wait until the present work is done' : OPENS, data: { id: 'folder' }, onclick: () => openFolder() }, icon('folder'), WIN ? 'Open a folder of pictures…' : 'Open a folder of pictures or videos…'), text('What SkyCtl records appears here by itself, when its drive is connected.', 'soft'), c?.sessions.state === 'unset' && whereTo()));
   });
   homeMoves();
@@ -60,12 +61,18 @@ function homeSays() {
     : n ? n === 1 ? `${big(theDay(days.find(d => d.state === 'new').date))} is new. Open it, ${draft}` : `${n} new days. Open one, ${draft}` : more.length ? `${more.length === 1 ? `${thereAre(more[0])} of ${theDay(more[0].date)}` : `${more.length} days have new pictures`}. Open the day, and they are taken in.` : `Nothing new. ${changed ? `${changed === 1 ? 'One day has' : `${changed} days have`} changes that are not in the video yet.` : 'Open a day to watch its video, or to change something in it.'}`;
 }
 
+/** Takes a day out of the list. What somebody recorded is never touched. */
+const removeDay = attempt(async d => {
+  const r = await call('remains', { date: d.date }), made = listed([r.video && 'its video', 'its adjustments', 'all working files', r.stacks && 'the stacks made from your videos'].filter(Boolean));
+  sheet('Remove this day?', [text(tells(d).join(', '), 'day-name'), text(`${big(made)} go to the ${BIN}, ${bytes(r.bytes)} in all. The space is free once the ${BIN} is emptied.`), text(`Your ${r.stacks ? 'videos' : 'pictures'} stay where they are:`), el('p', { className: 'path soft', textContent: r.left }), r.recorded && text('As long as SkyCtl’s stacks are there, the day stays in the list as a new one.', 'soft')],
+    [['Keep it', null], [`Move to the ${BIN}`, async () => { days = await call('remove', { date: d.date }); const { [d.date]: _, ...rest } = mem.places ?? {}; keep('places', rest); home(); guide(); toast(`The day was moved to the ${BIN}`); }, { className: 'pri' }]]);
+});
 /** Scrolls until the whole row is seen above the line with the folder. */
 const wholeRow = e => { const box = $('list'); box.style.scrollPaddingBottom = `${box.querySelector('.under')?.offsetHeight ?? 0}px`; e.closest('li')?.scrollIntoView({ block: 'nearest' }); };
 $('list').addEventListener('focusin', e => { if (!mouse) wholeRow(e.target); }); // a click must not move what is clicked
 /** The arrows go from day to day, beginning with the first one that is seen. Return opens it. */
 function dayKeys(key) {
-  const box = $('list'), l = [...box.querySelectorAll('li button:not(:disabled)')], rows = l.map(b => b.closest('li')), i = l.indexOf(document.activeElement); if (!l.length) return false;
+  const box = $('list'), l = [...box.querySelectorAll('li button:not(.bin, :disabled)')], rows = l.map(b => b.closest('li')), i = l.indexOf(document.activeElement); if (!l.length) return false;
   const top = box.getBoundingClientRect().top, seen = Math.max(0, rows.findIndex(r => r.getBoundingClientRect().top >= top)), page = Math.max(1, Math.floor(box.clientHeight / rows[0].offsetHeight) - 1), now = i < 0 ? seen : i;
   const to = { arrowdown: i < 0 ? seen : i + 1, arrowup: i < 0 ? seen : i - 1, pagedown: now + page, pageup: now - page, home: 0, end: l.length - 1 }[key]; if (to == null) return false;
   land(l[clamp(to, 0, l.length - 1)]); return true;
@@ -97,6 +104,8 @@ const openFolder = attempt(async () => {
   await flush(); await settled(); const d = await call('folder', { folder });
   if (d.session) await open(d.date); else await reads({ date: d.date });
 });
+/** Others are in the folder of the videos now than when it was read. */
+const reread = attempt(async () => { const { date } = s; await flush(); await call('reread', { date }); await reads({ date, videos: true, back: date }); });
 /** The videos of a day that has stacks of them already make another day. */
 const restack = attempt(async () => { const { date } = s; await flush(); await call('restack', { date }); await reads({ date, videos: true, back: date }); });
 const closeDay = () => { s = null; forget(); layDown(); };

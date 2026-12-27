@@ -158,12 +158,13 @@ function thumbs(id, frames, some = 12) {
 }
 
 PANELS.frames = {
-  sign: () => [s.frames.map(f => +f.verdict.keep + +f.verdict.by_user * 2).join(''), s.size, s.realign_gain, s.field, s.colors, s.average, s.subject, s.pictures, s.skipped.length, s.videos && [s.videos.count, s.videos.how, s.videos.new], s.next.field, s.new, isBusy(), isShut('all frames'), !s.video && freeable()],
+  sign: () => [s.frames.map(f => +f.verdict.keep + +f.verdict.by_user * 2).join(''), s.size, s.realign_gain, s.field, s.colors, s.average, s.subject, s.pictures, s.skipped.length, s.videos && [s.videos.count, s.videos.how, s.videos.new, s.videos.came, s.videos.gone, s.videos.alone], s.next.field, s.new, isBusy(), isShut('all frames'), !s.video && freeable()],
   make() {
     const n = kept().length, out = those(rejected), mine = those(f => !f.verdict.keep && f.verdict.by_user), check = those(isMarked), w = word();
     const split = (l, name) => { const g = new Map(); for (const i of l) { const k = name(s.frames[i]); g.set(k, [...(g.get(k) ?? []), i]); } return [...g]; };
     return [head('Frames', `${n} of ${s.frames.length} go into the video`),
       s.new > 0 && el('div', { className: 'line' }, el('span', { textContent: thereAre(s) }), el('span', { className: 'gap' }), flat(s.new === 1 ? 'Take it in' : 'Take them in', 'take in', takeIn, { disabled: isBusy() })),
+      otherVideos(),
       out.length > 0 && group(`Left out for you, ${out.length}`, split(out, cause).map(([name, l]) => el('div', { className: 'why' }, el('div', { className: 'line' }, el('span', { textContent: name }), el('span', { className: 'soft', textContent: l.length }), el('span', { className: 'gap' }), flat('Take back', 'back ' + name, () => decide(l, true), { aria: { label: `Take back: ${name}` } })), thumbs(name, l)))),
       mine.length > 0 && group(`Left out by you, ${mine.length}`, thumbs('mine', mine), el('div', { className: 'pair' }, el('button', { textContent: mine.length > 1 ? 'Take all back' : 'Take back', data: { id: 'back mine' }, onclick: () => decide(mine, true) }))),
       split(check, f => f.grade).map(([grade, l]) => group(`${GRADES[grade] ?? big(grade)}, but still in, ${l.length}`, text(HINTS[grade] ?? 'They look worse than the others. Play shows whether that disturbs.', 'soft'), thumbs(grade, l),
@@ -171,10 +172,17 @@ PANELS.frames = {
       !out.length && !mine.length && !check.length && text(`Every ${w} is in the video, and none looked worse than the others.`, 'soft'),
       group('What SunLapse worked out', workedOut(),
         gain() > 0 && [text(`Without the frames that are left out now, the picture could be ${gain()} % larger.`), el('div', { className: 'pair' }, el('button', { textContent: `Align again for ${gain()} % more picture`, title: `Makes every frame again, ${about(s.disk.again)}`, disabled: isBusy(), data: { id: 'realign' }, onclick: () => run('align') }))],
-        flat('Something is wrong here…', 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.every')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
+        flat('Correct something…', 'wrong', () => { if (isShut('all frames')) keep('open all frames', true); built = ''; panel(); $('panel').querySelector('.every')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); $('order-of').focus({ preventScroll: true }); })),
       everything('frames', 'All settings for frames', frameSettings)];
   },
 };
+/** What is different in the folder of the videos since it was read. */
+function otherVideos() {
+  const v = s.videos; if (!v?.new) return null;
+  const alone = those(f => f.verdict.keep && v.alone.includes(f.name)), says = [v.came > 0 && `there ${v.came === 1 ? 'is' : 'are'} ${count(v.came, 'new video')}`, v.gone > 0 && `${count(v.gone, 'video')} ${v.gone === 1 ? 'is' : 'are'} not there any more`].filter(Boolean);
+  return [says.length > 0 && [text(`${big(listed(says))}.`, 'amber'), el('div', { className: 'pair' }, el('button', { textContent: 'Read the folder again', title: 'Takes in the new videos, and leaves out what cannot be stacked. What you decided about the others stays', disabled: isBusy(), data: { id: 'reread' }, onclick: () => reread() }))],
+    alone.length > 0 && [text(`The ${alone.length === 1 ? 'video of one frame is' : `videos of ${alone.length} frames are`} not there any more. ${alone.length === 1 ? 'Its stack stays' : 'Their stacks stay'} in the timelapse. If you recorded or cut them again under other names, leave these out.`, 'soft'), el('div', { className: 'pair' }, el('button', { textContent: alone.length === 1 ? 'Leave it out' : 'Leave them out', data: { id: 'out alone' }, onclick: () => decide(alone, false) }))]];
+}
 /** What was found out about the day by itself. */
 function workedOut() {
   const c = s.colors, m = s.average?.minutes, far = c && Math.max(c.red, c.blue), most = Math.max(...s.frames.map(f => f.exposures)), flip = s.flips.map(short);

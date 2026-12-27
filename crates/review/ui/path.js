@@ -103,7 +103,7 @@ function sentence() {
   if (work.running && work.opening && work.date === s.date) return s.new ? ['New pictures', `${newOnes(s)} ${s.new === 1 ? 'is' : 'are'} read and judged. You can look around meanwhile.`] : ['One moment', 'The pictures are read again. Then the draft is made anew.'];
   if (runsHere()) return ['Your video is being made', begun && begun.sign !== decided() ? 'Your last change was made after the start. It goes into the next video.' : 'There is nothing more to do. You can look around meanwhile.'];
   if (work.running && work.export && work.exports !== 'still') return ['Saving', `${work.exports === 'pictures' ? 'The files are' : 'The copy is'} being saved in the folder “${nameOf(folderOf(work.export))}”.`];
-  if (isFinding() && work.date === s.date) return ['Looking for the best stacks', `SunLapse tries 12 ways on five of the videos, ${leftSays()}. You can go on meanwhile. Starting the video ends it.`];
+  if (isFinding() && work.date === s.date) return ['Looking for the best stacks', `SunLapse tries 12 ways on three of the videos, ${leftSays()}. You can go on meanwhile. Starting the video ends it.`];
   if (!kept().length) return [`No ${w}s left`, `${bad === s.frames.length ? `SunLapse could not use any of these ${w}s. The reasons are ${tab === 'frames' ? 'on the right' : 'in Frames'}` : `All ${w}s are left out, so there is nothing to make`}. Take back those that are good.`];
   if (s.video && p.todo) return ['Not in the video yet', `${big(listed(Object.values(news())))}. ${again()}`];
   if (tab === 'done') return ['Your video is ready', 'To change something, go back to any station. The video stays as it is until you update it.'];

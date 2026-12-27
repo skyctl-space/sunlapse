@@ -125,7 +125,7 @@ pub fn check(dir: &Path) -> Result<()> {
         bail!("{} is a data folder of SkyCtl; choose it in the settings, and its days are in the list", dir.display());
     }
     ensure!(n > 0, "there are no FITS, TIFF or PNG pictures in {} (folders inside it are not looked at)", dir.display());
-    ensure!(n > 1, "there is only one picture in {}", dir.display());
+    ensure!(n > 1, "a timelapse needs at least two pictures, and {} has only one", dir.display());
     Ok(())
 }
 

@@ -371,9 +371,9 @@ impl Review {
             "trial" => {
                 let (s, how) = (self.session(date()?)?, how_of(&a["how"])?.context("in which way?")?);
                 let frame = s.frames[index(&s, a["frame"].as_str().context("which frame?")?)?].name.clone();
-                self.start(trying("Stacking one video", &s.date), move |work, _| {
+                self.start(trying("Stacking one video", &s.date), move |work, stop| {
                     lock(work).since = Some(Instant::now());
-                    videos::try_one(&s.stacks, &frame, how)
+                    videos::try_one(&s.stacks, &frame, how, stop)
                 })
             }
             // which way is the best for these videos
@@ -383,7 +383,9 @@ impl Review {
                 space::check_mounted(&folder)?;
                 self.start(trying("Trying settings", &s.date), move |work, stop| {
                     lock(work).since = Some(Instant::now());
-                    let scores = videos::analyze(&folder, stop, &|_, part| lock(work).part = part)?;
+                    // not on those with clouds
+                    let kept = s.kept().map(|f| f.name.clone()).collect();
+                    let scores = videos::analyze(&folder, Some(&kept), stop, &|_, part| lock(work).part = part)?;
                     videos::update(&s.stacks, |m| {
                         m.scores = scores;
                         Ok(())
@@ -395,6 +397,14 @@ impl Review {
                 let folder = videos::videos_of(&self.session(date()?)?.stacks).context("it is not known where the videos of this day are")?;
                 self.videos(&folder, false)
             }
+            // the videos of a day are not the same as they were
+            "reread" => {
+                let folder = videos::made(&self.session(date()?)?.stacks).context("this day is not from videos")?.videos;
+                space::check_mounted(&folder)?;
+                self.videos(&folder, true)
+            }
+            "remains" => self.remains(date()?),
+            "remove" => self.remove(date()?),
             // another order of the pictures of a folder, the time between them, or what they show
             "order" => {
                 let by: Option<Sort> = serde_json::from_value(a["by"].clone())?;
@@ -457,8 +467,12 @@ impl Review {
             // what the window looked like, for the next time
             "remember" => state::remember(&self.file, a["changes"].as_object()),
             "about" => Ok(json!({ "version": VERSION, "name": version_name(VERSION) })),
+            // everything, or only a stack for trying if there is one
             "stop" => {
-                self.job().stop.store(true, Ordering::Relaxed);
+                let job = self.job();
+                if a["trying"] != true || lock(&job.work).doing.as_deref() == Some("Stacking one video") {
+                    job.stop.store(true, Ordering::Relaxed);
+                }
                 Ok(json!({}))
             }
             "work" => Ok(lock(&self.job().work).json()),
@@ -938,7 +952,8 @@ impl Review {
                 v["rough"] = json!(m.lacks(&f.name));
                 v["given"] = json!(m.given.contains(&f.name));
             }
-            let more = json!({ "new": true, "rough": videos::to_stack(s).0.len(), "best": videos::best(&m.scores), "trials": m.trials, "seconds_each": m.seconds_each(), "scores": (!m.scores.is_empty()).then_some(&m.scores) });
+            let c = videos::changes(&s.stacks);
+            let more = json!({ "new": true, "came": c.new, "gone": c.gone.len(), "alone": c.alone, "rough": videos::to_stack(s).0.len(), "best": videos::best(&m.scores), "trials": m.trials, "seconds_each": m.seconds_each(), "scores": (!m.scores.is_empty()).then_some(&m.scores) });
             view["videos"].as_object_mut().into_iter().for_each(|v| v.extend(more.as_object().cloned().unwrap_or_default()));
         }
         Ok(view)
@@ -1025,10 +1040,11 @@ impl Review {
     fn videos(&self, folder: &Path, known: bool) -> Result<Value> {
         let (config, folder) = (self.config(), folder.to_path_buf());
         if let Some((stacks, _)) = videos::last_made(&config, &folder).filter(|_| known) {
-            if folder::list(&stacks).0.len() >= videos::videos(&folder).len() {
+            if !videos::changes(&stacks).any() {
                 return self.folder(stacks);
             }
         }
+        ensure!(videos::videos(&folder).len() > 1, "a timelapse needs at least two videos, and {} has only one", folder.display());
         let name = folder::name_of(&folder);
         let start = Work { opening: true, doing: Some("Looking at the videos".into()), date: name.clone(), ..Work::default() };
         self.start(start, move |work, stop| {
@@ -1039,7 +1055,14 @@ impl Review {
                 let mut w = lock(work);
                 (w.date, w.doing, w.part) = (day.clone(), None, 0.0);
             }
-            Pipeline { config: &config, events: &events(work), stop }.open_folder(&day, &config.session_dir(&day)?, &stacks).map(|_| ())
+            let (events, dir) = (events(work), config.session_dir(&day)?);
+            let p = Pipeline { config: &config, events: &events, stop };
+            let mut s = p.open_folder(&day, &dir, &stacks)?;
+            // pictures whose video is gone
+            if s.frames.iter().any(|f| !f.source.is_file()) {
+                p.rescan(&mut s)?;
+            }
+            Ok(())
         })?;
         Ok(json!({ "date": name, "session": false }))
     }
@@ -1436,6 +1459,83 @@ mod tests {
         assert_eq!((&v["looks"]["sharpening"]["now"], &v["looks"]["sharpening"]["settings"]["iterations"]), (&json!(1), &json!(5)));
         assert_eq!((&v["looks"]["color"]["now"], &v["next"]["stale"], &v["video"]), (&json!(1), &json!("blink"), &Value::Null));
         assert_eq!(r.settings_file("2026-12-22", "sharpening").unwrap(), root.join("261222/looks/sharpening-1.json"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_trial_stack_is_a_picture_of_its_own() {
+        let (r, root) = review("trial");
+        // a planet in a rough picture, and two stacks of the same video that show other things and lie a little beside it
+        let planet = |x0: f32, belt: f32| -> Vec<f32> {
+            let at = |i: usize| ((i % 100) as f32 - x0, (i / 100) as f32 - 40.0);
+            (0..100 * 80).map(at).map(|(x, y)| if x.hypot(y) < 25.0 { 0.6 + belt * (y / 3.0).sin() } else { 0.01 }).collect()
+        };
+        let write = |p: &Path, d: &[f32]| sunlapse_stacks::fits::write(p, 100, 80, d, true, &[]).unwrap();
+        write(&root.join("none.fits"), &planet(50.0, 0.0));
+        let mut s = Session::load(&root.join("261222")).unwrap();
+        s.subject = Subject::Planet;
+        s.frames.iter_mut().for_each(|f| f.disc = Some(sunlapse_core::session::Disc { x: 50.0, y: 40.0, r: 25.0, fitted: true }));
+        s.save().unwrap();
+        let ways = [How { keep: 0.2, patches: true }, How { keep: 0.8, patches: true }];
+        for (how, belt) in ways.into_iter().zip([0.1, 0.3]) {
+            let d = root.join(".ways").join(videos::name_of(how));
+            std::fs::create_dir_all(&d).unwrap();
+            write(&d.join(format!("{FIRST}.fits")), &planet(53.0, belt));
+        }
+        let trials = ways.map(|how| json!({ "frame": FIRST, "how": how, "beside": [3.0, 0.0] }));
+        std::fs::write(root.join("sunlapse.json"), json!({ "videos": root, "how": ways[0], "rough_first": true, "trials": trials }).to_string())
+            .unwrap();
+        let live = |how: Option<How>| {
+            let a = json!({ "date": "2026-12-22", "frame": FIRST, "sharpening": Sharpening::none(), "color": Color::natural(), "show": "processed", "full": true, "how": how });
+            let v = r.call("live", &a).unwrap();
+            let p = r.picture("2026-12-22", FIRST, "live", &v["id"].to_string(), Size::Preview, false).unwrap();
+            (image::load_from_memory(&p).unwrap().to_luma8(), v["rough"].clone())
+        };
+        // how much the belts of the planet differ
+        let belts = |i: &image::GrayImage| {
+            let x = i.width() / 2;
+            let c: Vec<u8> = (i.height() / 2 - 12..i.height() / 2 + 12).map(|y| i.get_pixel(x, y).0[0]).collect();
+            c.iter().max().unwrap() - c.iter().min().unwrap()
+        };
+        // the way that is chosen has a stack, so this is what one sees; the frame beside it has none
+        let [now, few, many] = [None, Some(ways[0]), Some(ways[1])].map(live);
+        assert_eq!((now.1, &now.0), (json!(false), &few.0));
+        assert!(belts(&few.0) > 20 && belts(&many.0) > belts(&few.0) + 20, "{} {}", belts(&few.0), belts(&many.0));
+        r.call("stacking", &json!({ "date": "2026-12-22", "how": { "keep": 0.4, "patches": true } })).unwrap();
+        let rough = live(None);
+        assert!(rough.1 == json!(true) && belts(&rough.0) < 5, "{}", belts(&rough.0));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_day_is_removed_with_what_sunlapse_made_and_nothing_else() {
+        let (r, root) = review("remains");
+        // here the pictures of the day are in the folder beside it
+        let v = r.call("remains", &json!({ "date": "2026-12-22" })).unwrap();
+        assert_eq!((&v["stacks"], &v["left"], &v["folder"]), (&json!(false), &json!(root), &json!(root.join("261222"))));
+        let bytes = v["bytes"].as_u64().unwrap();
+        assert!(bytes > 0);
+        // the stacks that were made from videos go, too; the videos stay
+        let (stacks, films) = (root.join("stacks/Mars"), root.join("films"));
+        std::fs::create_dir_all(&stacks).unwrap();
+        let of = |videos: &Path| {
+            std::fs::write(stacks.join("sunlapse.json"), json!({ "videos": videos, "how": { "keep": 0.2, "patches": true } }).to_string())
+        };
+        of(&films).unwrap();
+        let mut s = Session::load(&root.join("261222")).unwrap();
+        s.stacks = stacks.clone();
+        s.save().unwrap();
+        *lock(&r.open) = None;
+        let v = r.call("remains", &json!({ "date": "2026-12-22" })).unwrap();
+        assert_eq!((&v["stacks"], &v["left"]), (&json!(true), &json!(films)));
+        assert!(v["bytes"].as_u64().unwrap() > bytes);
+        // never a folder with somebody's own pictures or videos
+        of(&stacks).unwrap();
+        assert_eq!(r.call("remains", &json!({ "date": "2026-12-22" })).unwrap()["stacks"], json!(false));
+        s.stacks = root.join("261222/mine");
+        s.save().unwrap();
+        assert!(r.call("remove", &json!({ "date": "2026-12-22" })).is_err() && r.call("remove", &json!({ "date": "../x" })).is_err());
+        assert!(root.join("261222").is_dir() && stacks.is_dir());
         std::fs::remove_dir_all(root).unwrap();
     }
 

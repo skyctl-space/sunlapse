@@ -6,7 +6,7 @@ pub mod alike;
 #[cfg(unix)]
 mod stacker;
 #[cfg(unix)]
-pub use stacker::{rough, stack, stack_name, trial, videos};
+pub use stacker::{rough, stack, stack_name, videos, Trials};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ pub struct How {
 /// What is tried: from few sharp frames to most of them.
 pub const KEEPS: [f64; 6] = [0.05, 0.1, 0.2, 0.4, 0.6, 0.8];
 /// So many videos are looked at, spread over the day.
-const VIDEOS: usize = 5;
+const VIDEOS: usize = 3;
 /// So much less than the best is taken for a crisper stack. More frames always tell a little more, but only a sharpening that is much stronger
 /// than usual brings it out (ADR 0023).
 const LESS: f64 = 0.25;
@@ -97,11 +97,11 @@ mod tests {
         let test = |p: &PathBuf, h: How| {
             seen.borrow_mut().push(p.display().to_string());
             // the last one shows nothing
-            Ok(if p.ends_with("90") { 0.0 } else { 100.0 * h.keep.powi(2) })
+            Ok(if p.ends_with("83") { 0.0 } else { 100.0 * h.keep.powi(2) })
         };
         let s = analyze(&day, &test, &|_| Ok(())).unwrap();
         seen.borrow_mut().dedup();
-        assert_eq!(*seen.borrow(), ["10", "30", "50", "70", "90"]);
+        assert_eq!(*seen.borrow(), ["16", "50", "83"]);
         assert!(best(&s).unwrap() == How { keep: 0.8, patches: false } && (s[0].score - 0.0625f64.powi(2)).abs() < 1e-9);
         assert!(analyze(&day, &|_, _| Ok(0.0), &|_| Ok(())).is_err());
     }
@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn one_video_of_clouds_decides_nothing() {
         let day: Vec<PathBuf> = (0..5).map(|i| PathBuf::from(i.to_string())).collect();
-        // four are best with 40 %; in the last one the pattern of the camera shows up with most of the frames
+        // two are best with 40 %; in the last one the pattern of the camera shows up with most of the frames
         let test = |p: &PathBuf, h: How| {
             let clouds = p.ends_with("4");
             Ok(if clouds {

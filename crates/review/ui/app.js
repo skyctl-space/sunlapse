@@ -23,7 +23,7 @@ function bar() {
 /** Shows everything as it is now. While it plays, the picture and the panel look after themselves. */
 function refresh() {
   const b = document.body; b.dataset.screen = s || opening ? 'day' : 'list'; b.dataset.tab = tab; b.toggleAttribute('data-opening', !s && !!opening);
-  bar(); path(); guide();
+  letGo(); bar(); path(); guide();
   if (!s) { $('panel').replaceChildren(); built = ''; if (opening) paint(); else home(); return; }
   panel(); tools(); foot(); if (playing) return meet();
   show(); see(); draft(); tryStack(); meet();

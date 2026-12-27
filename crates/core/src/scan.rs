@@ -938,13 +938,19 @@ fn grade(reads: &mut [Read], rules: &Rules, subject: Subject, eclipse: bool) {
             reason =
                 reason.replace("of this folder's median", "of the frames around it").replace("this folder's median", "that of the frames around it");
         }
-        if rules.discard.iter().any(|d| d == grade) {
+        if leaves_out(rules, grade, r.rough) {
             r.frame.verdict = Verdict::auto(format!("{grade}: {reason}"));
         }
         r.frame.quality.grade = grade.to_string();
         r.frame.quality.score = g.quality;
         r.frame.quality.reason = reason;
     }
+}
+
+/// A few frames of a video are enough to see that it is dark, but not that the stack of all its frames will be bad: such a one stays in, and is
+/// marked.
+fn leaves_out(rules: &Rules, grade: &str, rough: bool) -> bool {
+    rules.discard.iter().any(|d| d == grade) && (!rough || grade == "dark")
 }
 
 /// SkyCtl also calls a stack dark when only its noise is very high. With normal light that is a stack of very few frames, not a cloud: it is
@@ -1276,6 +1282,13 @@ mod tests {
         assert_eq!(really_dark("dark", "noise 7.6 times this folder's median (nearly black)", 1.0).0, "noisy");
         assert_eq!(really_dark("dark", "level 20 % of this folder's median", 0.2).0, "dark");
         assert_eq!(really_dark("patchy", "x", 1.0), ("patchy", "x".into()));
+    }
+
+    #[test]
+    fn a_rough_picture_is_not_enough_to_leave_a_video_out() {
+        let r = Rules::default();
+        assert!(["dark", "dim", "patchy"].iter().all(|g| leaves_out(&r, g, false)) && !leaves_out(&r, "soft", false));
+        assert!(leaves_out(&r, "dark", true) && !leaves_out(&r, "dim", true) && !leaves_out(&r, "patchy", true));
     }
 
     #[test]

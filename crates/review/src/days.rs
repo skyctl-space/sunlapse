@@ -3,7 +3,7 @@
 use crate::draft::{develop, Far, Wanted};
 use crate::picture::{encode, narrow, FOLDER};
 use crate::Review;
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use image::{ImageReader, RgbImage};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -13,7 +13,7 @@ use sunlapse_core::canvas::shrink;
 use sunlapse_core::folder::{self, is_day};
 use sunlapse_core::session::{self, fingerprint, Session, Stage};
 use sunlapse_core::subject::{self, Subject};
-use sunlapse_core::{fits, looks, scan};
+use sunlapse_core::{fits, looks, scan, space};
 use sunlapse_develop::Color;
 use sunlapse_tools::{videos, Pipeline};
 
@@ -33,6 +33,17 @@ pub fn day_of(s: &Session) -> String {
     let day = s.pictures.as_ref().and_then(|p| p.day.clone());
     let named = || folder::day_in(&videos::videos_of(&s.stacks).unwrap_or_else(|| s.stacks.clone()));
     day.or_else(named).or_else(|| changed().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string())).unwrap_or_default()
+}
+
+/// The bytes of all files in a folder and in those inside it.
+fn below(dir: &Path) -> u64 {
+    let all = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    all.map(|e| match e.file_type() {
+        Ok(t) if t.is_dir() => below(&e.path()),
+        Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+        _ => 0,
+    })
+    .sum()
 }
 
 fn file_name(p: &Path) -> String {
@@ -178,6 +189,42 @@ impl Review {
             v
         };
         Ok(days.into_iter().rev().map(named).collect())
+    }
+
+    /// What belongs to a day and nothing else: its folder, and that of the stacks if SunLapse made them. Pictures and videos that somebody recorded
+    /// are never among it.
+    fn belongings(&self, date: &str) -> Result<(Session, Vec<PathBuf>)> {
+        let (config, dir) = (self.config(), self.dir(date)?);
+        space::check_mounted(&dir)?;
+        ensure!(Session::exists(&dir), "there is no day {date}");
+        let s = config.session(&dir)?;
+        let theirs = [Some(s.source.clone()), Some(s.stacks.clone()), videos::videos_of(&s.stacks)];
+        ensure!(!theirs.iter().flatten().any(|p| p.starts_with(&dir)), "{} also has pictures that SunLapse did not make", dir.display());
+        let own = |p: &Path| p.parent() == config.stacks_dir().ok().as_deref() && videos::made(p).is_some_and(|m| !m.videos.starts_with(p));
+        let stacks = Some(s.stacks.clone()).filter(|p| own(p) && !config.made().is_ok_and(|all| all.iter().any(|o| o.dir != dir && o.stacks == *p)));
+        Ok((s, std::iter::once(dir).chain(stacks).collect()))
+    }
+
+    /// What removing a day takes away and what it leaves.
+    pub(crate) fn remains(&self, date: &str) -> Result<Value> {
+        let (s, all) = self.belongings(date)?;
+        let left = videos::videos_of(&s.stacks).filter(|_| all.len() > 1).unwrap_or(s.stacks.clone());
+        let video = Pipeline::video(&s).is_file();
+        Ok(
+            json!({ "folder": all[0], "bytes": all.iter().map(|p| below(p)).sum::<u64>(), "video": video, "stacks": all.len() > 1, "left": left, "recorded": s.pictures.is_none() }),
+        )
+    }
+
+    /// Takes a day out of the list: everything SunLapse made of it goes to the Trash.
+    pub(crate) fn remove(&self, date: &str) -> Result<Value> {
+        ensure!(!self.is_busy(), "Wait until the present work is done");
+        let (_, all) = self.belongings(date)?;
+        // a trial may still write into it
+        self.close();
+        space::trash(&all)?;
+        *crate::lock(&self.open) = None;
+        self.live.clear();
+        self.days()
     }
 
     /// A small picture that stands for the day: from its video, else with its adjustments, else the stack from its middle in grey.

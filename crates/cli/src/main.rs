@@ -495,7 +495,7 @@ fn settings_for(folder: &std::path::Path, keep: Option<f64>, patches: Option<boo
     if let (Some(keep), Some(patches)) = (keep, patches) {
         return Ok((How { keep, patches }, vec![]));
     }
-    let tried = videos::analyze(folder, &NEVER, &told())?;
+    let tried = videos::analyze(folder, None, &NEVER, &told())?;
     let mut all = tried.clone();
     if let Some(k) = keep {
         let near = |s: &Score| (s.how.keep / k).ln().abs();

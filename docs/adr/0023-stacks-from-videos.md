@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-24
+- Changed by: [0042](0042-kind-to-smaller-computers.md): three videos are tried, not five
 
 ## Context
 

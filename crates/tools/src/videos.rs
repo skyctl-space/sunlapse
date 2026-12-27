@@ -33,9 +33,12 @@ pub struct Made {
     pub given: BTreeSet<String>,
     #[serde(default)]
     pub trials: Vec<Trial>,
-    /// How long one took the last time, in seconds.
+    /// How long one took the last time, in seconds; before that a guess from the rough pictures. In the usual way: see `work`.
     #[serde(default)]
     pub seconds: Option<f64>,
+    /// Videos that could not be read, and how long they were then: one that is still being recorded is longer the next time.
+    #[serde(default)]
+    pub unread: BTreeMap<String, u64>,
 }
 
 /// One video stacked in some way, to look at it.
@@ -53,8 +56,20 @@ const WAYS: &str = ".ways";
 /// The way to begin with: right or nearly so on every night that was tried.
 #[cfg(unix)]
 const USUAL: How = How { keep: 0.2, patches: true };
-/// Seconds for a video of a planet with some thousand frames on an M-series Mac.
+/// Seconds for a video of a planet with some thousand frames on an M-series Mac, if nothing is known.
 const EACH: f64 = 4.2;
+/// A stack takes so much of the time that as many rough pictures would take as have all its frames together.
+#[cfg(unix)]
+const OF_ROUGH: f64 = 0.8;
+
+/// How much longer this way takes than the usual one: measured with videos of 300 to 4800 frames.
+fn work(how: How) -> f64 {
+    if how.patches {
+        (how.keep / 0.2).sqrt()
+    } else {
+        0.9
+    }
+}
 
 impl Made {
     /// Whether this frame has to be stacked in the way that is chosen now.
@@ -63,7 +78,7 @@ impl Made {
     }
 
     pub fn seconds_each(&self) -> f64 {
-        self.seconds.unwrap_or(EACH)
+        self.seconds.unwrap_or(EACH) * work(self.how)
     }
 
     pub fn trial(&self, frame: &str, how: How) -> Option<&Trial> {
@@ -156,6 +171,35 @@ pub fn last_made(config: &Config, folder: &Path) -> Option<(PathBuf, Made)> {
     mine.max_by_key(|(d, _)| d.join(FILE).metadata().and_then(|m| m.modified()).ok())
 }
 
+/// What is different in the folder of the videos since their pictures were made.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Changes {
+    /// So many videos have no picture yet.
+    pub new: usize,
+    /// Rough pictures whose video is not there any more: they can never be stacked.
+    pub gone: Vec<String>,
+    /// Stacks whose video is not there any more. They are good, but the same recording may be there with another name.
+    pub alone: Vec<String>,
+}
+
+impl Changes {
+    pub fn any(&self) -> bool {
+        self.new > 0 || !self.gone.is_empty()
+    }
+}
+
+/// `named`: the videos with the names that their stacks have or would have, and their lengths.
+#[cfg(any(unix, test))]
+fn compare(m: &Made, named: &BTreeMap<String, u64>, pictures: &BTreeSet<String>) -> Changes {
+    // without any video the drive is away, or they were deleted to save room
+    if named.is_empty() {
+        return Changes::default();
+    }
+    let left = pictures.iter().filter(|p| m.rough_first && !m.given.contains(*p) && !named.contains_key(*p)).cloned();
+    let (alone, gone) = left.partition(|p| m.stacked.contains_key(p));
+    Changes { new: named.iter().filter(|(n, len)| !pictures.contains(*n) && m.unread.get(*n) != Some(len)).count(), gone, alone }
+}
+
 /// What is going on, and how much of it is done.
 pub type Say<'a> = &'a (dyn Fn(&str, f64) + Sync);
 
@@ -190,14 +234,30 @@ mod here {
         sunlapse_restack::videos(folder)
     }
 
-    /// Tries the settings on a few of the videos.
-    pub fn analyze(folder: &Path, stop: &AtomicBool, say: Say) -> Result<Vec<Score>> {
-        let all = some_videos(folder)?;
+    fn stem_of(v: &Path) -> Option<String> {
+        sunlapse_restack::stack_name(v).map(|n| n.trim_end_matches(".fits").to_string())
+    }
+
+    /// Looks whether the folder of the videos has others now than when these pictures were made.
+    pub fn changes(stacks: &Path) -> Changes {
+        let Some(m) = made(stacks) else { return Changes::default() };
+        let length = |v: &Path| v.metadata().map_or(0, |m| m.len());
+        let named = videos(&m.videos).iter().filter_map(|v| Some((stem_of(v)?, length(v)))).collect();
+        let stem = |p: &PathBuf| p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        compare(&m, &named, &folder::list(stacks).0.iter().map(stem).collect())
+    }
+
+    /// Tries the settings on a few of the videos, or of those that belong to the frames `of`.
+    pub fn analyze(folder: &Path, of: Option<&BTreeSet<String>>, stop: &AtomicBool, say: Say) -> Result<Vec<Score>> {
+        let mut all = some_videos(folder)?;
+        all.retain(|v| of.is_none_or(|of| stem_of(v).is_some_and(|n| of.contains(&n))));
+        ensure!(!all.is_empty(), "none of the videos in {} is kept", folder.display());
         let progress = |f: f64| {
             say("Trying settings", f);
             go_on(stop)
         };
-        sunlapse_restack::analyze(&all, &|v, how| sunlapse_restack::trial(v, how), &progress)
+        let trials = sunlapse_restack::Trials::default();
+        sunlapse_restack::analyze(&all, &|v, how| trials.bits(v, how), &progress)
     }
 
     /// Stacks every video of a folder and returns the folder of the stacks, which is beside the sessions: the videos are only read, and other
@@ -214,6 +274,7 @@ mod here {
             given: BTreeSet::new(),
             trials: vec![],
             seconds: None,
+            unread: BTreeMap::new(),
         };
         let name = folder_for(folder, how);
         // the videos of another day can be in a folder with the same name
@@ -228,7 +289,7 @@ mod here {
         for (i, v) in all.iter().enumerate() {
             go_on(stop)?;
             say("Stacking", i as f64 / all.len() as f64);
-            sunlapse_restack::stack(v, &out, how)?;
+            sunlapse_restack::stack(v, &out, how, false, stop).or_else(|e| go_on(stop).and(Err(e)))?;
         }
         // while SkyCtl had no room for the videos, it kept only its own stacks: they fill the gaps
         for p in stacks_beside(folder).map_or(vec![], |d| folder::list(&d).0) {
@@ -241,7 +302,8 @@ mod here {
         Ok(out)
     }
 
-    /// Makes a rough picture of every video of a folder that has none yet, and returns the folder with them.
+    /// Makes a rough picture of every video of a folder that has none yet, and returns the folder with them. Rough ones whose video is not there
+    /// any more are removed.
     pub fn open(config: &Config, folder: &Path, stop: &AtomicBool, say: Say) -> Result<PathBuf> {
         let all = some_videos(folder)?;
         let name: String = folder::name_of(folder).chars().take(folder::LONGEST - 4).collect();
@@ -264,16 +326,19 @@ mod here {
                     given: BTreeSet::new(),
                     trials: vec![],
                     seconds: None,
+                    unread: BTreeMap::new(),
                 },
             )?;
         }
         let part = out.join(".part");
         std::fs::create_dir_all(&part)?;
-        let (next, done, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(vec![]));
+        let (next, done, failed, took) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(vec![]), Mutex::new(vec![]));
         let one = |v: &Path| -> Result<()> {
             let name = sunlapse_restack::stack_name(v).context("a video without a name")?;
             if !out.join(&name).is_file() {
-                sunlapse_restack::rough(v, &part)?;
+                let t = Instant::now();
+                let times = sunlapse_restack::rough(v, &part)?;
+                took.lock().unwrap_or_else(|e| e.into_inner()).push(t.elapsed().as_secs_f64() * times);
                 std::fs::rename(part.join(&name), out.join(&name))?;
             }
             Ok(())
@@ -284,7 +349,7 @@ mod here {
                 s.spawn(|| {
                     while let Some(v) = all.get(next.fetch_add(1, Ordering::Relaxed)).filter(|_| go_on(stop).is_ok()) {
                         if let Err(e) = one(v) {
-                            failed.lock().unwrap_or_else(|e| e.into_inner()).push(e);
+                            failed.lock().unwrap_or_else(|e| e.into_inner()).push((v, e));
                         }
                         say("Looking at the videos", (done.fetch_add(1, Ordering::Relaxed) + 1) as f64 / all.len() as f64);
                     }
@@ -293,11 +358,31 @@ mod here {
         });
         let _ = std::fs::remove_dir_all(&part);
         go_on(stop)?;
+        // this computer may be much slower or faster than others, and so may be the drive
+        let mut took = took.into_inner().unwrap_or_else(|e| e.into_inner());
+        took.sort_by(f64::total_cmp);
+        if let Some(t) = took.get(took.len() / 2) {
+            update(&out, |m| {
+                m.seconds.get_or_insert(OF_ROUGH * t / threads as f64);
+                Ok(())
+            })?;
+        }
         // one that was cut off while it was recorded is no reason to have no day
         let mut failed = failed.into_inner().unwrap_or_else(|e| e.into_inner());
         if failed.len() == all.len() {
-            return Err(failed.swap_remove(0));
+            return Err(failed.swap_remove(0).1);
         }
+        let gone = changes(&out).gone;
+        update(&out, |m| {
+            m.unread = failed.iter().filter_map(|(v, _)| Some((stem_of(v)?, v.metadata().ok()?.len()))).collect();
+            for f in &gone {
+                std::fs::remove_file(out.join(format!("{f}.fits")))?;
+            }
+            for t in m.trials.extract_if(.., |t| gone.contains(&t.frame)) {
+                let _ = std::fs::remove_file(waiting(&out, &t.frame, t.how));
+            }
+            Ok(())
+        })?;
         for p in stacks_beside(folder).map_or(vec![], |d| folder::list(&d).0) {
             let to = out.join(p.file_name().unwrap_or_default());
             if !to.exists() {
@@ -317,21 +402,27 @@ mod here {
         v.with_context(|| format!("the video of {frame} is not in {}", m.videos.display()))
     }
 
-    fn one(stacks: &Path, m: &Made, frame: &str, how: How) -> Result<()> {
+    fn one(stacks: &Path, m: &Made, frame: &str, how: How, trying: bool, stop: &AtomicBool) -> Result<()> {
         ensure!((0.01..=1.0).contains(&how.keep), "keep 1 to 100 percent of the frames");
         // a trial goes on for a moment when something else was started
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        go_on(stop)?;
         let to = waiting(stacks, frame, how);
         let folder = to.parent().context("no folder")?;
         std::fs::create_dir_all(folder)?;
         let t = Instant::now();
-        if sunlapse_restack::stack(&video_of(m, frame)?, folder, how)? {
+        let made = sunlapse_restack::stack(&video_of(m, frame)?, folder, how, trying, stop);
+        // what was given up is no mistake
+        if made.is_err() {
+            go_on(stop)?;
+        }
+        if made? {
             let beside = beside(&stacks.join(format!("{frame}.fits")), &to)?;
             update(stacks, |m| {
                 m.trials.retain(|t| (t.frame.as_str(), t.how) != (frame, how));
                 m.trials.push(Trial { frame: frame.into(), how, beside });
-                m.seconds = Some(t.elapsed().as_secs_f64());
+                m.seconds = Some(t.elapsed().as_secs_f64() / work(how));
                 Ok(())
             })?;
         }
@@ -339,14 +430,14 @@ mod here {
     }
 
     /// Stacks the video of one frame, to look at it. The run uses it again.
-    pub fn try_one(stacks: &Path, frame: &str, how: How) -> Result<()> {
+    pub fn try_one(stacks: &Path, frame: &str, how: How, stop: &AtomicBool) -> Result<()> {
         let m = made(stacks).filter(|m| m.rough_first).context("this day is not from videos that SunLapse can stack")?;
         ensure!(!m.given.contains(frame), "there is no video of this frame, only a stack");
         // the picture of the day is this one already
         if m.stacked.get(frame) == Some(&how) {
             return Ok(());
         }
-        one(stacks, &m, frame, how)
+        one(stacks, &m, frame, how, true, stop)
     }
 
     /// Stacks these frames in the way that is chosen. The rough pictures are replaced all at once at the end, so that a stop leaves the day as it is.
@@ -357,7 +448,7 @@ mod here {
         for (i, f) in frames.iter().enumerate() {
             go_on(stop)?;
             if !waiting(stacks, f, m.how).is_file() {
-                one(stacks, &m, f, m.how)?;
+                one(stacks, &m, f, m.how, false, stop)?;
                 new += 1;
             }
             progress((i + 1) as f64 / frames.len() as f64);
@@ -371,7 +462,7 @@ mod here {
             let gone: Vec<Trial> = now.trials.extract_if(.., |t| frames.contains(&t.frame)).collect();
             gone.iter().for_each(|t| drop(std::fs::remove_file(waiting(stacks, &t.frame, t.how))));
             if new > 4 {
-                now.seconds = Some(t.elapsed().as_secs_f64() / new as f64);
+                now.seconds = Some(t.elapsed().as_secs_f64() / new as f64 / work(m.how));
             }
             Ok(())
         })
@@ -384,7 +475,7 @@ mod here {
     }
 }
 #[cfg(unix)]
-pub use here::{analyze, open, stack, stack_these, try_one, videos};
+pub use here::{analyze, changes, open, stack, stack_these, try_one, videos};
 
 #[cfg(not(unix))]
 mod missing {
@@ -394,19 +485,23 @@ mod missing {
         vec![]
     }
 
-    pub fn analyze(_: &Path, _: &AtomicBool, _: Say) -> Result<Vec<Score>> {
+    pub fn changes(_: &Path) -> Changes {
+        Changes::default()
+    }
+
+    pub fn analyze(_: &Path, _: Option<&BTreeSet<String>>, _: &AtomicBool, _: Say) -> Result<Vec<Score>> {
         anyhow::bail!("videos cannot be stacked on Windows yet; stack them with another program and open the folder of its stacks")
     }
 
     pub fn stack(_: &Config, folder: &Path, _: How, _: &[Score], stop: &AtomicBool, say: Say) -> Result<PathBuf> {
-        analyze(folder, stop, say).map(|_| PathBuf::new())
+        analyze(folder, None, stop, say).map(|_| PathBuf::new())
     }
 
     pub fn open(_: &Config, folder: &Path, stop: &AtomicBool, say: Say) -> Result<PathBuf> {
-        analyze(folder, stop, say).map(|_| PathBuf::new())
+        analyze(folder, None, stop, say).map(|_| PathBuf::new())
     }
 
-    pub fn try_one(_: &Path, _: &str, _: How) -> Result<()> {
+    pub fn try_one(_: &Path, _: &str, _: How, _: &AtomicBool) -> Result<()> {
         anyhow::bail!("videos cannot be stacked on Windows yet")
     }
 
@@ -415,7 +510,7 @@ mod missing {
     }
 }
 #[cfg(not(unix))]
-pub use missing::{analyze, open, stack, stack_these, try_one, videos};
+pub use missing::{analyze, changes, open, stack, stack_these, try_one, videos};
 
 #[cfg(test)]
 mod tests {
@@ -428,6 +523,23 @@ mod tests {
         assert_eq!(name, "jupiter_ASI533MC-Pro_C11-Native-2x 20 percent in patches");
         assert_eq!(folder::name_of(Path::new(&format!("/s/{name} 12"))), format!("{name} 12"));
         assert_eq!(folder_for(Path::new("/v/Saturn"), How { keep: 0.1, patches: false }), "Saturn 10 percent");
+    }
+
+    #[test]
+    fn videos_with_new_names_are_new_and_their_old_pictures_useless() {
+        let how = json!({ "keep": 0.2, "patches": true });
+        let made = json!({ "videos": "/v", "how": how, "rough_first": true, "stacked": { "b": how }, "given": ["c"], "unread": { "e": 7 } });
+        let m: Made = serde_json::from_value(made).unwrap();
+        let named = |l: &[(&str, u64)]| l.iter().map(|(n, len)| (n.to_string(), *len)).collect::<BTreeMap<_, _>>();
+        let pictures: BTreeSet<String> = ["a", "b", "c", "d"].map(String::from).into();
+        // a stack that is made is good without its video, too, and one that could not be read is only new when it has grown
+        assert_eq!(
+            compare(&m, &named(&[("a", 1), ("x", 1), ("e", 7)]), &pictures),
+            Changes { new: 1, gone: vec!["d".into()], alone: vec!["b".into()] }
+        );
+        assert_eq!(compare(&m, &named(&[("a", 1), ("b", 1), ("d", 1), ("e", 8)]), &pictures), Changes { new: 1, ..Changes::default() });
+        // their drive is away
+        assert!(!compare(&m, &named(&[]), &pictures).any());
     }
 
     #[test]

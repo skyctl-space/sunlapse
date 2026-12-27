@@ -10,16 +10,26 @@ function waysShown() { const a = suggested(), b = s.videos.ways.find(h => h.patc
 
 // ---- trial stacks ------------------------------------------------------------------------------------------------------------------
 let trier = 0, trial = null;                               // the one that is being made: {frame, how}
-const isTrial = () => work.running && work.doing === 'Stacking one video', trialNow = () => isTrial() && s.date === work.date ? trial : null;
+const isTrial = () => work.running && work.doing === 'Stacking one video', trialNow = () => isTrial() && s?.date === work.date ? trial : null;
 const isFinding = () => work.running && work.doing === 'Trying settings';
-function wantedTrial() {
-  if (!s?.videos?.new || !s.videos.count || playing || !['stacks', 'frames', 'look'].includes(tab)) return null;
+const byItself = () => mem.trials !== false;                // whether the video that one stops at is stacked without being asked
+let wished = '';                                           // the frame whose video somebody wants stacked, where that is not done by itself
+const waysHere = () => tab === 'stacks' ? [s.videos.how, ...waysShown()] : [s.videos.how];
+function wantedTrial(asked = byItself() || wished === s?.frames[at]?.name) {
+  if (!asked || !s?.videos?.new || !s.videos.count || playing || !['stacks', 'frames', 'look'].includes(tab)) return null;
   const f = s.frames[at]; if (!f.verdict.keep || f.given) return null; // the recorder left only a stack of it
-  const how = (tab === 'stacks' ? [s.videos.how, ...waysShown()] : [s.videos.how]).find(h => !isStacked(at, h) && !failed.has(f.name + JSON.stringify(h)));
+  const how = waysHere().find(h => !isStacked(at, h) && !failed.has(f.name + JSON.stringify(h)));
   return how ? { frame: f.name, how } : null;
 }
 const failed = new Set();
-/** Stacks the video one stays on, as it will be in the timelapse. It ends by itself when something else is asked for. */
+const couldTry = () => !byItself() && !wantedTrial() && !isBusy() && !!wantedTrial(true);
+const stackThis = () => { wished = s.frames[at].name; refresh(); };
+/** Ends the one that is being made when nobody looks at that video any more: it needs most of the computer. */
+function letGo() {
+  if (!isTrial()) return; const t = trialNow();
+  if (!t || playing || s.frames[at]?.name !== t.frame || !waysHere().some(h => isHow(h, t.how))) { trial = null; call('stop', { trying: true }).catch(() => {}); }
+}
+/** Stacks the video one stays on, as it will be in the timelapse. */
 function tryStack() {
   const go = () => { const w = wantedTrial(), t = trialNow(); return w && !(work.running && !isTrial()) && !(t?.frame === w.frame && isHow(t.how, w.how)) ? w : null; };
   clearTimeout(trier); if (!go()) return;
@@ -49,7 +59,7 @@ async function paintWays() {
   }
 }
 PANELS.stacks = {
-  sign: () => [s.videos?.how, s.videos?.best, s.videos?.scores, s.videos?.count, isBusy(), isFinding(), samples(), isShut('all ways')],
+  sign: () => [byItself(), s.videos?.how, s.videos?.best, s.videos?.scores, s.videos?.count, isBusy(), isFinding(), samples(), isShut('all ways')],
   make() {
     const v = s.videos, best = suggested(), far = waysShown()[1];
     syncs.push(paintWays);
@@ -60,15 +70,17 @@ PANELS.stacks = {
         el('span', { textContent: isHow(h, best) ? `${far && h.keep > far.keep ? 'Smoother' : 'Crisp, a little more grain'}. SunLapse suggests this.` : isHow(h, far) ? h.keep > best.keep ? 'Smoother, but softer. It takes longer.' : 'Crisper, but with more grain.' : `Your choice, ${h.patches ? 'in small patches' : 'the whole picture'}.` })))),
       group('Tried on', el('div', { className: 'three' }, samples().map(([name, i]) => {
         const b = el('button', { data: { id: 'try ' + name }, onclick: () => go(i) }, el('b', { textContent: name }), el('span', { textContent: `Video ${i + 1}` })); syncs.push(() => b.setAttribute('aria-pressed', at === i)); return b;
-      })), text(`Or stop at any video in the line below. One takes ${about(v.seconds_each)}.`, 'soft')),
-      everything('ways', 'All 12 ways', () => [text(v.scores ? 'How much detail each way brings out; the best is 100. SunLapse suggests the fewest pictures that reach 75: the fewer, the sharper they are.' : 'The sharpest pictures of a video are put together. In small patches, each part of the picture is laid on the others on its own.', 'soft'), table(v), !v.scores && v.count > 0 && (isFinding() ? finding() : [el('div', { className: 'pair' }, el('button', { textContent: 'Find out which is best', title: 'Stacks five of the videos in all 12 ways', disabled: isBusy(), data: { id: 'find way' }, onclick: findWay })), text('This tries all of them on five videos and takes some minutes. You can go on meanwhile.', 'soft')])]),
+      })), text(`Or stop at any video in the line below. One takes ${about(v.seconds_each)}.`, 'soft'),
+        el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: byItself(), data: { id: 'by itself' }, onchange: e => { keep('trials', e.target.checked ? null : false); wished = ''; refresh(); } }), 'Stack each video I stop at'),
+        !byItself() && text('Off: “Stack this video”, on the picture, stacks the one that you see.', 'soft')),
+      everything('ways', 'All 12 ways', () => [text(v.scores ? 'How much detail each way brings out; the best is 100. SunLapse suggests the fewest pictures that reach 75: the fewer, the sharper they are.' : 'The sharpest pictures of a video are put together. In small patches, each part of the picture is laid on the others on its own.', 'soft'), table(v), !v.scores && v.count > 0 && (isFinding() ? finding() : [el('div', { className: 'pair' }, el('button', { textContent: 'Find out which is best', title: 'Stacks three of the videos in all 12 ways', disabled: isBusy(), data: { id: 'find way' }, onclick: findWay })), text('This tries all of them on three videos and takes some minutes. You can go on meanwhile.', 'soft')])]),
       !v.count && text('The videos are not there now. Connect their drive before you start.', 'amber'),
       text('Nothing else is stacked before you start. The draft is made from a few pictures of each video.', 'soft')];
   },
 };
 /** How far it is with trying all ways. */
 function finding() {
-  const t = text('', 'soft'), m = el('i'); syncs.push(() => { t.textContent = stopping ? 'Stopping…' : `Trying them on five videos, ${leftSays()}`; m.style.transform = `scaleX(${work.part ?? 0})`; });
+  const t = text('', 'soft'), m = el('i'); syncs.push(() => { t.textContent = stopping ? 'Stopping…' : `Trying them on three videos, ${leftSays()}`; m.style.transform = `scaleX(${work.part ?? 0})`; });
   return [el('div', { className: 'meter' }, m), t, el('div', { className: 'pair' }, el('button', { textContent: 'Stop', data: { id: 'find stop' }, onclick: halt }))];
 }
 function table(v) {

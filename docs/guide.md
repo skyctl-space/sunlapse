@@ -65,6 +65,12 @@ You look first, then SunLapse works. Choose a day from the list and press *Open*
 
 While the day plays, you see the draft: small pictures, made in memory in about a minute for a long day. It plays roughly from the first seconds on. When you stop, the frame on the screen is made with every pixel, as it will be in the video. Judge motion, clouds and color on the draft, and detail and grain on the frame. The box at the top left of the picture says which one you see.
 
+### Removing a day
+
+The bin beside a day in the list moves everything SunLapse made of it to the Trash: its video, the adjustments, the working files, and the stacks it made from your videos. It says first how much that is. The pictures and videos you recorded stay where they are, so you can open the day again. A day from SkyCtl comes back to the list as a new one by itself, as long as its stacks are there.
+
+To get back only space, use *Free … on the disk* in *Finished*: the video and the adjustments stay.
+
 ### What is on the disk
 
 Opening a day makes no pictures. After the video was made, the folder of the day holds:
@@ -123,13 +129,15 @@ sunlapse discard "Sun" --frame 12-20                                            
 
 ### Stacks from videos
 
-If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac and on Linux for now. Open their folder as you would open a folder of stacks. Every video gets a rough picture from a few of its frames, which takes seconds and not half an hour. With these you look through the night, leave out the bad videos and choose a look. Only the videos that you keep are stacked, when you make the video.
+If you saved the videos (SER files), SunLapse can make the stacks from them, on a Mac and on Linux for now. It needs at least two. Open their folder as you would open a folder of stacks. Every video gets a rough picture from a few of its frames, which takes seconds and not half an hour. With these you look through the night, leave out the bad videos and choose a look. Only the videos that you keep are stacked, when you make the video.
 
-**How they are stacked** is chosen in *Stacks*. The sharpest pictures of a video are put together, as a whole or in small patches that are aligned on their own. Fewer pictures are crisper, more of them have less grain. Choose a way, and the video on the screen is stacked with it, in some seconds. *Sharpest*, *Typical* and *Poorest* lead to other videos.
+**How they are stacked** is chosen in *Stacks*. The sharpest pictures of a video are put together, as a whole or in small patches that are aligned on their own. Fewer pictures are crisper, more of them have less grain. Choose a way, and the video on the screen is stacked with it. *Sharpest*, *Typical* and *Poorest* lead to other videos. A trial stack takes some seconds on a fast computer and longer on others; it ends when you go to another video. If that is too much for yours, turn off *Stack each video I stop at*: then only *Stack this video*, on the picture, stacks one.
 
-If you want to know it better, let SunLapse find the best way: it tries twelve on five of the videos, in some minutes, and suggests the one with the fewest pictures that are good enough. You can go on meanwhile.
+If you want to know it better, let SunLapse find the best way: it tries twelve on three of the videos that you keep, in some minutes, and suggests the one with the fewest pictures that are good enough. You can go on meanwhile.
 
-**Look at a stacked video before you sharpen.** The rough pictures are softer and have more grain. The box on the picture says which of them you see.
+**Look at a stacked video before you sharpen.** The rough pictures are softer and have more grain. The box on the picture says which of them you see. Because of that grain, only dark videos are left out for you; those that look dim or patchy stay in and are marked, until you decide.
+
+**If you add videos, delete some, or cut them again under other names,** *Frames* tells it, and *Read the folder again* takes the new ones in. What you decided about the others stays. You can delete the videos when they are stacked: the stacks stay.
 
 If SkyCtl kept only its stacks for a part of the day, these fill the gaps. If the videos of a day are still there, *Stack the videos again…*, in *All settings for frames*, opens another day from them, so you can compare.
 

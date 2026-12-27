@@ -41,9 +41,17 @@ pub fn mean(all: Vec<(Vec<f32>, f32)>) -> Vec<f32> {
     o
 }
 
+/// Whether this is the frame as the day has it. One from a trial stack is not: it has no file, and its neighbors are stacked in another way.
+pub fn is_of_day(s: &Session, f: &Frame) -> bool {
+    s.frames.iter().any(|x| x.name == f.name && x.source == f.source)
+}
+
 /// The aligned picture of a frame: from its file if that has this cut, or made from the stacks.
 pub fn aligned(s: &Session, f: &Frame, c: &Canvas) -> Result<(usize, usize, Vec<f32>)> {
     let (w, h) = c.small(1);
+    if !is_of_day(s, f) {
+        return Ok((w, h, laid(s, f, c)?));
+    }
     let file = s.path(Stage::Align, &f.name);
     if s.is_current_for(Stage::Align) && file.is_file() {
         let made = fits::read(&file)?;
