@@ -24,10 +24,9 @@ Then open it. On a Mac, drag SunLapse to Applications, and open it from there. I
 
 If both work on your computer, take the `.deb`: it uses the system's own web view, which is kept up to date with the system.
 
-The installers are not signed with a paid developer certificate, so a Mac or Windows warns you the first time:
+The Mac app is signed with a Developer ID and notarized by Apple, so it opens normally (macOS checks it with Apple the first time, so be online). Downloaded a version before 1.0 rc1? Open it once with System Settings, Privacy & Security, *Open Anyway*.
 
-- **Mac:** open SunLapse once; macOS says that it could not check it. Go to System Settings, Privacy & Security, scroll down to the message about SunLapse, and press *Open Anyway*. macOS 13 and later work.
-- **Windows:** in the blue window, press *More info*, then *Run anyway*.
+The Windows installer is not signed with a paid certificate, so Windows warns you the first time: in the blue window, press *More info*, then *Run anyway*.
 
 If you want to be sure that the file is the one that was built here, compare its SHA-256 with `SHA256SUMS.txt` of the release. Or [build it yourself](#building-sunlapse-yourself).
 
@@ -97,7 +96,7 @@ It has no installer. It reads the same settings as the app; without the app, wri
 
 ## New versions
 
-From 1.0 beta 1 on, SunLapse tells you when there is a new version, and installs it when you press *Update and restart*. Because it is not signed with a paid certificate, macOS may ask again afterwards whether it may read files on removable volumes. Version 0.1 cannot do this: download the new one once.
+From 1.0 beta 1 on, SunLapse tells you when there is a new version, and installs it when you press *Update and restart*. macOS may ask again afterwards whether it may read files on removable volumes. Version 0.1 cannot do this: download the new one once.
 
 On Linux, the system asks for your password when SunLapse was installed from the `.deb`. An AppImage replaces its own file, so it must be where you may write.
 

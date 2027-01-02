@@ -98,7 +98,7 @@ def gather():
 def build(version, site):
     pages, where = gather()
     titles = {n: t for n, t, _ in pages}
-    said = version.replace("-beta.", " beta ").replace(".0 beta", " beta")
+    said = version.replace("-beta.", " beta ").replace(".0 beta", " beta").replace(".0-rc", " rc")
     folder = said.replace(" ", "-")
     root = site / "sunlapse" / "manual"
     (root / "img").mkdir(parents=True, exist_ok=True)

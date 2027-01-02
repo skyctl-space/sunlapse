@@ -199,7 +199,7 @@ jobs:
             echo "$GITHUB_REF_NAME has a release already"
           else
             version="${GITHUB_REF_NAME#v}"
-            title="$(sed -E 's/^([0-9]+\.[0-9]+)\.0-beta\./\1 beta /' <<< "$version")"      # 1.0.0-beta.1 is called 1.0 beta 1
+            title="$(sed -E -e 's/^([0-9]+\.[0-9]+)\.0-beta\./\1 beta /' -e 's/^([0-9]+\.[0-9]+)\.0-rc/\1 rc/' <<< "$version")"      # 1.0.0-beta.1 is called 1.0 beta 1, 1.0.0-rc1 1.0 rc1
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "SunLapse $title" --notes-file docs/release-notes.md out/*
           fi
         env:

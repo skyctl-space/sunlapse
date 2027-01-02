@@ -2,6 +2,10 @@
 
 The newest first. The files and all details are in the [releases](https://github.com/skyctl-space/sunlapse/releases).
 
+## 1.0 rc1 (2 January 2027)
+
+- The Mac app is signed and notarized: it opens normally, with no *Open Anyway*. The Windows installer is still not signed.
+
 ## 1.0 beta 15 (27 December 2026)
 
 - *Field rotation* is always in *All settings for frames*: how far the field turned, and whether it is turned back.

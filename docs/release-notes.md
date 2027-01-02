@@ -1,3 +1,11 @@
+**The Mac app is signed and notarized now: it opens normally, with no *Open Anyway*.**
+
+- **On a Mac,** SunLapse is signed with a Developer ID and checked by Apple, so macOS opens it like any other app (it checks with Apple the first time, so be online). The disk image and the update that the app loads are notarized too. Before, every Mac asked you to allow it in *Privacy & Security*.
+- **On Windows** the installer is still not signed with a paid certificate, so Windows warns you the first time: *More info*, *Run anyway*.
+- Each finished app is started once before a release is made, and its signature is checked, so an app that does not open never reaches you.
+
+**If you come from beta 15 or earlier, that is the only change.** Your days, videos and looks stay as they are.
+
 **Better French, and the field rotation is easy to find.**
 
 - **The French was reviewed by an observer** who uses SunLapse: *empiler*, *tuiles*, *poses*, *le champ* and many more. [Thank you!](https://github.com/skyctl-space/sunlapse/issues/1) The Spanish was made by a machine and nobody has reviewed it yet. [Tell](https://github.com/skyctl-space/sunlapse/issues) what reads oddly.
@@ -42,7 +50,7 @@ In an eclipse, clouds that cover only a part of the Sun are often not noticed: s
 
 **If you come from beta 6 or earlier,** the window is new as well: you look first, then SunLapse works. A small draft of your whole day plays after a few seconds, a path in colors leads to the finished video, and **Show me** explains the buttons. You can also [measure, with the Earth for scale](https://skyctl.space/sunlapse/manual/measuring.html).
 
-**If you have an earlier beta,** press *Get 1.0 beta 15* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
+**If you have an earlier beta,** press *Get 1.0 rc1* at the top of the window. It loads and installs this version, and starts again. Your days, videos and looks stay as they are. If it says that the file system is read-only, quit SunLapse, drag it from the disk image to Applications, and open that one.
 
 | Your computer | File |
 |---|---|
@@ -51,7 +59,7 @@ In an eclipse, clouds that cover only a part of the Sun are often not noticed: s
 | Ubuntu, Debian or Linux Mint | `Linux.deb` |
 | Any other Linux | `Linux.AppImage` |
 
-The files are not signed with a paid certificate, so the system warns you the first time: on a Mac use System Settings, Privacy & Security, *Open Anyway*; on Windows *More info*, *Run anyway*. On Linux, allow the AppImage to run first (*Properties*, *Executable as Program*). [Installing SunLapse](https://skyctl.space/sunlapse/manual/install.html) has every step.
+The Mac app is notarized by Apple and opens normally. The Windows installer is not signed with a paid certificate, so Windows warns you the first time: *More info*, *Run anyway*. On Linux, allow the AppImage to run first (*Properties*, *Executable as Program*). [Installing SunLapse](https://skyctl.space/sunlapse/manual/install.html) has every step.
 
 New to SunLapse? [Your first timelapse](https://skyctl.space/sunlapse/manual/first-timelapse.html) goes through a day step by step. Tell [what was hard to find](https://github.com/skyctl-space/sunlapse/issues): that helps most.
 
