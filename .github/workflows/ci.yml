@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job for each system. GitHub has few Macs with Apple silicon, and gave jobs up that waited for one; so this one has an Intel processor. The code
-  # for Apple silicon is built by the workflow Release, and tested on the Macs of those who work on it.
+  # One job for each system. The Mac is an Apple silicon one, the same as in the workflow Release (no Intel Macs, the owner's decision of 2027-01-02):
+  # if no such Mac is free, rerun the job.
   # The installers are made by the workflow Release only.
   test:
     name: ${{ matrix.name }}
@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Mac, os: macos-26-intel }
+          - { name: Mac, os: macos-26 }
           - { name: Windows, os: windows-latest }
           - { name: Linux, os: ubuntu-22.04 }    # the one that Release uses
     runs-on: ${{ matrix.os }}
@@ -50,6 +50,9 @@ jobs:
       # with the window; Mac and Linux each have code of their own there
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: matrix.name != 'Windows'
+      - name: The signing scripts, tried on a small fake app (ad hoc, and a throwaway self-signed certificate made here)
+        if: matrix.name == 'Mac'
+        run: scripts/test-macos-sign.sh
       - run: cargo test --locked
       # the window is not among the tests, so that it is built at least
       - run: cargo build --workspace --locked
