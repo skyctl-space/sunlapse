@@ -67,7 +67,7 @@ Put the **Earth for scale** beside a prominence, measure its height, the length 
 1. Download SunLapse for Mac (Apple silicon), Windows or Linux from the [releases](https://github.com/skyctl-space/sunlapse/releases).
 2. Open it, choose a folder for the videos, and choose a day.
 
-[Installing SunLapse](docs/install.md) has every step, including how to open an app that is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. [What SunLapse can do](docs/features.md) lists every feature and where you find it, [How it works](docs/how-it-works.md) tells which methods it uses, and the [guide](docs/guide.md) has the rest: the keys, every setting, measuring, the command line, and freeing disk space.
+[Installing SunLapse](docs/install.md) has every step, including how to open the Windows installer, which is not signed. [Your first timelapse](docs/walkthrough.md) goes through a day step by step. [What SunLapse can do](docs/features.md) lists every feature and where you find it, [How it works](docs/how-it-works.md) tells which methods it uses, and the [guide](docs/guide.md) has the rest: the keys, every setting, measuring, the command line, and freeing disk space.
 
 The window is in English, Spanish and French. The translations were made by a machine: if one reads oddly, [tell us, or correct it](docs/translating.md).
 

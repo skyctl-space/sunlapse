@@ -51,7 +51,7 @@ In an eclipse, clouds that cover only a part of the Sun are often not noticed: s
 | Ubuntu, Debian or Linux Mint | `Linux.deb` |
 | Any other Linux | `Linux.AppImage` |
 
-The files are not signed with a paid certificate, so the system warns you the first time: on a Mac use System Settings, Privacy & Security, *Open Anyway*; on Windows *More info*, *Run anyway*. On Linux, allow the AppImage to run first (*Properties*, *Executable as Program*). [Installing SunLapse](https://skyctl.space/sunlapse/manual/install.html) has every step.
+The Mac app is notarized by Apple and opens normally. The Windows installer is not signed with a paid certificate, so Windows warns you the first time: *More info*, *Run anyway*. On Linux, allow the AppImage to run first (*Properties*, *Executable as Program*). [Installing SunLapse](https://skyctl.space/sunlapse/manual/install.html) has every step.
 
 New to SunLapse? [Your first timelapse](https://skyctl.space/sunlapse/manual/first-timelapse.html) goes through a day step by step. Tell [what was hard to find](https://github.com/skyctl-space/sunlapse/issues): that helps most.
 
