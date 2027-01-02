@@ -24,7 +24,7 @@ Then open it. On a Mac, drag SunLapse to Applications, and open it from there. I
 
 If both work on your computer, take the `.deb`: it uses the system's own web view, which is kept up to date with the system.
 
-The Mac app is signed with a Developer ID and notarized by Apple, so it opens normally (macOS checks it with Apple the first time, so be online). Downloaded a version before 1.0 beta 16? Open it once with System Settings, Privacy & Security, *Open Anyway*.
+The Mac app is signed with a Developer ID and notarized by Apple, so it opens normally (macOS checks it with Apple the first time, so be online). Downloaded a version before 1.0 rc1? Open it once with System Settings, Privacy & Security, *Open Anyway*.
 
 The Windows installer is not signed with a paid certificate, so Windows warns you the first time: in the blue window, press *More info*, then *Run anyway*.
 
